@@ -277,16 +277,16 @@ try {
   // ---- i) forYou names kind and sender; target notes say how it will arrive; a chat with no row hears a reply ----
   await ev(S.token, { event: 'stop' });
   const nt1 = await send('note check request', 'request');
-  check('i: the target note for an idle session: "a direct request wakes it"', /H7 · builder B: idle; a direct request wakes it/.test(nt1.target), nt1.target);
+  check('i: the target note for an idle session: "at once if it is waiting for messages"', /H7 · builder B: idle; it gets this at once if it is waiting for messages, else at its next turn/.test(nt1.target), nt1.target);
   const nt2 = await send('note check fyi', 'fyi');
-  check('i: …an fyi wakes it too (every kind, 20 Nov)', /H7 · builder B: idle; a direct fyi wakes it/.test(nt2.target), nt2.target);
+  check('i: …the same for an fyi (every kind)', /H7 · builder B: idle; it gets this at once if it is waiting for messages, else at its next turn/.test(nt2.target), nt2.target);
   await ev(S.token, { event: 'prompt' });
   const nt3 = await send('note check working', 'request');
   check('i: a working session: "gets it after its next step"', /H7 · builder B: working; it gets this after its next step/.test(nt3.target), nt3.target);
   await ev(S.token, { event: 'notify', kind: 'permission_prompt' });
   check('i: a session at a permission prompt: gets it when it carries on', /waiting at a prompt; it gets this when it carries on/.test((await send('note check waiting', 'request')).target));
   await ev(S.token, { event: 'end' });
-  check('i: a session that ended: off, gets it when it starts', /off; it gets this when it starts/.test((await send('note check off', 'request')).target));
+  check('i: a session that ended: off, gets it at its next turn if it is still open, else when it starts', /off; it gets this at its next turn if it is still open, else when it starts/.test((await send('note check off', 'request')).target));
   await ev(S.token, { event: 'prompt' });
   const fyS = await mcpH(kA, 'list_tasks', { project: 'H7 One' }, H(S.sid));
   const fyLine = (fyS.json?.forYou ?? []).find(l => /from/.test(l)) ?? '';

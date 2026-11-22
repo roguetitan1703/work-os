@@ -76,7 +76,7 @@ try {
   const c1 = await must(chat, 'send_message', { project: NAME, kind: 'question', body: 'ms6: chat asks the lead, is the build green?' });
   const d1 = await msg(c1.id);
   check('1: a chat message with only a project goes to ONE session, the Now holder', JSON.stringify(d1.toSids) === JSON.stringify([`${ME.userId}:${L.sid}`]) && !d1.toUser, JSON.stringify(d1.toSids));
-  check('1: …word chat, and the answer names the lead and how it gets it', c1.word === 'chat' && /lead session of MS6 Work/.test(c1.target) && /MS6 lead: idle; a direct question wakes it/.test(c1.target) && !c1.target.includes(L.sid), c1.target);
+  check('1: …word chat, and the answer names the lead and how it gets it', c1.word === 'chat' && /lead session of MS6 Work/.test(c1.target) && /MS6 lead: idle; it gets this at once if it is waiting for messages, else at its next turn/.test(c1.target) && !c1.target.includes(L.sid), c1.target);
   const w1 = await wait(L.token);
   check('1: the idle lead is woken with the framed text', w1.json?.wake === true && /is the build green/.test(w1.json.text ?? '') && /through Claude chat/.test(w1.json.text) && (w1.json.ack ?? []).includes(c1.id), w1.text.slice(0, 300));
   await ack(L.token, w1.json?.ack);
@@ -120,7 +120,7 @@ try {
   check('1: with the Now holder off it goes to its person’s latest live session there', JSON.stringify((await msg(c3.id)).toSids) === JSON.stringify([`${ME.userId}:${O2.sid}`]), JSON.stringify((await msg(c3.id)).toSids) + ' ' + c3.target);
   await off(ME.userId, O2.sid);
   const c4 = await must(chat, 'send_message', { project: NAME, kind: 'fyi', body: 'ms6: everyone is off' });
-  check('1: with nobody live it waits for the Now holder (one session), and says so', JSON.stringify((await msg(c4.id)).toSids) === JSON.stringify([`${ME.userId}:${L.sid}`]) && /off; it gets this when it starts/.test(c4.target), c4.target);
+  check('1: with nobody live it waits for the Now holder (one session), and says so', JSON.stringify((await msg(c4.id)).toSids) === JSON.stringify([`${ME.userId}:${L.sid}`]) && /off; it gets this at its next turn if it is still open, else when it starts/.test(c4.target), c4.target);
   await back(ME.userId, L.sid);
   await back(ME.userId, O2.sid);
   await must(kA, 'add_project', { name: 'MS6 Nobody', code: [{ remote: 'acme/ms6-nobody' }] });

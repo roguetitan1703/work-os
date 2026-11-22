@@ -79,14 +79,14 @@ export const WAKE_CHAIN = 2;
 /** How a session that reports its state through the Work OS hook gets a message: by what it is doing now. */
 async function hookNote(who: string, r: PresenceDoc, m: Sending): Promise<string> {
   const st = presenceState({ lastSeen: r.lastSeen, activity: r.activity, endedAt: r.endedAt }, { now: Date.now() });
-  if (st.state === 'off') return `${who}: off; it gets this when it starts`;
+  if (st.state === 'off') return `${who}: off; it gets this at its next turn if it is still open, else when it starts`;
   if (st.state === 'working') return `${who}: working; it gets this after its next step`;
   if (st.state === 'waiting' && st.why === 'prompt') return `${who}: waiting at a prompt; it gets this when it carries on`;
   if (!m.direct) return `${who}: idle; a message to the project does not wake it, it gets this on its next turn`;
   if (m.chain >= WAKE_CHAIN) return `${who}: idle; this message follows a wake by another agent, so it does not wake it: it gets this on its next turn`;
   const used = r.session ? await agentUsed('wake', r.session).catch(() => 0) : 0;
   if (used >= AGENT_PER_HOUR.wake) return `${who}: idle and woken ${used} times this hour; it gets this on its next turn`;
-  return `${who}: idle; ${m.wakes ? 'a reply' : `a direct ${m.kind}`} wakes it`;
+  return `${who}: idle; it gets this at once if it is waiting for messages, else at its next turn`;
 }
 
 /** Who is on the receiving end, in words: "cutroom: off, last active 3 h ago; it gets this when it starts". `sending` says how a session with the Work OS hook gets it. */
@@ -105,7 +105,7 @@ export async function targetNote(rows: PresenceDoc[], sending?: Sending): Promis
     }
     // One rule for every row (presenceState): a session that is off is never "present". It gets the message when it starts.
     const off = presenceState({ lastSeen: r.lastSeen, activity: r.activity, endedAt: r.endedAt }, { now: Date.now() }).state === 'off';
-    out.push(off ? `${who}: off, last active ${ago(age)} ago; it gets this when it starts` : `${who}: present now (active ${ago(age)} ago)`);
+    out.push(off ? `${who}: off, last active ${ago(age)} ago; it gets this at its next turn if it is still open, else when it starts` : `${who}: present now (active ${ago(age)} ago)`);
     if (out.length >= 5) break;
   }
   return out.join('; ');

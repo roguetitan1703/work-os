@@ -250,8 +250,7 @@
       "lib/data/pickup.ts": 2
     },
     "delivery": {
-      "lib/data/messages.ts": 5,
-      "lib/mcp/docs.ts": 1
+      "lib/data/messages.ts": 4
     },
     "claude-process": {
       "worker/activity.mjs": 1,

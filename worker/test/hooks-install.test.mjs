@@ -124,6 +124,8 @@ test('every EVENTS row has its hook file, its FILES entry and exactly one settin
   const { EVENTS } = await import('../hook-lib.mjs');
   const e = m.entries('C:/x/hooks/hook.mjs');
   assert.equal(Object.keys(e).length, new Set(EVENTS.map(r => r.claudeEvent)).size);
+  // lib/data/launcher.ts cleanHooks drops a status with more events than HOOK_EVENTS_MAX (32): the installer must stay under it.
+  assert.ok(new Set(EVENTS.map(r => r.claudeEvent)).size <= 32);
   for (const row of EVENTS) {
     assert.ok(m.FILES.includes(`hook-${row.event}.mjs`), row.event);
     assert.equal(e[row.claudeEvent].filter(g => g.hooks[0].command.endsWith(` ${row.event}`)).length, 1);

@@ -1,5 +1,5 @@
 // H2 (hooks on any PC with one command), docs/HANDOVER.md "Claude Code hooks". Covers: the worker's `hooks` status is
-// kept when valid and dropped when not (version 12 hex or null, events 0-8, stale bool, signIn worker|key|null) and shows
+// kept when valid and dropped when not (version 12 hex or null, events 0-32, stale bool, signIn worker|key|null) and shows
 // in the Computers row as "hooks on / out of date / no hooks" at 390 and 1280; matchingFolders and linkMatchingFolders (a
 // single match is linked, a remote shared by two projects is skipped and listed, an archived project never matches, an
 // already-linked folder is untouched, another person's computer is "not found"); the Link them line in a computer's
@@ -49,7 +49,9 @@ try {
   check('status with hooks: accepted', (await status(pc, good)).status === 200);
   const stored = async () => (await rawDb.collection('devices').findOne({ _id: pc.id }))?.worker?.hooks;
   check('a valid hooks value is kept', JSON.stringify(await stored()) === JSON.stringify(good), JSON.stringify(await stored()));
-  for (const [label, bad] of [['version not hex', { ...good, version: 'xyz' }], ['events 9', { ...good, events: 9 }], ['events 2.5', { ...good, events: 2.5 }], ['stale a string', { ...good, stale: 'no' }], ['signIn other', { ...good, signIn: 'cloud' }], ['an array', [good]]]) {
+  await status(pc, { ...good, events: 9 });
+  check('events 9 is good (the hook installer has 9 events today)', (await stored())?.events === 9, JSON.stringify(await stored()));
+  for (const [label, bad] of [['version not hex', { ...good, version: 'xyz' }], ['events 33', { ...good, events: 33 }], ['events 2.5', { ...good, events: 2.5 }], ['stale a string', { ...good, stale: 'no' }], ['signIn other', { ...good, signIn: 'cloud' }], ['an array', [good]]]) {
     await status(pc, good); // start from a valid one so "dropped" is visible
     await status(pc, bad);
     check(`a bad hooks value is dropped (${label})`, (await stored()) === undefined, JSON.stringify(await stored()));
