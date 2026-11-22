@@ -94,10 +94,10 @@ try {
   // 3. A message to S reaches S; a no-id message_status / set_doing from OAuth neither marks it read nor changes S's doing.
   await safe('check 3', async () => {
     const me = `${ME.userId}:${sSid}`;
-    await must(MCP, 'send_message', { to: sSid, project: P, kind: 'fyi', body: 'REPLAY-ONE for S' });
+    await must(MCP, 'send_message', { to: sSid, kind: 'fyi', body: 'REPLAY-ONE for S' });
     const out1 = hook('user-prompt', { session_id: S, transcript_path: transcript, cwd: unfiled, prompt: 'hello', hook_event_name: 'UserPromptSubmit' });
     check('3: a message sent to S is delivered to S by the hook', /REPLAY-ONE/.test(out1), out1.slice(0, 200) || 'nothing delivered');
-    const m2 = await must(MCP, 'send_message', { to: sSid, project: P, kind: 'fyi', body: 'REPLAY-TWO for S' });
+    const m2 = await must(MCP, 'send_message', { to: sSid, kind: 'fyi', body: 'REPLAY-TWO for S' });
     const active = (await rawDb.collection('presence').find({ userId: ME.userId, ccSession: { $exists: true } }).toArray()).filter(open);
     check('3: setup: exactly one hook session is active', active.length === 1, String(active.length));
     const doingBefore = JSON.stringify((await hookRows(S)).find(open)?.doing ?? null);
@@ -141,6 +141,7 @@ try {
     const row = rows.find(open);
     check('4: start_work {link, session: S} over OAuth answers', !r.isError, r.text.slice(0, 200));
     check('4: S is placed: one row, on the project, with the hook\'s computer and account', rows.filter(open).length === 1 && row?.projectId === pid && (row.machineName ?? row.machine) === PC && row.account === ACCT && row.session === cRow?.session, JSON.stringify(rows.map(x => [x.projectId, x.machineName ?? x.machine, x.account, x.session])));
+    check('4: list_sessions shows C once', (await must(MCP, 'list_sessions', {})).sessions.filter(x => x.session === cRow?.session).length === 1);
   });
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
