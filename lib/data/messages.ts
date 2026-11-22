@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { inTransaction, type MessageDoc, type PresenceDoc, type ProjectDoc } from '../db';
 import { AGENT_PER_HOUR, agentUsed } from '../mcp/policy';
-import { addrShaped, idShaped, matchSessions, rowKey, shortAddress } from './presence';
+import { addrShaped, currentRows, idShaped, matchSessions, rowKey, shortAddress } from './presence';
 import { presenceState } from './presence-state';
 import { followMoved, isChatRow } from './pickup';
 import { signalSessions } from '../live';
@@ -159,7 +159,7 @@ export async function resolveTo(s: Scope, to: string, projectKey?: string): Prom
   if (addrShaped(raw)) {
     // Any session the sender can see (the door shows rows on projects they read, and their own rows with no project): the most recent row of it.
     const seen = await c.presence.find({ lastSeen: { $gt: new Date(Date.now() - WEEK_MS) }, ...(project ? { projectId: project._id } : {}) }).sort({ lastSeen: -1 }).limit(500).toArray();
-    const hit = seen.filter(r => shortAddress(r) === raw.toLowerCase() && (r.projectId || r.userId === s.userId));
+    const hit = currentRows(seen.filter(r => shortAddress(r) === raw.toLowerCase() && (r.projectId || r.userId === s.userId)));
     if (!hit.length) throw new InputError(`No session you can see has the address ${raw.slice(0, 20)}${project ? ` on ${project.name}` : ''}: list_sessions shows the addresses.`);
     // An address names one session. Two sessions sharing it (a rare hash collision) is refused, never sent to both or to a guess.
     if (new Set(hit.map(rowKey)).size > 1) throw new InputError(`Two sessions you can see share the address ${raw.slice(0, 20)}: use the session's name or id (your own sessions) or pass project.`);
@@ -170,7 +170,7 @@ export async function resolveTo(s: Scope, to: string, projectKey?: string): Prom
     return { kind: 'session', rows, project: doc };
   }
   const own = await c.presence.find({ userId: s.userId, lastSeen: { $gt: new Date(Date.now() - WEEK_MS) } }).sort({ lastSeen: -1 }).limit(200).toArray();
-  const hit = matchSessions(own, raw, s.userId).slice(0, 10);
+  const hit = currentRows(matchSessions(own, raw, s.userId)).slice(0, 10);
   if (hit.length) {
     const rows = project ? hit.filter(r => r.projectId === project._id) : hit;
     if (!rows.length) throw new InputError(`That session is not on ${project!.name}.`);

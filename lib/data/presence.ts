@@ -28,6 +28,24 @@ export const sessionKey = (i: Ident) => `${i.userId}:${i.session ?? i.keyId ?? i
 export const rowKey = (r: Pick<PresenceDoc, 'userId' | 'key'>) => `${r.userId}:${r.key}`;
 
 /**
+ * The current rows of a list of presence rows: per session key (rowKey) the open ones (no endedAt); a key with no open row keeps only its
+ * newest. The one answer to "the session's current row(s)": a session that was placed (an unfiled row ended, a project row opened) is
+ * on its open row, never on the ended one. Input order is kept.
+ */
+export function currentRows<T extends Pick<PresenceDoc, 'userId' | 'key' | 'endedAt' | 'lastSeen'>>(rows: T[]): T[] {
+  const open = new Set<string>();
+  for (const r of rows) if (!r.endedAt) open.add(rowKey(r));
+  const newest = new Map<string, T>();
+  for (const r of rows) {
+    const k = rowKey(r);
+    if (open.has(k)) continue;
+    const n = newest.get(k);
+    if (!n || r.lastSeen.getTime() > n.lastSeen.getTime()) newest.set(k, r);
+  }
+  return rows.filter(r => (open.has(rowKey(r)) ? !r.endedAt : newest.get(rowKey(r)) === r));
+}
+
+/**
  * Which presence rows a to_session names: an exact session id (only among the caller's own rows), else an exact label
  * (case-insensitive, trimmed), else an exact client name. Never a substring. Several matches all count.
  */
@@ -84,7 +102,7 @@ async function followMoved(c: Awaited<ReturnType<typeof scoped>>, userId: string
  */
 export async function readerRow(s: Scope, i: Ident): Promise<PresenceDoc | null> {
   const c = await scoped(s);
-  if (i.session) return followMoved(c, i.userId, await c.presence.findOne({ userId: i.userId, session: i.session }, { sort: { lastSeen: -1 } }));
+  if (i.session) return followMoved(c, i.userId, currentRows(await c.presence.find({ userId: i.userId, session: i.session }).sort({ lastSeen: -1 }).limit(20).toArray())[0] ?? null);
   if (i.keyId && !isOauthCode(i)) return c.presence.findOne({ userId: i.userId, keyId: i.keyId, session: { $exists: false } }, { sort: { lastSeen: -1 } });
   return null;
 }
@@ -232,7 +250,7 @@ export async function presentRow(s: Scope, i: Ident): Promise<PresenceDoc | null
   if (seen && Date.now() - seen < NONE_MS) return null;
   const c = await scoped(s);
   let row: PresenceDoc | null = null;
-  if (i.session) row = await c.presence.findOne({ userId: i.userId, session: i.session }, { sort: { lastSeen: -1 } });
+  if (i.session) row = currentRows(await c.presence.find({ userId: i.userId, session: i.session }).sort({ lastSeen: -1 }).limit(20).toArray())[0] ?? null;
   // The connector's own row, for a claude.ai chat (it passes no id). Claude Code over OAuth has none: it is its hook session or nothing.
   if (!row && i.keyId && !isOauthCode(i)) row = await c.presence.findOne({ userId: i.userId, keyId: i.keyId, ...(i.dispatched ? {} : { session: { $exists: false } }), lastSeen: { $gt: new Date(Date.now() - PRESENT_MIN * 60_000) } }, { sort: { lastSeen: -1 } });
   if (!row) {
