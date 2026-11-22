@@ -308,6 +308,7 @@ Each piece ships through dev, a full test run, then master. Security review befo
     propose_order (a Need, no alert, Accept applies it as the holder). The brief, forYou and the turn delivery carry
     changes; a subagent gets the short form from the SubagentStart hook. **H9 built (19 Nov):** see docs/HANDOVER.md
     section 3, Orders.
+17. **No session id (22 Nov):** the Work OS hook puts the session's own id into every Work OS call; Claude Code over OAuth with no id has no session (no row, no hold, addressed tools refuse). A subagent's heavy slot is held by a lease from its acquire answer, on the computer of its `parent` (the hook fills it). See docs/HANDOVER.md section 7, "Claude Code over OAuth".
 
 ## 17. The dispatcher (fleet plan of 14 Nov, task #259 and note 71d785b03c, folded in here)
 - **What it is:** a session with role `dispatcher` that takes tasks marked "Give to Claude" and runs one worker per

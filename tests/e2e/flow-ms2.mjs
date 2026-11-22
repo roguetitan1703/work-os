@@ -21,8 +21,8 @@ try {
   check('MS2: the next answer names both messages by id, with the count and how to read them', !!line && /^2 unread messages for this session from me/.test(line) && line.includes(m1.id) && line.includes(m2.id) && /message_status with no id reads them/.test(line), JSON.stringify(got.json?.forYou));
   const fy = JSON.stringify(got.json?.forYou ?? []);
   check('MS2: forYou carries ids and counts only: no body text, no canary, no project name', !fy.includes(CANARY) && !fy.includes(NAME), fy);
-  const again = await mcpH(cc, 'list_tasks', { project: NAME });
-  check('MS2: and again on the next answer until read (any tool, found by the key)', JSON.stringify(again.json?.forYou ?? []).includes(m1.id), again.text.slice(0, 200));
+  const again = await mcpH(cc, 'list_tasks', { project: NAME, session: sid });
+  check('MS2: and again on the next answer until read (any tool, by the session id)', JSON.stringify(again.json?.forYou ?? []).includes(m1.id), again.text.slice(0, 200));
 
   const m3 = await must(MCP, 'send_message', { to: sid, kind: 'question', body: 'A third' });
   const g3 = await mcpH(cc, 'get_state', { project: NAME, session: sid });

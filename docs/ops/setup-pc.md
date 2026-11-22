@@ -61,7 +61,7 @@ links by itself). Within two minutes the PC's row shows "hooks on".
 | SessionStart (start, resume, clear, compact) | Gets the start brief for the folder (the start_work content) and puts the Orders, State and tasks into the session | Yes: the worker's device key, then a session token |
 | Stop | Files changed and State not saved: holds the session once and asks for save_state | No (uses the start record) |
 | PreToolUse (Edit, Write, MultiEdit, NotebookEdit, Bash, PowerShell) | Refuses hand edits of WORK-STATE.md and says to use save_state | No |
-| PreToolUse (any Work OS tool, by its name, under any server prefix) | Tells Work OS which session is about to call a tool without a `session` id, so a Claude Code call over OAuth lands on its own session (a note of the tool's name and a hash of its arguments, no text; sent only when the server says it takes it; reinstall the hooks to get it) | No |
+| PreToolUse (any Work OS tool, by its name, under any server prefix) | Puts the session's own Work OS id into the call's `session` (a subagent's `slot` call gets `parent`), so a Claude Code call over OAuth lands on its own session; it sends nothing itself and the model never types the id | No |
 | PostToolUse (save_state, import_state, get_state of any Work OS connection) | Writes WORK-STATE.md from the answer in the repo's main folder and commits that file alone (not in builder worktrees, not during a merge) | No |
 
 The start hook needs no key of its own: it signs in with this PC's worker device key (from the worker's DPAPI /

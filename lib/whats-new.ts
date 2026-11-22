@@ -48,7 +48,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: 'clear-keeps-one-row',
     date: '2026-11-22',
     title: 'After /clear a Claude Code session keeps one row',
-    line: 'Claude Code no longer adds a separate "Claude Code (work-os)" row; its Work OS calls land on its own session.',
+    line: 'Claude Code no longer adds a separate "Claude Code (work-os)" row; its Work OS calls land on its own session, and every subagent holds its own heavy slot on the computer of the session that started it.',
     where: 'Claude › Sessions',
     href: '/claude',
   },
