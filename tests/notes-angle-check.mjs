@@ -127,6 +127,7 @@ const endings = [
   ['an empty python fence', `${long}\n\n${FENCE}python\n${FENCE}`],
   ['a four-backtick typescript fence', `${long}\n\n${FENCE}\`typescript\nx = 1;\n${FENCE}\``],
   ['a tilde json fence', `${long}\n\n~~~json\n{"id": 1}\n~~~`],
+  ['a four-backtick block whose last line starts with three backticks and words', `${long}\n\n${FENCE}\`\nline one\n${FENCE}python print hello world now\n${FENCE}\``],
   ['a code block', `${long}\n\n${FENCE}js\nconst alpha = beta + gamma + delta;\n${FENCE}`],
   ['a numbered list', `${long}\n\n1. first item here\n2. second item here\n3. third item here`],
   ['a checkbox list', `${long}\n\n- [ ] first task here\n- [x] second task here\n- [ ] third task here`],
@@ -137,6 +138,18 @@ const endings = [
   ['text with the sign', `${long}\n\nend ${LT}tag${GT} with several words after it`],
 ];
 for (const [name, md] of endings) await t(`tail check accepts a note ending in ${name}`, async () => (await C.markdownToBlocks(md)).length > 0);
+
+// Real losses the fence strip must not hide (real editor): the parser drops these words.
+const refusedReal = async md => {
+  try {
+    await C.markdownToBlocks(md);
+    return { ok: false, extra: 'no error' };
+  } catch (e) {
+    return { ok: /would lose text/.test(String(e && e.message)), extra: String(e && e.message) };
+  }
+};
+await t('tail check refuses text then an inline-fence line "```js some longer inline words here```"', () => refusedReal(`${long}\n\n${FENCE}js some longer inline words here${FENCE}`));
+await t('tail check refuses text then "~~~ wavy separator words here now"', () => refusedReal(`${long}\n\n~~~ wavy separator words here now`));
 
 // The tail check through markdownToBlocks only (no private helper): stub the editor's parse to return a cut result.
 const g = globalThis;
