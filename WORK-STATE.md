@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 352. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 353. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -115,7 +115,8 @@ Copy of the Work OS state, version 352. WORK-STATE.md is a copy of the State, wr
 - write_note silently cuts the body at a '<' (design b6c6455ea7 stored 9934 of 15989 chars, cut at '<title>'); it should store the text as written or refuse.
 - Notes: a task link typed inside a table cell is stored as a link, not a mention (linkToMentions only walks array content, not table rows). Found in the P1 notes fix review, 22 Nov.
 - Flaky worker tests under load: worker/test/hook-context.test.mjs "warns once per step" (failed in 2 of 5 npm run check runs on builder-s, 22 Nov) and hook-h7.test.mjs "wait:" (1 of 5); both pass alone. Timing-based (Date.now, setTimeout).
+- Notes save check: a code block indented 4 or more spaces inside a nested list keeps its language word in the check, so a note ending in such a block, whose code has no word of 3 or more letters, is refused. Rare; allow any indent after a list marker (P1 review, fe09c4d).
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:71c70808160651ac26dcf51fe0f06d93c83e1603 -->
+<!-- work-os-copy sha1:fc49deac35c907a9e5620dceced7acb70fda1d3e -->
