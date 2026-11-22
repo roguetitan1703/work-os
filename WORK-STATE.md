@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 353. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 354. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -116,7 +116,10 @@ Copy of the Work OS state, version 353. WORK-STATE.md is a copy of the State, wr
 - Notes: a task link typed inside a table cell is stored as a link, not a mention (linkToMentions only walks array content, not table rows). Found in the P1 notes fix review, 22 Nov.
 - Flaky worker tests under load: worker/test/hook-context.test.mjs "warns once per step" (failed in 2 of 5 npm run check runs on builder-s, 22 Nov) and hook-h7.test.mjs "wait:" (1 of 5); both pass alone. Timing-based (Date.now, setTimeout).
 - Notes save check: a code block indented 4 or more spaces inside a nested list keeps its language word in the check, so a note ending in such a block, whose code has no word of 3 or more letters, is refused. Rare; allow any indent after a list marker (P1 review, fe09c4d).
+- e2e flow-hooks crashes: hookBase ignores WORK_OS_URL in the test env, so the spawned hook calls work.delpat.in (same on dev; found building migration step 1).
+- e2e activity-all fails 1: the send_message rule from 6489dae needs the person to have had a session this week; the test sets none up.
+- e2e hook-identity fails 2: lib start-args.ts:26 drops the start_work label when the row's labelSource is title.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:fc49deac35c907a9e5620dceced7acb70fda1d3e -->
+<!-- work-os-copy sha1:520cadde8ef0c1b7709731402918e8abd15f2d01 -->
