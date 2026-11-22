@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 363. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 364. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -121,7 +121,9 @@ Copy of the Work OS state, version 363. WORK-STATE.md is a copy of the State, wr
 - e2e flow-hooks crashes: hookBase ignores WORK_OS_URL in the test env, so the spawned hook calls work.delpat.in (same on dev; found building migration step 1).
 - e2e activity-all fails 1: the send_message rule from 6489dae needs the person to have had a session this week; the test sets none up.
 - e2e hook-identity fails 2: lib start-args.ts:26 drops the start_work label when the row's labelSource is title.
+- Wake gap (Om, 22 Nov): a message sent to the project (not to a session id or label) never wakes the idle lead; deliver.ts wakeWorthy skips untargeted project messages, though Om's 20 Nov rule says a project message goes to one live session, its lead. OmSync's 21:38 identity note (m_32afb21b4a07) sat until Om typed. Fix: a project message may wake the project's lead (the Now holder) if idle. With Groundwork.
+- Identity data point (OmSync, m_32afb21b4a07, 22 Nov): one terminal session became 4 list_sessions rows: hook row before the folder was filed, hook row after (machine Victus vs Victus-Knight), and two start_work lanes (Personal, then OmSync) on one address. The SessionStart hook suggested machine 'Victus' while the worker knows 'Victus-Knight'; the first lane can't be closed without a State in Personal. Om: one session = one identity, no PC name asked. Feeds the no-sid fix / Groundwork.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:1f6b3d26c2ee6a52db79dcf42b8b92fc2a9a376d -->
+<!-- work-os-copy sha1:17eae524275cbca83cbfa0c60ed25670ea033151 -->
