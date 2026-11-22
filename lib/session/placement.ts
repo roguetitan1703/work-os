@@ -23,12 +23,12 @@ export async function placeSession<T>(
   s: Scope,
   identity: AgentIdentityDoc,
   projectId: string | null,
-  opts: { patch?: Omit<Parameters<typeof touchIdentity>[1], 'projectId'>; /** start_work filed the folder in the middle of a turn: the unfiled row closes although it is busy. */ unfiledToo?: boolean },
+  opts: { patch?: Omit<Parameters<typeof touchIdentity>[1], 'projectId'>; /** start_work by the session itself: its own rows close although busy (it filed the folder, or entered another project, in the middle of a turn). */ ownToo?: boolean },
   run: () => Promise<T>,
 ): Promise<T> {
   const sid = identity._id;
   await touchIdentity(identity, { ...opts.patch, projectId });
-  const left = await closeLeftBehind(s, sid, projectId, { unfiledToo: opts.unfiledToo });
+  const left = await closeLeftBehind(s, sid, projectId, { ownToo: opts.ownToo });
   let out: T;
   try {
     out = await run();

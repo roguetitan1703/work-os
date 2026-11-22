@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'session-keeps-project-and-messages',
+    date: '2026-11-22',
+    title: 'A session keeps its project and gets messages',
+    line: 'A session started with start_work in an unfiled folder gets its messages, keeps its project when a folder is unlinked, and moves when it starts on another project; send notes no longer promise a wake.',
+    where: 'Claude › Sessions',
+    href: '/claude',
+  },
+  {
     id: 'feedback-hint-repeated-refusals',
     date: '2026-11-22',
     title: 'Agents stuck on a refusal are asked to tell you',

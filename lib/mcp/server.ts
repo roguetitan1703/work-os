@@ -1471,10 +1471,12 @@ export function createMcpServer(ctx: Ctx): McpServer {
         const dev = await resolveMachine(s, rec.deviceId);
         args = startArgsFor(a, rec, prev, caller);
         bctx = { ...ctx, caller: hookStart(s, dev.machineName ?? 'this computer') };
-        // Immediate placement: the hook placed this session at its next prompt; while it is unfiled it is on the project now (with link or without).
-        if (rec.projectId == null) {
+        // Immediate placement: the hook would place this session at its next prompt; it is on the project now (with link or without). A session already
+        // on another project moves here when it starts on this one: the folder decides only when a session enters a project, and so does its own start_work.
+        const target = (await projects.getProject(s, key))?.id ?? key;
+        if (rec.projectId !== target) {
           placed = true;
-          pid = (await projects.getProject(s, key))?.id ?? key;
+          pid = target;
           args = { ...args, ccSession: rec.ccSessions.at(-1), hook: prev?.hook ?? 5, viaHook: false };
         }
       } else if (rcx.unlinked || (caller.codeClient && rcx.sidHow === 'given')) {
@@ -1484,7 +1486,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
       }
       const build = () => startWorkBrief(bctx, key, sid, { ...args, hook: placed ? args.hook : hook, viaHook: placed ? false : hook !== undefined }, matchedBy);
       // A found hook session is placed as the hook's own start does (lib/session/placement.ts), not by a second copy of the steps.
-      const brief = placed && rec ? await placeSession(s, rec, pid, { unfiledToo: true }, build) : await build();
+      const brief = placed && rec ? await placeSession(s, rec, pid, { ownToo: true }, build) : await build();
       // Later is long: an agent gets the count and the first 5 lines (as the hook's brief does, which counts them), the rest from get_state.
       const st = brief.state as { later?: unknown[] } | string;
       const short = hook === undefined && typeof st === 'object' && st && Array.isArray(st.later) && st.later.length > LATER_IN_BRIEF ? { ...brief, state: { ...st, later: st.later.slice(0, LATER_IN_BRIEF), laterCount: st.later.length, laterMore: `Later has ${st.later.length} lines, the first ${LATER_IN_BRIEF} are here: get_state for the rest.` } } : brief;
