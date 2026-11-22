@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 354. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 356. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -23,6 +23,7 @@ Copy of the Work OS state, version 354. WORK-STATE.md is a copy of the State, wr
 15. Fable's coding process (audit 5e073d193f, page Coding Process Fix): process half in place on dev, split over 5 places with no index page; builder.md:10 and :20 disagree with the Orders; code half M0, M2 to M6 missing, M1 is the no-sid fix on builder-b. Proposed order: fix builder.md, one index page, M0 three small fixes, then M2 to M6. — waits on Om: go on the proposed order
 16. Fable's migration (audit 5e073d193f), step 1 = M0 three fixes + M1 (builder-b no-sid work rebased) with the 7 projectOnDevice checks routed through the Placement owner, not a new helper; resolveTo ignores ended rows. Thinker writing the plan; then fresh review, replay, build, diff review, merge. — waits on thinker writing migration step 1 plan
 17. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
+18. Check on 2026-12-06 (a week after migration and enforcement are released): did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om.
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -122,4 +123,4 @@ Copy of the Work OS state, version 354. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:520cadde8ef0c1b7709731402918e8abd15f2d01 -->
+<!-- work-os-copy sha1:b40299fb459d098df7aff3a78a53af7f23519498 -->
