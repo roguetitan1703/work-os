@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 345. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 346. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -22,6 +22,7 @@ Copy of the Work OS state, version 345. WORK-STATE.md is a copy of the State, wr
 14. Bug channel process (Om 22 Nov): design v1 note b6c6455ea7, page https://claude.ai/artifact/1Abk9enmNHPpSrGriD3imd. 8 builds (reply fix + start-brief line first). Then fresh design review, build 1 via the 7 steps. — waits on Om: the 6 choices on the page
 15. Discord settings fix (Om 22 Nov), build 1: one Discord page under Connections, Discord name on the card, pointers fixed, searchable channel pickers. Plan v1 5684778982, review 2fc39da91d (change); plan v2 is being written, then a fresh review, build, diff review, merge. — waits on thinker writing plan v2
 16. No-sid v8 (plan d9f2c3aef8, builder-b 211e7f6): replay check 3 fails because a session placed by start_work in an unlinked folder is gated by projectOnDevice at 7 places; also resolveTo counts ended rows (dev bug). Fix: open rows win in resolveTo; one sessionProjectOk helper with a new placedBy fact. Loosens a device-key gate: needs Om's yes, then plan amendment, review, build. — waits on Om: yes to the placedBy gate change
+17. Fable's coding process (audit 5e073d193f, page Coding Process Fix): process half in place on dev, split over 5 places with no index page; builder.md:10 and :20 disagree with the Orders; code half M0, M2 to M6 missing, M1 is the no-sid fix on builder-b. Proposed order: fix builder.md, one index page, M0 three small fixes, then M2 to M6. — waits on Om: go on the proposed order
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -114,4 +115,4 @@ Copy of the Work OS state, version 345. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:82813626e5757d231ab0d5d25d4ff67fef5ededf -->
+<!-- work-os-copy sha1:b9ab5241bbd25ec0690d027bec4042e63339a626 -->
