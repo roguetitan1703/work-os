@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { projectOnDevice } from '@/lib/agent-sessions';
-import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf, noProject, readCapped } from '@/lib/agent-auth';
+import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf, noProject, projectGone, readCapped } from '@/lib/agent-auth';
 import { reserveAgent } from '@/lib/mcp/policy';
 import { agentActor } from '@/lib/actors';
 import { RELEASE_WHAT, checkRelease } from '@/lib/data/production';
@@ -19,7 +18,7 @@ import { InputError, NotFoundError } from '@/lib/data/errors';
 // or extends a grant: only the owner's answer in the app does (answerNeed).
 //   200 { allowed: true, until, need }      the window is open: one feed row on the project ("Production push (master) under Need #41")
 //   200 { allowed: false, open?, owner }    no window; open = the number of a release Need waiting for its answer, owner = their first name
-//   400 bad body · 401 no or bad credential · 404 the project has no folder on this computer any more
+//   400 bad body · 401 no or bad credential · 404 the person can no longer read the session's project
 //   413 body too large · 429 over the hourly limit (lib/mcp/policy.ts AGENT_PER_HOUR.release)
 // proxy.ts lets this exact path through untouched: this route checks its own credential.
 
@@ -34,8 +33,9 @@ export async function POST(req: Request): Promise<Response> {
   try {
     const auth = await authAgentToken(bearerOf(req));
     if (!auth) return unauthorized();
-    const { s, device, session } = auth;
+    const { s, session } = auth;
     const sessionProject = session.projectId;
+    if (session.refused) return projectGone();
     if (!sessionProject) return noProject(); // a session outside any project: its token takes only events and waits
     if (!(await reserveAgent('release', session.id))) {
       return reply(429, { error: 'Too many production checks from this session in the last hour; try again later.' }, { 'Retry-After': '600' });
@@ -56,8 +56,6 @@ export async function POST(req: Request): Promise<Response> {
     const hook = hookHeader(req.headers.get('x-work-os-hook'));
     const tz = await timezoneOf(s);
     return await runWithRequestContext({ userId: s.userId, tz, hook, sid: session.id, src: session.id }, async () => {
-      // Checked on every call: the folder may have been unlinked since the session began.
-      if (!(await projectOnDevice(s, device.id, sessionProject))) return reply(404, { error: 'This project has no folder on this computer any more.' });
       return reply(200, await checkRelease(s, sessionProject, b.what, b.name, agentActor('claude-code', s.userId)));
     });
   } catch (err) {

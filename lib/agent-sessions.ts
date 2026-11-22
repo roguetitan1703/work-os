@@ -26,7 +26,7 @@ import { moveSessionWork } from './session-move';
 //     projectFolders). closeLeftBehind ends or moves what other ids and places of the same Claude Code session left open (never a busy
 //     row); scripts/merge-dup-sessions.mjs does the same for rows already there. Doc: docs/HANDOVER.md "One session, one id".
 //   - Rate limits: lib/mcp/policy.ts AGENT_PER_HOUR (new sessions per computer, briefs per token, renews per Claude session).
-//   - The device key opens a project only when a folder on that computer is linked to it (projectOnDevice).
+//   - The device key enters a project only through a linked folder (the start route's lookup); after that the session acts on its placement (lib/session/placement.ts placementOf). Unlinking a folder does not end a placement; revoking the computer does (endDeviceSessions).
 
 export const AGENT_TOKEN_PREFIX = 'wst_';
 export const TOKEN_TTL_MS = 24 * 3_600_000;
@@ -44,20 +44,6 @@ const idOf = (hash: string) => hash.slice(0, 32);
 export type AgentProc = { pid: number; procStart?: string };
 
 export type AgentSession = { id: string; deviceId: string; deviceName: string; orgId: string; ownerId: string; /** Null: a session outside any project; its token opens only /api/agent/event and /api/agent/wait. */ projectId: string | null; expiresAt: Date };
-
-/**
- * Whether a folder on this computer is linked to the project (a person links it in the app: Claude › Setup or the
- * project's Code tab), and the worker still reports it. A folder's git remote alone never counts: the worker reports
- * remotes itself, so a stolen device key could claim any remote. Read through the device owner's door, so the project
- * must also be one they can read.
- */
-export async function projectOnDevice(s: Scope, deviceId: string, projectId: string): Promise<boolean> {
-  const c = await scoped(s);
-  const p = await c.projects.findOne({ _id: projectId }, { projection: { _id: 1 } });
-  if (!p) return false;
-  const f = await c.workerFolders.findOne({ deviceId, projectId, missing: false }, { projection: { _id: 1 } });
-  return !!f;
-}
 
 const isDup = (e: unknown) => (e as { code?: number })?.code === 11000;
 

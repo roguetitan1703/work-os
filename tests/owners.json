@@ -51,7 +51,7 @@
         "lib",
         "app"
       ],
-      "how": "Open and close rows through the owner; never set endedAt or call the close/reopen steps yourself.",
+      "how": "Open and close rows through the owner; never set endedAt or call the close/reopen steps yourself. A hook route acts on the session's placement (authAgentToken), never on a check of its own.",
       "patterns": [
         {
           "name": "row closed by hand",
@@ -60,6 +60,18 @@
         {
           "name": "placement step called directly",
           "re": "\\b(closeLeftBehind|reopenLeftBehind|restoreDoing)\\("
+        },
+        {
+          "name": "folder check of its own",
+          "re": "\\bprojectOnDevice\\("
+        },
+        {
+          "name": "session record's project read by hand",
+          "re": "\\b(identity|rec)\\??\\.projectId\\b"
+        },
+        {
+          "name": "folder-on-device query",
+          "re": "workerFolders\\.findOne\\(\\{\\s*deviceId\\b"
         }
       ]
     },
@@ -228,9 +240,6 @@
       "lib/mcp/policy.ts": 1,
       "lib/session-move.ts": 1
     },
-    "placement": {
-      "lib/session-move.ts": 1
-    },
     "alive": {
       "app/api/agent/wait/route.ts": 1,
       "lib/alerts.ts": 1,
@@ -266,6 +275,12 @@
     "typed-facts": {
       "lib/mcp/server.ts": 6,
       "lib/types.ts": 1
+    },
+    "placement": {
+      "app/api/agent/start/route.ts": 2,
+      "lib/data/launcher.ts": 1,
+      "lib/mcp/server.ts": 1,
+      "lib/session-move.ts": 1
     }
   }
 }

@@ -130,10 +130,13 @@ try {
   await send('only for project one', 'request');
   const other2 = await ev(s2.json.token, { event: 'tool', deliver: true });
   check('d: a session on another project is handed nothing of this one', other2.status === 200 && !('deliver' in other2.json), other2.text);
-  // an unlinked folder stops delivery
+  // an unlinked folder does not stop delivery: the session stays on its project (Option A)
   await rawDb.collection('workerFolders').updateOne({ _id: `${pc.id}:fold1` }, { $set: { missing: true } });
   const gone = await deliver('tool');
-  check('d: a folder unlinked since the start stops delivery (state still answered)', gone.status === 200 && gone.json.state === 'working' && !('deliver' in gone.json), gone.text);
+  check('d: a folder unlinked since the start does not stop delivery', gone.status === 200 && gone.json.state === 'working' && /only for project one/.test(gone.json.deliver?.text ?? ''), gone.text);
+  // What this call was offered is not the point of the checks below: they start from what is still unread, as before.
+  pend = undefined;
+  await rawDb.collection('presence').updateOne({ session: S.sid, projectId: ONE }, { $unset: { offered: '' } });
   await rawDb.collection('workerFolders').updateOne({ _id: `${pc.id}:fold1` }, { $set: { missing: false } });
 
   // ---- e) stop delivers only what may wake ----

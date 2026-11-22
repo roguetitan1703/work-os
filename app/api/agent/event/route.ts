@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { projectOnDevice } from '@/lib/agent-sessions';
 import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf, readCapped } from '@/lib/agent-auth';
 import { reserveAgent } from '@/lib/mcp/policy';
 import { isFreeEvent, recordEvent, setIdentity, setLastResult } from '@/lib/data/presence';
@@ -16,6 +15,8 @@ import { collections } from '@/lib/db';
 //   Authorization: Bearer wst_…  the session token from /api/agent/start, for its own session only. Nothing else opens it:
 //                                no device key, no Work OS API key, no OAuth token, no session cookie, no X-API-Key.
 //                                The token's owner must still be a member of its organization on every call.
+//                                authAgentToken reads the project once per call (one _id lookup), also on the free path; a project the
+//                                person can no longer read gets no delivery and no nudge (session.refused).
 //   event  What happened in the Claude Code session. The server decides the state from it (prompt and tool: working;
 //          stop: idle (waiting, why question, when it carries ask: the question the turn ended with); end: off; notify permission_prompt or elicitation_dialog: waiting at a prompt; idle_prompt: idle (never over a question: that waits for the next prompt);
 //          other kinds change nothing). The hook never sends a state, a message text, a path or a session id (result, above, is the one text).
@@ -97,7 +98,7 @@ export async function POST(req: Request): Promise<Response> {
   try {
     const auth = await authAgentToken(bearerOf(req));
     if (!auth) return unauthorized();
-    const { s, device, session } = auth;
+    const { s, session } = auth;
     // The hour's budget is spent by every call except an event that repeats the stored state (below).
     const tooMany = () => reply(429, { error: 'Too many Work OS session events from this session in the last hour; try again later.' }, { 'Retry-After': '600' });
     const text = await readCapped(req, MAX_BODY);
@@ -135,15 +136,15 @@ export async function POST(req: Request): Promise<Response> {
         const st = row ? await stateOfProject(s, session.projectId) : null;
         if (row && st) extra = { holdsNow: holdsOf(st, row).now };
       }
-      if (ev.nudge && ev.event === 'stop' && out.state && session.projectId && (await projectOnDevice(s, device.id, session.projectId))) {
+      if (ev.nudge && ev.event === 'stop' && out.state && session.projectId) {
         const row = await sessionRow(s, session.id, session.projectId);
         const n = row ? await stopNudge(s, row, session.projectId, ev.nudge) : null;
         if (n && (n.lines || n.declutter || n.release)) extra = { ...extra, nudge: n };
       }
       if (ev.deliver && out.state && (ev.event === 'prompt' || ev.event === 'tool' || ev.event === 'stop')) {
-        // Checked on every call: the folder may have been unlinked since the session began. A used-up read budget answers the state alone.
+        // A session whose person can no longer read its project (session.refused) gets nothing. A used-up read budget answers the state alone.
         const pid = session.projectId; // null: a session outside any project: it gets the messages addressed to it that no project holds
-        if ((!pid || (await projectOnDevice(s, device.id, pid))) && (await reserveAgent('deliver', session.id))) {
+        if (!session.refused && (await reserveAgent('deliver', session.id))) {
           const d = (await deliverFor(s, session.id, pid, ev.event === 'stop' ? 'stop' : 'turn')).delivery;
           if (d) return reply(200, { ...out, ...extra, expiresAt: session.expiresAt.toISOString(), deliver: d satisfies Delivery });
         }

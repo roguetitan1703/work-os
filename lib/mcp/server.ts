@@ -54,7 +54,7 @@ import { identityOf, resolveCallerSession } from '../session/resolve';
 import { scoped } from '../scope';
 import { dispatchedOfToken } from '../agent-sessions';
 import { hookStart, startArgsFor } from '../session/start-args';
-import { placeSession } from '../session/placement';
+import { placeSession, placementOf } from '../session/placement';
 import { addDays, currentTz, isDateStr, resolveDate, resolvePastDate, startOfDay, todayStr, weekday } from '../dates';
 import { ModeSchema, PrioritySchema, ProjectStatusSchema, RATINGS, RESULT_KINDS, RecurrenceSchema, StatusSchema, VisibilitySchema, type Task, type TaskPatch } from '../types';
 
@@ -1433,8 +1433,9 @@ export function createMcpServer(ctx: Ctx): McpServer {
         }
         key = p.id;
         // A session already on a project is not moved: the folder (or path) is filed, and the session moves at its next start.
-        if (rec && rec.projectId != null) {
-          const on = await projects.getProject(s, rec.projectId);
+        const onId = rec ? await placementOf(s, rec) : null; // a project its person can no longer read is not one it is on
+        if (rec && onId) {
+          const on = await projects.getProject(s, onId);
           const onName = on?.name ?? 'its project';
           return { filed, alreadyOn: onName, message: alreadyOn(onName, filedName) };
         }

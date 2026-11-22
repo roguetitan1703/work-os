@@ -1,6 +1,7 @@
 import 'server-only';
 import { AGENT_TOKEN_PREFIX, verifyAgentToken } from '@/lib/agent-sessions';
 import { roleOf } from '@/lib/caller';
+import { placementOf } from '@/lib/session/placement';
 import type { Scope } from '@/lib/scope';
 
 // What the Work OS hook's routes (app/api/agent/start, app/api/agent/state) share: the Bearer credential, the capped body
@@ -37,10 +38,13 @@ export async function readCapped(req: Request, max: number): Promise<string | nu
   return Buffer.concat(parts).toString('utf8');
 }
 
-export type AgentToken = { s: Scope; device: { id: string; name: string }; session: { id: string; /** Null: a session outside any project; only event and wait take its token. */ projectId: string | null; expiresAt: Date } };
+export type AgentToken = { s: Scope; device: { id: string; name: string }; session: { id: string; /** Null: a session outside any project; only event and wait take its token. */ projectId: string | null; /** The record names a project and the person can no longer read it (placementOf): the routes answer 404. Computed, never stored. */ refused?: boolean; expiresAt: Date } };
 
 /** What the routes that need a project (state, release, the brief) answer to a token that has none. */
 export const noProject = () => agentReply(403, { error: 'This session is not on a project: its token takes only events and waits.' });
+
+/** What state, release and wait answer when the session's project is one its person can no longer read (session.refused). */
+export const projectGone = () => agentReply(404, { error: 'You can no longer read this project.' });
 
 /**
  * A wst_ session token that is valid and whose owner is still a member of its organization; null for anything else (no
@@ -52,5 +56,6 @@ export async function authAgentToken(cred: string | null): Promise<AgentToken | 
   if (!t) return null;
   const s: Scope = { userId: t.ownerId, orgId: t.orgId };
   if (!(await roleOf(s.userId, s.orgId))) return null;
-  return { s, device: { id: t.deviceId, name: t.deviceName }, session: { id: t.id, projectId: t.projectId, expiresAt: t.expiresAt } };
+  const pid = t.projectId ? await placementOf(s, t) : null; // one _id lookup per call, also on the free path
+  return { s, device: { id: t.deviceId, name: t.deviceName }, session: { id: t.id, projectId: pid, refused: !!t.projectId && !pid, expiresAt: t.expiresAt } };
 }

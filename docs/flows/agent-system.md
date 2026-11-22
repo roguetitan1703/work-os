@@ -281,8 +281,8 @@ Each piece ships through dev, a full test run, then master. Security review befo
    Declutter Need per project (an item with "done when" becomes a task, an idea a Later line).
 8. **Keys:** at session start the hook swaps the device key for a session token, a renewable key to one session (not the
    session: a session can hold several, and a hook whose token ran out renews it, same id), with its own rate limit; the
-   per-session id is the session record's id. The device key is only allowed for projects with a folder on that
-   PC, and Setup's text says so. Until then a normal Claude Code key in settings.
+   per-session id is the session record's id. The device key enters a project only through a folder on that
+   PC; after that the session keeps its project until it enters another or its person can no longer read it (`placementOf`), and Setup's text says so. Until then a normal Claude Code key in settings.
 9. **Declutter:** a line that waits on someone never counts as stale; after an answer, quiet for 14 days; the Work OS
    half of the batch applies on the server when Om says yes.
 10. **Block 1** needs "production" per project (remote and branch): a new project field.

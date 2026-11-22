@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { verifyDeviceKey, DEVICE_KEY_PREFIX } from '@/lib/devices';
 import { simulatedStampsAllowed } from '@/lib/cron-at';
-import { placeSession } from '@/lib/session/placement';
+import { placeSession, placementOf } from '@/lib/session/placement';
 import { hookStart } from '@/lib/session/start-args';
-import { AGENT_TOKEN_PREFIX, createAgentSession, dispatchedOfToken, dispatchedSession, findIdentity, identityById, projectFolderIds, projectOnDevice, projectRemotes, touchIdentity } from '@/lib/agent-sessions';
+import { AGENT_TOKEN_PREFIX, createAgentSession, dispatchedOfToken, dispatchedSession, findIdentity, identityById, projectFolderIds, projectRemotes, touchIdentity } from '@/lib/agent-sessions';
 import { normalizeRemote } from '@/lib/data/code-locations';
 import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf as bearer, readCapped } from '@/lib/agent-auth';
 import { roleOf } from '@/lib/caller';
@@ -169,8 +169,8 @@ export async function POST(req: Request): Promise<Response> {
       if (b.renew) {
         if (session) return reply(200, { expiresAt: session.expiresAt.toISOString(), session: session.id });
         if (!identity) return reply(404, { error: 'No session record for this Claude Code session on this computer.' });
-        // Its folder may no longer be linked on this computer: then it renews unfiled, as a fresh start would.
-        const rpid = identity.projectId && (await projectOnDevice(s, device.id, identity.projectId)) ? identity.projectId : null;
+        // It keeps its placement while its person can read the project (placementOf); a project they can no longer read renews unfiled.
+        const rpid = await placementOf(s, identity);
         const made = await createAgentSession(s, device.id, rpid, cred, { identity, ccSession: b.ccSession, dispatched: await dispatchedOfToken(identity._id) });
         if (!rpid && identity.projectId) {
           // Unfiled now: its project row ends and the unfiled row opens, as noProjectStart does (events go to that row).
@@ -207,17 +207,17 @@ export async function POST(req: Request): Promise<Response> {
       let projectId: string | null = found;
       let elsewhere = false;
       if (!found && identity?.projectId) {
-        projectId = identity.projectId;
-        elsewhere = true;
+        projectId = await placementOf(s, identity); // null when the person can no longer read it: it then starts with no project
+        elsewhere = !!projectId;
         // An older hook (before protocol 5, the identity-aware one) cannot say it is elsewhere: it stays on the project only when it names no remote, or one of the project's own remotes.
-        if ((hook ?? 1) < 5 && b.remote) {
+        if (projectId && (hook ?? 1) < 5 && b.remote) {
           const r = normalizeRemote(b.remote);
           if (r && !(await projectRemotes(s, device.id, projectId)).includes(r)) projectId = null;
         }
       }
       if (!projectId) return (hook ?? 1) >= 3 ? noProjectStart() : unfiled(s, b);
-      // Checked again with a token: the folder may have been unlinked since the session began.
-      if (!(await projectOnDevice(s, device.id, projectId))) return unfiled(s, b);
+      // Checked again with a token: the person may have lost access to the project since the session began.
+      if (!(await placementOf(s, { projectId }))) return unfiled(s, b);
       let token: string | undefined;
       // H15: a session the task dispatcher started is marked whatever started it (the PC's own worker session row says so).
       let dispatched: { taskId: string; ref: number } | null = null;
