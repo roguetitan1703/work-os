@@ -87,6 +87,7 @@ function checkTail(md: string, blocks: NoteBlock[]): void {
   const cleaned = md
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ') // a whole image tag: its alt text is not stored in the text of a block
     .replace(/\]\([^)]*\)/g, ']') // link targets
+    .replace(/^([ \t]*(?:`{3,}|~{3,}))[^\n]*$/gm, '$1') // a fence's language word is a prop, not block text
     .replace(new RegExp(`${lt}br\\s*/?>`, 'gi'), ' ');
   const last = words(cleaned).slice(-12);
   if (last.length < 4) return;
