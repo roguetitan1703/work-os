@@ -38,13 +38,34 @@ export function agentForRedirects(uris: unknown): Agent {
   return list.length > 0 && list.every(u => CLAUDE_CALLBACK.test(u)) ? 'claude' : 'claude-code';
 }
 
+/** Whether a registered redirect address is a loopback one (http on this computer): how Claude Code and other terminal apps receive the sign-in. */
+const isLoopbackUri = (u: string): boolean => {
+  try {
+    const x = new URL(u);
+    return x.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether a client is Claude Code itself (the only app that gets the session rules of lib/session/resolve.ts): every registered
+ * address is a loopback one AND it registered as "Claude Code ...". The name is the app's own word (anyone can register it), so
+ * this only keeps other well-behaved apps (Cursor, VS Code, ChatGPT) out; it is no proof, and faking it gains little: such an app
+ * only gets session rules, never more access.
+ */
+export function isClaudeCodeClient(name: unknown, uris: unknown): boolean {
+  const list = Array.isArray(uris) ? uris.map(String) : [];
+  return typeof name === 'string' && name.trim().toLowerCase().startsWith('claude code') && list.length > 0 && list.every(isLoopbackUri);
+}
+
 /** The name an app gave itself, made safe to show and to store in history: plain text, one line, 60 characters. */
 export function cleanName(n: unknown): string {
   const s = typeof n === 'string' ? n.replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
   return s || 'Unnamed app';
 }
 
-type ClientInfo = { agent: Agent; name: string; disabled: boolean; at: number };
+type ClientInfo = { agent: Agent; name: string; code: boolean; disabled: boolean; at: number };
 const clients = new Map<string, ClientInfo>();
 const CLIENT_TTL_MS = 30_000;
 
@@ -53,7 +74,7 @@ async function clientInfo(clientId: string): Promise<ClientInfo | null> {
   if (hit && Date.now() - hit.at < CLIENT_TTL_MS) return hit;
   const c = await (await model()).findOne<Row>({ model: 'oauthClient', where: [{ field: 'clientId', value: clientId }] });
   if (!c) return null;
-  const info: ClientInfo = { agent: agentForRedirects(c.redirectUris), name: cleanName(c.name), disabled: !!c.disabled, at: Date.now() };
+  const info: ClientInfo = { agent: agentForRedirects(c.redirectUris), name: cleanName(c.name), code: isClaudeCodeClient(c.name, c.redirectUris), disabled: !!c.disabled, at: Date.now() };
   if (clients.size > 500) clients.clear();
   clients.set(clientId, info);
   return info;
@@ -84,7 +105,7 @@ export async function callerFromOAuthToken(token: string | null | undefined): Pr
   const { email, name } = await personOf(userId);
   const tz = await timezoneOf({ userId, orgId });
   // One stable id per (app, person): the call limits and confirm tokens of lib/mcp/policy.ts must survive a refresh.
-  return { userId, orgId, role, email, name, tz, via: 'key', key: { id: `oauth_${row.clientId}_${userId}`, name: client.name, agent: client.agent } };
+  return { userId, orgId, role, email, name, tz, via: 'key', key: { id: `oauth_${row.clientId}_${userId}`, name: client.name, agent: client.agent, ...(client.code ? { code: true } : {}) } };
 }
 
 // ── Settings › Connections ─────────────────────────────────────────────────

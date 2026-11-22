@@ -33,6 +33,8 @@ export type StateRow = {
   endedAt?: Date | null;
   /** The hook protocol the session signed in with (presence.hook). From 3 on, a hook row with no activity is idle, never Working. */
   hook?: number;
+  /** Claude Code over OAuth that matched no hook session (presence.unlinked): it reports no events, so it is never Working. */
+  unlinked?: boolean;
 };
 
 export type StateResult = { state: PresenceState; /** Only for waiting. */ why?: 'need' | 'prompt' | 'question'; /** When the state began: activity.at, else lastSeen. */ since: Date };
@@ -50,6 +52,7 @@ export function presenceState(row: StateRow, o: { now: number; daemon?: DaemonSa
     const ageMin = (o.now - row.lastSeen.getTime()) / 60_000;
     if (ageMin > GONE_MIN && daemon !== 'running') return { state: 'off', since };
     if (o.needs) return { state: 'waiting', why: 'need', since };
+    if (row.unlinked) return { state: 'idle', since };
     // A row of a current hook (3 and up) reports its work as events: with none it is open but idle, whatever its last call was.
     if (o.hookIdle && (row.hook ?? 0) >= 3) return { state: 'idle', since };
     return { state: ageMin <= WORKING_MIN ? 'working' : 'idle', since };

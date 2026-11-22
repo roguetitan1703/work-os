@@ -10,6 +10,8 @@
 //   tool-start     PreToolUse (Bash|PowerShell, async): tell Work OS a tool began, so a long call keeps the session working. No output.
 //   wait           Stop and SessionStart (asyncRewake): the idle session's long poll on /api/agent/wait; a message that may wake the
 //                  session ends it with exit code 2 and the framed text on stderr, which wakes the session.
+//   mcp-bind       PreToolUse (Work OS tools, sync): a Work OS tool is about to be called without a session id: tell Work OS which session calls (a note of
+//                  the tool's name, never an argument), so the OAuth call is matched to this session. No output.
 //   notification   Notification (permission_prompt|idle_prompt|elicitation_dialog, async): waiting at a prompt, or idle. No output.
 //   session-end    SessionEnd: tell Work OS the session is off. No output.
 //   subagent-start SubagentStart: the short form of the organization Orders (from the session's marker, no network) as context.

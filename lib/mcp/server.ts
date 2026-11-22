@@ -50,7 +50,10 @@ import { holderOf, machineKey, MAX_WAIT_S, POLL_MS, prepareSlot, releaseSlot, tr
 import { forYouAfter, forYouBefore } from './for-you';
 import { requestContext, runWithRequestContext, sessionHeader } from '../request-context';
 import { noteFeedback, noteRefusal, recentRefusals, withHint, type RefusalKind } from './refusals';
-import { dispatchedOfToken } from '../agent-sessions';
+import { resolveCallerSession } from '../session/resolve';
+import { scoped } from '../scope';
+import { dispatchedOfToken, identityById } from '../agent-sessions';
+import { placeSession } from '../session/placement';
 import { addDays, currentTz, isDateStr, resolveDate, resolvePastDate, startOfDay, todayStr, weekday } from '../dates';
 import { ModeSchema, PrioritySchema, ProjectStatusSchema, RATINGS, RESULT_KINDS, RecurrenceSchema, StatusSchema, VisibilitySchema, type Task, type TaskPatch } from '../types';
 
@@ -472,7 +475,7 @@ async function lanesFor(s: ReturnType<typeof sOf>, projectId: string, names: Rec
 }
 
 /** start_work's arguments after the project is found (the session id is decided by the caller). */
-export type StartWorkArgs = { hook?: number; /** A handover note id: take over the work of the session that wrote it (Lanes step 4). */ pick_up?: string; /** True for the hook's start route: such a session always gets a name. */ viaHook?: boolean; /** Claude Code's own session UUID and what began the session (the hook's start route only). */ ccSession?: string; source?: 'startup' | 'resume' | 'clear' | 'compact'; branch?: string; machine?: string; label?: string; /** The hook's identity (protocol 3): the session's own name (a /rename), Claude's title for it, and where it runs. */ title?: string; aiTitle?: string; tool?: string; model?: string; account?: string; parent?: string; slot?: string; /** H15: the task the dispatcher started this session for (the start route only): forces the label and marks the row. */ dispatched?: { taskId: string; ref: number } };
+export type StartWorkArgs = { hook?: number; /** A handover note id: take over the work of the session that wrote it (Lanes step 4). */ pick_up?: string; /** True for the hook's start route: such a session always gets a name. */ viaHook?: boolean; /** Claude Code's own session UUID and what began the session (the hook's start route only). */ ccSession?: string; source?: 'startup' | 'resume' | 'clear' | 'compact'; branch?: string; machine?: string; label?: string; /** The hook's identity (protocol 3): the session's own name (a /rename), Claude's title for it, and where it runs. */ title?: string; aiTitle?: string; tool?: string; model?: string; account?: string; parent?: string; slot?: string; /** H15: the task the dispatcher started this session for (the start route only): forces the label and marks the row. */ dispatched?: { taskId: string; ref: number }; /** Claude Code over OAuth that Work OS could not match to a hook session (lib/session/resolve.ts): a row of its own, never Working. */ unlinked?: boolean };
 
 /**
  * The label a start writes and where it comes from (Identity step 4). A dispatched session: the forced label. Else the first that is there of
@@ -521,13 +524,13 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
   const names = await memberNames(s.orgId);
   const label = await labeller(ctx);
   const by = await byOf(ctx);
-  if (a.account && (/@|^\s*(sk-|wkr_|wos_|ghp_|xox)/i.test(a.account) || /[A-Za-z0-9_-]{32,}/.test(a.account))) throw new InputError('account is a short label such as "om-max": not an email, a key or a token');
+  if (a.account && (/@|^\s*(sk-|wkr_|wos_|ghp_|xox)/i.test(a.account) || /[A-Za-z0-9_-]{32,}/.test(a.account))) throw new InputError('account is a short label: not an email, a key or a token');
   const mach = await resolveMachine(s, a.machine);
   // H15: a session the dispatcher started keeps its forced label and mark when it calls start_work itself (the session's own row says so).
   // A call with a run key (lib/run-keys.ts) is a dispatched run whatever it names, so its session is marked too.
   const runOf = caller.dispatched ? { taskId: caller.dispatched.taskId, ref: caller.dispatched.ref } : null;
   const dispatched = a.dispatched ?? runOf ?? (sid ? await dispatchedOfToken(sid) : null) ?? undefined;
-  const row = await registerPresence(s, { userId: s.userId, agent: caller.agent, keyId: caller.keyId, keyName: caller.keyName, session: sid }, project, { machine: mach.machine, machineName: mach.machineName, ...labelFor(project.name, a, dispatched), tool: a.tool, dispatched, model: a.model, account: a.account, parent: a.parent, slot: a.slot, branch: a.branch, hook: a.hook, ...(a.ccSession ? { ccSession: a.ccSession, activity: a.source === 'compact' ? ('working' as const) : ('on' as const), active: a.source !== 'resume' } : {}), ...(a.pick_up ? { active: true } : {}) });
+  const row = await registerPresence(s, { userId: s.userId, agent: caller.agent, keyId: caller.keyId, keyName: caller.keyName, session: sid }, project, { machine: mach.machine, machineName: mach.machineName, ...labelFor(project.name, a, dispatched), tool: a.tool, dispatched, unlinked: a.unlinked, model: a.model, account: a.account, parent: a.parent, slot: a.slot, branch: a.branch, hook: a.hook, ...(a.ccSession ? { ccSession: a.ccSession, activity: a.source === 'compact' ? ('working' as const) : ('on' as const), active: a.source !== 'resume' } : {}), ...(a.pick_up ? { active: true } : {}) });
   // The handovers left for this person (a fresh session takes the newest first; a re-call after compaction shows its own again).
   // With pick_up the named handover is the one taken (and the old session's work moves to this one); without it the newest one for this person is shown.
   const pickRefused: { text?: string } = {};
@@ -632,7 +635,7 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     ...(pickRefused.text ? { pickUp: { refused: pickRefused.text } } : {}),
     textRule: textRule(),
     sessionNote:
-      (!sid ? 'This connector is your session: no id to pass. The unread count follows it on every call.' : 'Pass this session id as session on every Work OS call (or as the X-Work-OS-Session header, if your client can). Messages for you are handed to the session by the Work OS hook; answer one with reply by its id.') +
+      (!sid ? 'This connector is your session: no id to pass. The unread count follows it on every call.' : a.unlinked ? 'Work OS could not tell which Claude Code session this is, so this is a separate row. Pass this session id as session on every Work OS call. Messages for you are handed to the session by the Work OS hook; answer one with reply by its id.' : 'Pass this session id as session on every Work OS call (or as the X-Work-OS-Session header, if your client can). Messages for you are handed to the session by the Work OS hook; answer one with reply by its id.') +
       (hv.shown.some(h => h.taken) ? ` ${nameNowLine(project.name, hv.shown.find(h => h.taken)!.label)}` : ''),
     orders: orders.length ? orders : 'no Orders set',
     ...(orders.length ? { ordersVersion: orders.map(o => `${o.layer} v${o.version}`).join(', ') } : {}),
@@ -742,7 +745,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
   /** Who is calling, for presence and the "for you" line (lib/mcp/for-you.ts). Every tool takes `session`; it counts like the X-Work-OS-Session header, which wins when both are given. */
   const identOf = (_name: ToolName, a: unknown[]): Ident => {
     const arg = a[0] && typeof a[0] === 'object' ? (a[0] as { session?: unknown }).session : undefined;
-    return { userId: caller.userId, agent: caller.agent, keyId: caller.keyId, keyName: caller.keyName, session: requestContext().sid ?? sessionHeader(typeof arg === 'string' ? arg : null) };
+    return { userId: caller.userId, agent: caller.agent, keyId: caller.keyId, keyName: caller.keyName, ...(caller.codeClient ? { codeClient: true } : {}), session: requestContext().sid ?? sessionHeader(typeof arg === 'string' ? arg : null) };
   };
   /** The copy (WORK-STATE.md text) for this caller when it still needs it in the answer: an old hook (protocol 1, marked at sign-in), else nothing. */
   const legacyCopy = async (a: unknown, project: Parameters<typeof stateData.stateCopy>[1], state: Parameters<typeof stateData.stateCopy>[2]): Promise<string | undefined> => {
@@ -753,10 +756,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
   const testTools_ = process.env.E2E_HIDDEN_TOOL_FILE ? new Map<string, RegisteredTool>() : undefined;
   if (testTools_) testTools.set(server, testTools_);
   const tool = ((name: ToolName, config: object, cb: (...a: unknown[]) => unknown) => {
-    const registered = server.registerTool(
-      name,
-      { ...config, inputSchema: { ...(config as { inputSchema?: object }).inputSchema, session: sessionArg }, title: TOOLS[name].title, description: TOOLS[name].description },
-      (async (...a: unknown[]) => {
+    const body = async (...a: unknown[]) => {
         // Note a refusal for the session and add the feedback hint to the answer when it is due. A refused feedback call is never noted.
         const refused = <R extends ReturnType<typeof fail>>(res: R, ident: Ident, kind: RefusalKind, hint = true): R => {
           if (name === 'feedback') return res;
@@ -792,11 +792,25 @@ export function createMcpServer(ctx: Ctx): McpServer {
         const res = await runWithRequestContext(rc, () => cb(...a));
         const out = (res as { isError?: boolean } | null)?.isError ? refused(res as ReturnType<typeof fail>, ident, rc.failKind ?? 'internal') : res;
         return forYouAfter(pending, name, TOOLS[name].writes, out);
+    };
+    const registered = server.registerTool(
+      name,
+      { ...config, inputSchema: { ...(config as { inputSchema?: object }).inputSchema, session: sessionArg }, title: TOOLS[name].title, description: TOOLS[name].description },
+      (async (...a: unknown[]) => {
+        // Claude Code over OAuth: which hook session is this (lib/session/resolve.ts)? Decided first, so policy, presence and the "for you" line all see it.
+        const resolved = await resolveCallerSession(s, caller, name, a[0], requestContext().sid);
+        if (resolved.refuse) {
+          noteRefusal(sessionKey({ userId: caller.userId, agent: caller.agent, keyId: caller.keyId }), name, 'input');
+          return fail(resolved.refuse);
+        }
+        const bound = { ...requestContext(), ...(resolved.sid ? { sid: resolved.sid } : {}), sidHow: resolved.how, unlinked: resolved.how === 'unlinked' };
+        return runWithRequestContext(bound, () => body(...a));
       }) as never,
     );
     testTools_?.set(name, registered);
     return registered;
   }) as unknown as typeof server.registerTool;
+
 
   tool(
     'list_tasks',
@@ -1360,10 +1374,10 @@ export function createMcpServer(ctx: Ctx): McpServer {
         subdir: z.string().optional().describe('Your working folder relative to the repo root (git rev-parse --show-prefix)'),
         branch: z.string().optional().describe('Current git branch'),
         path: z.string().optional().describe('Absolute path of your working folder'),
-        machine: z.string().max(40).optional().describe('A short name for this computer'),
+        machine: z.string().max(40).optional().describe('A short name for this computer (ignored when the Work OS hook started the session: it knows)'),
         label: z.string().max(120).optional().describe('Who you are, e.g. "cutroom prime, Opus, main"'),
-        model: z.string().max(60).optional().describe('The model you run on, e.g. "Opus 4.7" (the roster shows it)'),
-        account: z.string().max(80).optional().describe('A label for the account you run under, e.g. "om-max" (the roster shows it; never a key or email)'),
+        model: z.string().max(60).optional().describe('The model you run on, e.g. "Opus 4.7" (the roster shows it; ignored when the Work OS hook started the session)'),
+        account: z.string().max(80).optional().describe('A label for the account you run under (the roster shows it; never a key or email). Ignored when the Work OS hook started the session: it knows'),
         parent: z.string().max(64).optional().describe('For a builder: the session id of the orchestrator that started you (the roster shows you under it)'),
         slot: z.string().max(20).optional().describe('For a builder: your slot name, e.g. "A", "B" or "S"'),
         folder: z.string().max(40).optional().describe('The folder id the hook printed (a computer with the Work OS worker); with link it files that folder under project'),
@@ -1411,12 +1425,39 @@ export function createMcpServer(ctx: Ctx): McpServer {
         key = m.project.id;
         matchedBy = { how: m.how, location: m.location };
       }
-      // The session: the one named (argument or header), else a new one.
+      // The session: the one named (argument, header, or found by lib/session/resolve.ts for Claude Code over OAuth), else a new one.
       // A claude.ai chat (OAuth) passes no id: its connector is its session (userId:keyId), so its row has no session id and its later calls find it. Other callers are handed an id.
-      const sid = requestContext().sid ?? (caller.keyId?.startsWith('oauth_') ? undefined : randomUUID());
+      const rcx = requestContext();
+      const sid = rcx.sid ?? (caller.keyId?.startsWith('oauth_') && !caller.codeClient ? undefined : randomUUID()); // a chat and any other OAuth app (not Claude Code's own client) keep their key row
       // The hook protocol: the header; a call without it from the old hook (key label "Claude Code") counts as protocol 1.
-      const hook = requestContext().hook ?? (a.label === 'Claude Code' ? 1 : undefined);
-      const brief = await startWorkBrief(ctx, key, sid, { ...a, hook, viaHook: hook !== undefined }, matchedBy);
+      const hook = rcx.hook ?? (a.label === 'Claude Code' ? 1 : undefined);
+      // Facts from the Work OS hook's session record, not from arguments (plan note 18463bb8c3): the computer is the record's device, the model and account the hook's row.
+      // Only a given id or a bind makes the call that session (an active guess never does); another OAuth app or a static key that names a session is as before.
+      const mine = sid && (rcx.sidHow === 'bind' || (rcx.sidHow === 'given' && caller.codeClient)) ? await identityById(sid) : null;
+      const rec = mine && mine.ownerId === s.userId ? mine : null;
+      let args: StartWorkArgs = a;
+      let bctx = ctx;
+      let placed = false;
+      let pid = key;
+      if (rec) {
+        const prev = await (await scoped(s)).presence.findOne({ userId: s.userId, session: sid }, { sort: { lastSeen: -1 }, projection: { model: 1, account: 1, tool: 1, hook: 1, label: 1, labelSource: 1 } });
+        const dev = await resolveMachine(s, rec.deviceId);
+        args = { ...a, machine: rec.deviceId, model: prev?.model, account: prev?.account, tool: prev?.tool };
+        bctx = { ...ctx, caller: { agent: 'claude-code', keyId: caller.keyId, keyName: `Claude Code on ${dev.machineName ?? 'this computer'}`.slice(0, 80), userId: s.userId, orgId: s.orgId, ...(caller.dispatched ? { dispatched: caller.dispatched } : {}) } };
+        // Immediate placement: the hook placed this session at its next prompt; with link (or while unfiled) it is on the project now.
+        if (a.link || rec.projectId == null) {
+          placed = true;
+          pid = (await projects.getProject(s, key))?.id ?? key;
+          args = { ...args, ccSession: rec.ccSessions.at(-1), hook: prev?.hook ?? 5, viaHook: false, ...(prev?.labelSource === 'title' ? { title: prev.label } : prev?.labelSource === 'ai' ? { aiTitle: prev.label } : {}) };
+        }
+      } else if (rcx.unlinked || (caller.codeClient && rcx.sidHow === 'given')) {
+        // Claude Code over OAuth that no hook session matched (a new row, or a later start_work on that row by its id): a row of its own that says nothing it cannot know.
+        const m = await resolveMachine(s, a.machine);
+        args = { ...a, machine: m.machineName ? a.machine : '', model: undefined, account: undefined, unlinked: true };
+      }
+      const build = () => startWorkBrief(bctx, key, sid, { ...args, hook: placed ? args.hook : hook, viaHook: placed ? false : hook !== undefined }, matchedBy);
+      // A found hook session is placed as the hook's own start does (lib/session/placement.ts), not by a second copy of the steps.
+      const brief = placed && rec ? await placeSession(s, rec, pid, { unfiledToo: true }, build) : await build();
       // Later is long: an agent gets the count and the first 5 lines (as the hook's brief does, which counts them), the rest from get_state.
       const st = brief.state as { later?: unknown[] } | string;
       const short = hook === undefined && typeof st === 'object' && st && Array.isArray(st.later) && st.later.length > LATER_IN_BRIEF ? { ...brief, state: { ...st, later: st.later.slice(0, LATER_IN_BRIEF), laterCount: st.later.length, laterMore: `Later has ${st.later.length} lines, the first ${LATER_IN_BRIEF} are here: get_state for the rest.` } } : brief;

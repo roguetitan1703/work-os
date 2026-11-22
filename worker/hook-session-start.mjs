@@ -27,24 +27,24 @@ const SOURCES = ['startup', 'resume', 'clear', 'compact'];
 /** The marker of a session whose brief was shown: the baseline, project, production block and presence. */
 function briefMarker(sid, input, cwd, old, r, reports, dispatched, els = {}) {
   const transcript = typeof input.transcript_path === 'string' && input.transcript_path ? input.transcript_path : old?.transcript;
-  writeMarker(sid, { ...(old?.promptAt ? { promptAt: old.promptAt } : {}), ...(reports || old?.hadToken ? { hadToken: true } : {}), ...(els.elsewhere ? { elsewhere: true, projectFolders: els.projectFolders || [] } : {}), ...(els.oldServer ? { oldServer: true } : {}), ...(transcript ? { transcript, ident: identityKey(identityOf(transcript)) } : {}), ...(dispatched ?? old?.dispatched ? { dispatched: dispatched ?? old.dispatched } : {}), status: old?.status ?? statusHash(cwd), offset: old?.offset ?? sizeOf(input.transcript_path), stopped: old?.stopped ?? false, project: r.project.name || old?.project, ...('production' in r ? (r.production ? { production: r.production } : {}) : old?.production ? { production: old.production } : {}), ...('contextWarn' in r ? (r.contextWarn === 150 || r.contextWarn === 200 ? { ctxWarn: r.contextWarn } : {}) : old?.ctxWarn ? { ctxWarn: old.ctxWarn } : {}), ...(old?.ctxSteps ? { ctxSteps: input.source === 'compact' ? Object.fromEntries(Object.entries(old.ctxSteps).filter(([k]) => k !== 'main')) : old.ctxSteps } : {}), ...(typeof r.shortOrders === 'string' && r.shortOrders ? { short: r.shortOrders.slice(0, 1200), ...(Number.isInteger(r.shortOrdersVersion) ? { shortV: r.shortOrdersVersion } : {}) } : {}), ...(Array.isArray(r.orders) ? { orders: r.orders.map((o) => o && o.noteId).filter((i) => typeof i === 'string' && /^[A-Za-z0-9_-]{6,64}$/.test(i)).slice(0, 10) } : old?.orders ? { orders: old.orders } : {}), ...(sameFolderText(r.sameFolder) ? { sameFolder: sameFolderText(r.sameFolder), sharedFolder: true } : old?.sharedFolder ? { sharedFolder: true } : {}), ...(reports ? { presence: { state: input.source === 'compact' ? 'working' : 'on', at: Date.now(), postedAt: Date.now() } } : old?.presence ? { presence: old.presence } : {}) });
+  writeMarker(sid, { ...(old?.promptAt ? { promptAt: old.promptAt } : {}), ...(reports || old?.hadToken ? { hadToken: true } : {}), ...(els.elsewhere ? { elsewhere: true, projectFolders: els.projectFolders || [] } : {}), ...(els.oldServer ? { oldServer: true } : {}), ...(els.binds ?? old?.binds ? { binds: true } : {}), ...(transcript ? { transcript, ident: identityKey(identityOf(transcript)) } : {}), ...(dispatched ?? old?.dispatched ? { dispatched: dispatched ?? old.dispatched } : {}), status: old?.status ?? statusHash(cwd), offset: old?.offset ?? sizeOf(input.transcript_path), stopped: old?.stopped ?? false, project: r.project.name || old?.project, ...('production' in r ? (r.production ? { production: r.production } : {}) : old?.production ? { production: old.production } : {}), ...('contextWarn' in r ? (r.contextWarn === 150 || r.contextWarn === 200 ? { ctxWarn: r.contextWarn } : {}) : old?.ctxWarn ? { ctxWarn: old.ctxWarn } : {}), ...(old?.ctxSteps ? { ctxSteps: input.source === 'compact' ? Object.fromEntries(Object.entries(old.ctxSteps).filter(([k]) => k !== 'main')) : old.ctxSteps } : {}), ...(typeof r.shortOrders === 'string' && r.shortOrders ? { short: r.shortOrders.slice(0, 1200), ...(Number.isInteger(r.shortOrdersVersion) ? { shortV: r.shortOrdersVersion } : {}) } : {}), ...(Array.isArray(r.orders) ? { orders: r.orders.map((o) => o && o.noteId).filter((i) => typeof i === 'string' && /^[A-Za-z0-9_-]{6,64}$/.test(i)).slice(0, 10) } : old?.orders ? { orders: old.orders } : {}), ...(sameFolderText(r.sameFolder) ? { sameFolder: sameFolderText(r.sameFolder), sharedFolder: true } : old?.sharedFolder ? { sharedFolder: true } : {}), ...(reports ? { presence: { state: input.source === 'compact' ? 'working' : 'on', at: Date.now(), postedAt: Date.now() } } : old?.presence ? { presence: old.presence } : {}) });
 }
 
 /**
  * The session is in an unfiled folder: the marker says so (the prompt hook asks again after the person filed it; `stopped` keeps
  * the stop check quiet) and the answer is the fixed unfiled text. Nothing in a temp folder.
  */
-function unfiledAnswer(sid, input, cwd, remote, folders, candidates, silent = false, oldServer = false) {
+function unfiledAnswer(sid, input, cwd, remote, folders, candidates, silent = false, oldServer = false, session = undefined, binds = false) {
   const folder = folders[0] || null;
   // A session with a no-project token reports its state (the other hooks post when the marker has `presence`).
   const reports = !!(sid && readKept(sid));
   const presence = reports ? { presence: { state: input.source === 'compact' ? 'working' : 'on', at: Date.now(), postedAt: Date.now() } } : {};
   if (silent || quietPath(cwd)) {
-    if (sid && reports) writeMarker(sid, { ...(transcriptOf(input) ? { transcript: transcriptOf(input), ident: identityKey(identityOf(transcriptOf(input))) } : {}), status: statusHash(cwd), offset: sizeOf(input.transcript_path), stopped: true, quiet: true, ...(reports ? { hadToken: true } : {}), ...(oldServer ? { oldServer: true } : {}), ...presence });
+    if (sid && reports) writeMarker(sid, { ...(transcriptOf(input) ? { transcript: transcriptOf(input), ident: identityKey(identityOf(transcriptOf(input))) } : {}), status: statusHash(cwd), offset: sizeOf(input.transcript_path), stopped: true, quiet: true, ...(reports ? { hadToken: true } : {}), ...(oldServer ? { oldServer: true } : {}), ...(binds ? { binds: true } : {}), ...presence });
     return null;
   }
   if (sid) writeMarker(sid, { ...(transcriptOf(input) ? { transcript: transcriptOf(input), ident: identityKey(identityOf(transcriptOf(input))) } : {}), status: statusHash(cwd), offset: sizeOf(input.transcript_path), stopped: true, unfiled: true, folder, path: cwd, ...(reports ? { hadToken: true } : {}), ...(oldServer ? { oldServer: true } : {}), ...presence });
-  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: unfiledText({ path: cwd, remote, folder, machine: os.hostname().slice(0, 40), candidates, worker: !!workerHome() }) } };
+  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: unfiledText({ path: cwd, remote, folder, machine: os.hostname().slice(0, 40), candidates, worker: !!workerHome(), session }) } };
 }
 
 /** The transcript path of a hook input, or ''. */
@@ -111,7 +111,7 @@ async function startBrief(input) {
     else if (!r) return null;
   } else if (a?.unfiled) unfiled = {};
   else return null;
-  if (unfiled) return unfiledAnswer(sid, input, cwd, remote, folders, unfiled.candidates, false, !!a?.oldServer);
+  if (unfiled) return unfiledAnswer(sid, input, cwd, remote, folders, unfiled.candidates, false, !!a?.oldServer, a?.session, !!a?.binds);
   if (!r || r.unmatched || !r.project) return null;
   if (sid) briefMarker(sid, input, cwd, old, r, reports, a?.brief ? a.dispatched : undefined, a?.brief ? a : {});
   return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: formatBrief(r) } };

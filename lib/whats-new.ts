@@ -45,6 +45,14 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     href: '/review?view=activity&what=state',
   },
   {
+    id: 'clear-keeps-one-row',
+    date: '2026-11-22',
+    title: 'After /clear a Claude Code session keeps one row',
+    line: 'Claude Code no longer adds a separate "Claude Code (work-os)" row; its Work OS calls land on its own session.',
+    where: 'Claude › Sessions',
+    href: '/claude',
+  },
+  {
     id: 'session-keeps-one-row',
     date: '2026-11-22',
     title: 'A session keeps one row and its work',

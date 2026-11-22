@@ -139,7 +139,7 @@ export async function touchIdentity(identity: AgentIdentityDoc, o: { ccSession?:
  * that row's id: pass both to restoreDoing after the brief. The doing stays on the old row until then, so a brief that fails loses
  * nothing (reopenLeftBehind puts the row back open, and the next start moves it again).
  */
-export async function closeLeftBehind(s: Scope, sid: string, projectId: string | null): Promise<{ doing?: NonNullable<PresenceDoc['doing']>; from?: string }> {
+export async function closeLeftBehind(s: Scope, sid: string, projectId: string | null, o: { /** The session's own row with no project closes even while a turn is running: Claude filed the folder itself (start_work link) in the middle of it. */ unfiledToo?: boolean } = {}): Promise<{ doing?: NonNullable<PresenceDoc['doing']>; from?: string }> {
   const rec = await identityById(sid);
   if (!rec || rec.ownerId !== s.userId) return {};
   const c = await scoped(s);
@@ -152,7 +152,7 @@ export async function closeLeftBehind(s: Scope, sid: string, projectId: string |
   for (const r of rows) {
     if (r._id === toId) continue; // the session's own row on this project
     if (r.session !== sid && !(r.ccSession && ccs.includes(r.ccSession))) continue;
-    if (busy(r, now)) continue; // a busy row is never closed
+    if (busy(r, now) && !(o.unfiledToo && !r.projectId && r.session === sid)) continue; // a busy row is never closed (but see unfiledToo)
     const here = !!projectId && r.projectId === projectId && !!r.session && r.session !== sid && r.machine === rec.deviceId;
     if (here) {
       if (to === undefined) to = await c.presence.findOne({ _id: toId });

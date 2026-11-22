@@ -28,7 +28,7 @@ import { assigneesOf } from '../assignees';
 // policyEvents is per key (keyId), not organization data: it is read and written raw here (scope-ok).
 
 /** agent: the key's kind; keyId: the API key; userId/orgId: its owner and organization (lib/caller.ts). The MCP server acts for them. */
-export type Caller = { agent: AgentName; keyId?: string; keyName?: string; userId: string; orgId: string; /** A dispatched run's own key (lib/run-keys.ts): the task, and the worker session it runs as. */ dispatched?: { taskId: string; ref: number; sessionId: string } };
+export type Caller = { agent: AgentName; keyId?: string; keyName?: string; /** Claude Code's own OAuth client. */ codeClient?: boolean; userId: string; orgId: string; /** A dispatched run's own key (lib/run-keys.ts): the task, and the worker session it runs as. */ dispatched?: { taskId: string; ref: number; sessionId: string } };
 
 /** Tools a dispatched run never gets: the person's own mail and Discord (a task's text can come from a teammate). */
 const DISPATCHED_REFUSED = /^(mail_|discord_)/;
@@ -249,7 +249,7 @@ export async function reserveIntake(source: IntakeSource): Promise<{ ok: true; r
  * Need, cont = turns a Stop hook continued with one, wait = long polls of POST /api/agent/wait, renew = the hook's renew sign-ins
  * (POST /api/agent/start with renew), per computer and Claude Code session, apart from the 30 sign-ins an hour of `device`.
  */
-export const AGENT_PER_HOUR = { device: 30, session: 20, state: 240, event: 300, deliver: 360, wake: 6, cont: 20, wait: 120, release: 60, renew: 20 } as const;
+export const AGENT_PER_HOUR = { device: 30, session: 20, state: 240, event: 300, deliver: 360, wake: 6, cont: 20, wait: 120, release: 60, renew: 20, 'mcp-bind': 600 } as const;
 
 /** How many slots of an hourly agent budget are used (a peek: nothing is reserved). */
 export async function agentUsed(kind: keyof typeof AGENT_PER_HOUR, id: string): Promise<number> {

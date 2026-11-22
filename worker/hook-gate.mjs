@@ -28,6 +28,7 @@ export const RULES = {
   stop: { subagent: 'skip', quiet: 'run', dispatched: 'run' }, // Stop is the main conversation's; a -p run that changed files is still asked to save State once
   wait: { subagent: 'skip', quiet: 'skip', dispatched: 'skip' }, // and it ends when the parent claude process is gone
   'session-end': { subagent: 'skip', quiet: 'skip', dispatched: 'run' },
+  'mcp-bind': { subagent: 'run', quiet: 'skip', dispatched: 'skip' }, // a subagent's call is its lead's session; a run key names its own session
   'pre-tool': { subagent: 'run', quiet: 'run', dispatched: 'run' }, // the guards
   'post-tool': { subagent: 'run', quiet: 'run', dispatched: 'run' }, // the WORK-STATE.md copy; holdsNow is kept from the session's own answers only
   'subagent-start': { subagent: 'run', quiet: 'run', dispatched: 'run' },

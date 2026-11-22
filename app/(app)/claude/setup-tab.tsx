@@ -7,6 +7,7 @@ import { listDevices } from '@/lib/devices';
 import { setupState } from '@/lib/get-started';
 import { instructions, TOOLS } from '@/lib/mcp/docs';
 import { getOrgModes } from '@/lib/org-modes';
+import { orgName } from '@/lib/people';
 import { listAuthorizedApps } from '@/lib/oauth';
 import { cn } from '@/lib/utils';
 import { GROUPS, PROJECT_INSTRUCTIONS } from '../settings/data';
@@ -28,13 +29,14 @@ type StepState = 'done' | 'todo' | 'locked';
  */
 export async function SetupTab({ url }: { url: string }) {
   const me = await requireCaller();
-  const [state, devices, settings, notes, apps, modes] = await Promise.all([
+  const [state, devices, settings, notes, apps, modes, org] = await Promise.all([
     setupState(me),
     listDevices(me).catch(() => []),
     getDispatcherSettings(me),
     listNotePicks(me),
     listAuthorizedApps(me).catch(() => []),
     getOrgModes(me.orgId),
+    orgName(me.orgId),
   ]);
   const s1: StepState = state.step1.done ? 'done' : 'todo';
   const s2: StepState = !state.step1.done ? 'locked' : state.step2.done ? 'done' : 'todo';
@@ -128,7 +130,7 @@ export async function SetupTab({ url }: { url: string }) {
             <Disclosure title="What Claude can do here" hint="Every tool, with an example">
               <ReferenceTab
                 url={url}
-                instructions={instructions({ name: me.name, modes: modes.map(m => m.name) })}
+                instructions={instructions({ name: me.name, modes: modes.map(m => m.name), org })}
                 groups={GROUPS.map(g => ({
                   title: g.title,
                   tools: g.tools.map(name => ({ name, writes: TOOLS[name].writes, description: TOOLS[name].description, example: TOOLS[name].example })),

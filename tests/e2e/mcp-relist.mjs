@@ -157,7 +157,8 @@ try {
   await oaS.call('start_work', { project: P });
   check('5: claude.ai OAuth through the SDK client: no notification, JSON', oaS.notes.length === 0 && oaS.log[lastPost(oaS, 'tools/call', 'start_work')]?.type === JSONT, JSON.stringify(oaS.log.slice(-1)));
   const co = await mkCodeOAuth();
-  const coSw = await raw(co, 'start_work', { project: P, session: 'rlO1' }, PV);
+  // Claude Code over OAuth with an id Work OS never issued is refused (lib/session/resolve.ts), so this call passes none: start_work answers as an unlinked session.
+  const coSw = await raw(co, 'start_work', { project: P }, PV);
   check('5: Claude Code over OAuth: start_work gets the stream', coSw.status === 200 && coSw.type === SSE && isListChanged(coSw.msgs[0]) && JSON.parse(coSw.text)?.project?.name === P, `${coSw.status} ${coSw.type}`);
   const url = await fetch(B + '/api/mcp/' + MCP, { method: 'POST', headers: { 'content-type': JSONT, accept: `${JSONT}, ${SSE}`, ...PV }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'start_work', arguments: { project: P } } }) });
   check('5: key in the URL (off here): still 401, never a stream', url.status === 401 && !(url.headers.get('content-type') || '').startsWith(SSE), url.status);

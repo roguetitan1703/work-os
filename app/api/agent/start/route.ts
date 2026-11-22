@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { verifyDeviceKey, DEVICE_KEY_PREFIX } from '@/lib/devices';
 import { simulatedStampsAllowed } from '@/lib/cron-at';
-import { AGENT_TOKEN_PREFIX, createAgentSession, dispatchedOfToken, dispatchedSession, closeLeftBehind, reopenLeftBehind, restoreDoing, findIdentity, identityById, projectFolderIds, projectOnDevice, projectRemotes, touchIdentity } from '@/lib/agent-sessions';
+import { placeSession } from '@/lib/session/placement';
+import { AGENT_TOKEN_PREFIX, createAgentSession, dispatchedOfToken, dispatchedSession, findIdentity, identityById, projectFolderIds, projectOnDevice, projectRemotes, touchIdentity } from '@/lib/agent-sessions';
 import { normalizeRemote } from '@/lib/data/code-locations';
 import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf as bearer, readCapped } from '@/lib/agent-auth';
 import { roleOf } from '@/lib/caller';
@@ -167,12 +168,10 @@ export async function POST(req: Request): Promise<Response> {
         // Its folder may no longer be linked on this computer: then it renews unfiled, as a fresh start would.
         const rpid = identity.projectId && (await projectOnDevice(s, device.id, identity.projectId)) ? identity.projectId : null;
         const made = await createAgentSession(s, device.id, rpid, cred, { identity, ccSession: b.ccSession, dispatched: await dispatchedOfToken(identity._id) });
-        await touchIdentity(identity, { ccSession: b.ccSession, proc: b.proc, projectId: rpid });
         if (!rpid && identity.projectId) {
           // Unfiled now: its project row ends and the unfiled row opens, as noProjectStart does (events go to that row).
-          await closeLeftBehind(s, identity._id, null);
-          await again(() => registerUnfiledSession(ctx0, identity!._id, { hook: hook ?? 1, viaHook: true, machine: device.id, ccSession: b.ccSession }, undefined));
-        }
+          await placeSession(s, identity, null, { patch: { ccSession: b.ccSession, proc: b.proc } }, () => again(() => registerUnfiledSession(ctx0, identity!._id, { hook: hook ?? 1, viaHook: true, machine: device.id, ccSession: b.ccSession }, undefined)));
+        } else await touchIdentity(identity, { ccSession: b.ccSession, proc: b.proc, projectId: rpid });
         return reply(200, { token: made.token, expiresAt: made.expiresAt.toISOString(), session: identity._id });
       }
 
@@ -194,10 +193,9 @@ export async function POST(req: Request): Promise<Response> {
           until = made.expiresAt;
           identity = made.identity;
         }
-        await touchIdentity(identity!, { ccSession: b.ccSession, proc: b.proc, projectId: null });
-        await closeLeftBehind(s, sid, null); // it was on a project and is filed nowhere now (an older hook's foreign remote), or on another computer: those rows end
-        await again(() => registerUnfiledSession(ctx0, sid, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account }, folderName));
-        return reply(200, { unfiled: true, ...(quiet ? { quiet: true } : {}), ...(token ? { token } : {}), expiresAt: until.toISOString() });
+        // It was on a project and is filed nowhere now (an older hook's foreign remote), or on another computer: those rows end (lib/session/placement.ts).
+        await placeSession(s, identity!, null, { patch: { ccSession: b.ccSession, proc: b.proc } }, () => again(() => registerUnfiledSession(ctx0, sid, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account }, folderName)));
+        return reply(200, { unfiled: true, binds: true, session: sid, ...(quiet ? { quiet: true } : {}), ...(token ? { token } : {}), expiresAt: until.toISOString() });
       };
 
       // The folder decides (case 1); with no folder of a project here the session stays on the project it has (case 2) or is unfiled (case 3).
@@ -226,23 +224,17 @@ export async function POST(req: Request): Promise<Response> {
         identity = made.identity;
         session = { id: made.id, projectId, expiresAt: made.expiresAt };
       } else dispatched = await dispatchedOfToken(session.id);
-      await touchIdentity(identity!, { ccSession: b.ccSession, proc: b.proc, projectId, ...(token ? { dispatched } : {}) });
-      const left = await closeLeftBehind(s, session.id, projectId); // the session is on this project now: its rows on another project, another computer or under an older id close, before the brief
       const ctx = ctx0;
       // The session id is the session record's id, never a token.
       // Hook protocol: the X-Work-OS-Hook header; a start without it is the old hook (1, still gets the copy in answers).
       const sidNow = session.id;
-      let brief: Awaited<ReturnType<typeof startWorkBrief>>;
-      try {
+      // lib/session/placement.ts: the session is on this project now: its rows elsewhere close before the brief, what they were doing goes on the new row, and they open again if the brief fails.
+      const brief = await placeSession(s, identity!, projectId, { patch: { ccSession: b.ccSession, proc: b.proc, ...(token ? { dispatched } : {}) } }, async () => {
         // Where this session works: no version bump (lib/data/states.ts setWhere). Only when the hook sent something to show, and never from a folder that is not the project's.
         if (!elsewhere && (b.head || b.dirty !== undefined || b.worktrees || b.branch)) await setWhere(s, projectId, b.machine || device.name, { branch: b.branch, head: b.head, dirty: b.dirty, worktrees: b.worktrees });
         if (req.headers.get('x-e2e-fail-brief') === '1' && simulatedStampsAllowed()) throw new Error('e2e: brief failed'); // test hook: only on a database named workos_e2e*, never on a real one
-        brief = await again(() => startWorkBrief(ctx, projectId!, sidNow, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account, ...(dispatched ? { dispatched } : {}) }));
-      } catch (e) {
-        await reopenLeftBehind(s, left, sidNow).catch(() => {}); // the closed row still holds the doing: it opens again, the next start moves it
-        throw e;
-      }
-      await restoreDoing(s, session.id, projectId, left); // what the closed row was doing goes on the new row (it did not exist when the work moved)
+        return again(() => startWorkBrief(ctx, projectId!, sidNow, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account, ...(dispatched ? { dispatched } : {}) }));
+      });
       // Lanes step 6: the folder's key (sha1 of the computer and the path, never the path) goes on the row; another live session in it is the brief's sameFolder.
       let sameFolder: Awaited<ReturnType<typeof sameFolderOf>> = null;
       if (!elsewhere) {
@@ -251,7 +243,7 @@ export async function POST(req: Request): Promise<Response> {
         sameFolder = await sameFolderOf(s, projectId, fk, hookRowId(s.userId, session.id, projectId));
       }
       const projectFolders = elsewhere ? await projectFolderIds(s, device.id, projectId) : null;
-      return reply(200, { brief: sameFolder ? { ...brief, sameFolder } : brief, ...(dispatched ? { dispatched: dispatched.ref } : {}), ...(token ? { token } : {}), expiresAt: session.expiresAt.toISOString(), ...(elsewhere ? { elsewhere: true, projectFolders } : {}) });
+      return reply(200, { binds: true, brief: sameFolder ? { ...brief, sameFolder } : brief, ...(dispatched ? { dispatched: dispatched.ref } : {}), ...(token ? { token } : {}), expiresAt: session.expiresAt.toISOString(), ...(elsewhere ? { elsewhere: true, projectFolders } : {}) });
     });
   } catch (err) {
     if (err instanceof InputError || err instanceof NotFoundError) return reply(400, { error: err.message });

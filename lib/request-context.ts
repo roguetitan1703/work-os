@@ -17,6 +17,10 @@ export type RequestContext = {
   tz?: string;
   /** X-Work-OS-Session from any kind of MCP client: the session a call belongs to for presence and the "for you" line (lib/mcp/for-you.ts). Not stamped on history. */
   sid?: string;
+  /** How the session of an MCP call was decided (lib/session/resolve.ts): given, bind, active, unlinked (a row of its own), chat or none. */
+  sidHow?: 'given' | 'bind' | 'active' | 'unlinked' | 'chat' | 'none';
+  /** Claude Code over OAuth that Work OS could not match to a hook session: start_work makes it a row of its own. */
+  unlinked?: boolean;
   /** The session id, else the key id, of the MCP call: stamped on what it creates (tasks, State lines) so the "for you" line can skip a session's own items. */
   src?: string;
   /** X-Work-OS-Hook: the Work OS hook's protocol version (1 to 9), sent by new hooks on every call. Absent from old hooks and other clients. */

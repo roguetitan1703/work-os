@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { randomUUID } from 'node:crypto';
 import { projectOnDevice } from '@/lib/agent-sessions';
 import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf, readCapped } from '@/lib/agent-auth';
 import { reserveAgent } from '@/lib/mcp/policy';
@@ -8,6 +9,8 @@ import { hint } from '@/lib/live';
 import { applyAck, deliverFor, sessionRow, startTurn, type Delivery } from '@/lib/data/deliver';
 import { holdsOf, stopNudge, type StopNudge } from '@/lib/data/nudges';
 import { stateOfProject } from '@/lib/data/states';
+import { TOOLS } from '@/lib/mcp/docs';
+import { collections } from '@/lib/db';
 
 // The Work OS hook's session-state route (docs/flows/agent-system.md section 11; the worker's hook files report to it).
 // POST /api/agent/event, JSON body { event: 'prompt'|'tool'|'tool-start'|'notify'|'stop'|'end', kind?: 'permission_prompt'|'idle_prompt'|
@@ -18,6 +21,9 @@ import { stateOfProject } from '@/lib/data/states';
 //   event  What happened in the Claude Code session. The server decides the state from it (prompt and tool: working;
 //          stop: idle (waiting, why question, when it carries ask: the question the turn ended with); end: off; notify permission_prompt or elicitation_dialog: waiting at a prompt; idle_prompt: idle (never over a question: that waits for the next prompt);
 //          other kinds change nothing). The hook never sends a state, a message text, a path or a session id (result, above, is the one text).
+//   mcp    (PreToolUse on a Work OS tool, sync) the hook says this session is about to call Work OS tool `tool` with the arguments that hash to `hash`, WITHOUT a session id. Only the token's own
+//          session, the tool name, the hash and the time are kept, 60 seconds (mcpBinds): the next call of that tool with those arguments from this person over OAuth takes
+//          it and is that session. Sent only when the start answer said binds: true (lib/session/resolve.ts). Its own budget (reserveAgent 'mcp-bind'); no presence write, no state, no text.
 //   at     The hook's clock in ms; clamped to the server's now plus or minus 5 minutes. An event not newer than the
 //          stored one changes nothing, so hooks that arrive out of order never step a session back.
 //   deliver  true on a prompt, a tool batch or a stop: the answer may carry `deliver: { text, ids, wakeable }`, the text of what is
@@ -61,7 +67,11 @@ const MAX_BODY = 4096; // a result of 2,000 characters can grow in JSON escapes
 
 const Body = z
   .object({
-    event: z.enum(EVENT_NAMES),
+    event: z.enum([...EVENT_NAMES, 'mcp']),
+    // With mcp only: which Work OS tool the session is about to call (a name from the tool list, never an argument).
+    tool: z.enum(Object.keys(TOOLS) as [string, ...string[]]).optional(),
+    // With mcp only: a hash of the call's arguments (lib/session/bind-hash.ts), so the note belongs to that one call.
+    hash: z.string().regex(/^[0-9a-f]{16}$/).optional(),
     kind: z.enum(EVENT_KINDS).optional(),
     at: z.number().finite().optional(),
     deliver: z.boolean().optional(),
@@ -83,6 +93,8 @@ const Body = z
     identity: z.object({ title: z.string().max(300).optional(), aiTitle: z.string().max(300).optional(), model: z.string().max(60).optional(), account: z.string().max(400).optional() }).strict().optional(),
   })
   .strict()
+  .refine(b => (b.tool === undefined) === (b.event !== 'mcp'), { message: 'tool goes with an mcp event, and only with it' })
+  .refine(b => (b.hash === undefined) === (b.event !== 'mcp'), { message: 'hash goes with an mcp event, and only with it' })
   .refine(b => (b.files === undefined && b.reminded === undefined) || b.event === 'stop', { message: 'files and reminded belong to a stop' })
   .refine(b => b.reminded === undefined || b.files !== undefined, { message: 'reminded goes with files' })
   .refine(b => b.nudge === undefined || b.event === 'stop', { message: 'nudge belongs to a stop' })
@@ -112,7 +124,13 @@ export async function POST(req: Request): Promise<Response> {
 
     // An event that repeats the stored state (a tool call while working) is answered with no write and costs no budget;
     // every other event, and a missing row, counts toward the hour (a refused body does too, above).
-    const ev = parsed.data;
+    if (parsed.data.event === 'mcp') {
+      // The bind note: its own budget, no presence write. A note the owner's next Work OS call takes (lib/session/resolve.ts).
+      if (!(await reserveAgent('mcp-bind', session.id))) return tooMany();
+      await (await collections()).mcpBinds.insertOne({ _id: randomUUID(), userId: s.userId, sid: session.id, tool: parsed.data.tool!, hash: parsed.data.hash!, at: new Date() }); // scope-ok: bind notes: the token's own session
+      return reply(200, { ok: true, expiresAt: session.expiresAt.toISOString() });
+    }
+    const ev = parsed.data as typeof parsed.data & { event: (typeof EVENT_NAMES)[number] };
     const free = await isFreeEvent(s, { sid: session.id, projectId: session.projectId }, ev);
     if (free.free) return await answer({ state: free.state, ...(free.ignored ? { ignored: true } : {}) });
     if (!(await reserveAgent('event', session.id))) return tooMany();

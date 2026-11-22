@@ -473,6 +473,8 @@ export type PresenceDoc = Placed & {
   lastResult?: { text: string; at: Date };
   /** Lanes: sha1(machine + path) of the folder the session works in, never the path. */
   folderKey?: string;
+  /** Claude Code over OAuth that Work OS could not match to a hook session (lib/session/resolve.ts): a row of its own that is never Working. */
+  unlinked?: boolean;
   /** Lanes: the row this session's work moved to (pickup); followed at most 3 hops. */
   movedTo?: string;
   /** Lanes: set once the sweep has moved this off session's Needs and messages on. */
@@ -643,6 +645,8 @@ export type ClaudeUsageEventDoc = { _id: string; orgId: string; ownerId: string;
 /** The label (the part of the email before @) of a Claude account id a worker reported. Owner only. */
 export type ClaudeAccountDoc = { _id: string; orgId: string; ownerId: string; id: string; label: string; lastSeen: Date };
 /** Policy counters for API keys (rate limit, trash limit). TTL index keeps 2 hours. */
+/** The Work OS hook's PreToolUse note that a hook session is about to call a Work OS tool without a session id (lib/session/resolve.ts): taken by the next such call. 60 s TTL. */
+export type McpBindDoc = { _id: string; userId: string; sid: string; tool: string; /** lib/session/bind-hash.ts: the tool's name and arguments, so a note belongs to one call. */ hash: string; at: Date };
 export type PolicyEventDoc = { _id: string; keyId: string; kind: 'call' | 'trash' | 'worker' | 'mail_trash' | 'mail_send' | 'intake' | 'agent'; at: Date; n?: number; /** A call's session (its presence key: the session id it passed, else the key): the session's share and the top-3 line. */ sid?: string };
 /**
  * One report sent in through an intake (lib/intake.ts): the sender's own id, so the same report sent again finds its task.
@@ -780,6 +784,7 @@ const INDEXES: [string, IndexDescription[]][] = [
     ['claudeUsageBuckets', [{ key: { orgId: 1, ownerId: 1, at: -1 }, name: 'org_owner_at' }, { key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 35 * 86_400 }]],
     ['claudeUsageEvents', [{ key: { orgId: 1, ownerId: 1, at: -1 }, name: 'org_owner_at' }, { key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 120 * 86_400 }]],
     ['policyEvents', [{ key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 2 * 3600 }, { key: { keyId: 1, kind: 1, at: -1 }, name: 'key_kind_at' }]],
+    ['mcpBinds', [{ key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 60 }, { key: { userId: 1, tool: 1, hash: 1, at: 1 }, name: 'user_tool_hash_at' }]],
     ['intake', [{ key: { source: 1, reportId: 1 }, unique: true, name: 'source_report_unique' }]],
     ['mailLog', [{ key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 2 * 3600 }, { key: { kind: 1, at: -1 }, name: 'kind_at' }, { key: { kind: 1, to: 1, at: -1 }, name: 'kind_to_at' }]],
     ['requestStats', [{ key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 35 * 86_400 }]],
@@ -861,6 +866,7 @@ export async function collections() {
     mailConnectAuth: db.collection<MailConnectAuthDoc>('mailConnectAuth'),
     requestStats: db.collection<RequestStatsDoc>('requestStats'),
     policyEvents: db.collection<PolicyEventDoc>('policyEvents'),
+    mcpBinds: db.collection<McpBindDoc>('mcpBinds'),
     intake: db.collection<IntakeDoc>('intake'),
     claudeItems: db.collection<ClaudeItemDoc>('claudeItems'),
     needs: db.collection<NeedDoc>('needs'),
