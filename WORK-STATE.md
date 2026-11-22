@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 351. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 352. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -114,7 +114,8 @@ Copy of the Work OS state, version 351. WORK-STATE.md is a copy of the State, wr
 - The 4 Discord screenshots for #335, #346 (2) and #347 are saved in D:/Work/Delpat/builds/tmp/discord-media (Discord CDN links expire 23 Nov); attach them to their tasks when stored files ship, then delete the folder.
 - write_note silently cuts the body at a '<' (design b6c6455ea7 stored 9934 of 15989 chars, cut at '<title>'); it should store the text as written or refuse.
 - Notes: a task link typed inside a table cell is stored as a link, not a mention (linkToMentions only walks array content, not table rows). Found in the P1 notes fix review, 22 Nov.
+- Flaky worker tests under load: worker/test/hook-context.test.mjs "warns once per step" (failed in 2 of 5 npm run check runs on builder-s, 22 Nov) and hook-h7.test.mjs "wait:" (1 of 5); both pass alone. Timing-based (Date.now, setTimeout).
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:924329bab5e0ec90a97cf262d047c3a517b735e9 -->
+<!-- work-os-copy sha1:71c70808160651ac26dcf51fe0f06d93c83e1603 -->
