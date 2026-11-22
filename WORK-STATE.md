@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 339. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 340. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -20,7 +20,7 @@ Copy of the Work OS state, version 339. WORK-STATE.md is a copy of the State, wr
 12. Session identity: one Claude session got three Work OS identities (Grant Leads, 20-21 Nov): an unfiled start (subfolder/parent cwd) then refile minted new ids; old rows never end and show Working. No-sid fix: plan v2 d9f2c3aef8 got 'change' (review 198eaed5c2: replay checks 2-4 need fixing, injection hits foreign tools); P1 passed on desktop; thinker writing v3; replay 89f040c fails on dev; then slot B build, review, release, prod cleanup. M0-M6 migration after it. — waits on Fable review + slot A build
 13. Old personal inbox removed, merged to dev (builder B 84f0ea9 + review fixes 9e05306; leak-audit 283/0, flow-ms1/4/5/6, messages-to-sessions, flow-pickup pass). After the next deploy the lead runs scripts/close-inbox-leftovers.mjs on prod (2 rows, Akash)., toUser read paths, 2 leftover messages for Akash): bug, the 20 Nov no-inbox change left them. Plan c347dde4a0, building in slot B; leftover script runs on prod after deploy. — waits on builder B, then review
 14. Discord settings fix (Om 22 Nov), build 1: one Discord page under Connections, Discord name on the card, pointers fixed, channel picker search. Plan v1 5684778982, review 2fc39da91d (change); thinker writing v2, then plan review, build, diff review, merge.
-15. Discord bug channel build 2: issue rule (which posts become issues vs comments) and stored screenshots — waits on Om: simple rule with files in Atlas, or model-based sorting
+15. Bug channel process (Om 22 Nov): one end-to-end flow any lead session follows (connect, intake with bursts and images, delivery, triage with 'Bug:' titles, merge, reply in channel, work, close stale, tell reporter on release). Thinker designing; then page for Om, then builds.
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -112,4 +112,4 @@ Copy of the Work OS state, version 339. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:f8b83fe200f58e2148bdfb94de2d770089f8bd4d -->
+<!-- work-os-copy sha1:dda8006a10cfdb287d2cbb4609332907cc520bd1 -->
