@@ -111,6 +111,7 @@ headers|headers.mjs|none|plain
 alerts-once|alerts-once.mjs|none|discord
 flow-b4|flow-b4.mjs|none|plain
 flow-hooks|flow-hooks.mjs|none|plain
+replay-no-sid|replay-no-sid.mjs|none|plain
 agent-start|agent-start.mjs|none|plain
 agent-renew|agent-renew.mjs|none|plain
 session-merge|session-merge.mjs|none|plain
