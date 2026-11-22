@@ -5,6 +5,7 @@
 - `ARCHITECTURE.md`: the owned questions (which session a call belongs to, which project it is on, whether it is alive, what it owns, whether text reached it, where a stored fact comes from, and four more): question, rule, owner today and target owner. `npm run check:owners` enforces it.
 - `flows/`: only the complex step-by-step paths (`agent-system`, `session-messaging`, `enforcement`, `mail-connect`). Each is linked from its HANDOVER section.
 - `ops/`: how-tos for running Work OS (hosting, setting up a PC, the worker launcher, the dispatcher, auth, calendar, cpu, multi-user, Connect, the request log, Akash's takeover).
+- `plans/`: build plans being worked through now. `groundwork.md` is Groundwork, the revamp and fixing of the codebase (migration M2 to M5 plus enforcement); `groundwork-step-1-fix.md` is built first. When a plan is fully built, it moves to `archive/`.
 - `archive/`: records that are never updated (old designs, reviews, audits, the 14 Nov product draft). Each starts with a dated line saying what replaced it.
 - `skills/transfer-alias.md`: a skill text to paste, not a doc.
 
