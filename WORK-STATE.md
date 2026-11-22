@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 340. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 341. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -109,7 +109,8 @@ Copy of the Work OS state, version 340. WORK-STATE.md is a copy of the State, wr
 - No-sid: plan v8 (983ae63baf) got 'build' in review 8d71aec2b2 on 22 Nov. It is being built in slot B with the review's fixes L1-L4. Next: diff review, merge, release, then the prod cleanup.
 - Review L4 (check:owners fix for lib/data/session-state.ts) goes with the wip-piece-1 merge
 - Tooling plan lead step L5 (the cloud-hook task) still to do
+- The 4 Discord screenshots for #335, #346 (2) and #347 are saved in D:/Work/Delpat/builds/tmp/discord-media (Discord CDN links expire 23 Nov); attach them to their tasks when stored files ship, then delete the folder.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:dda8006a10cfdb287d2cbb4609332907cc520bd1 -->
+<!-- work-os-copy sha1:a7b131e8316aae02831ba1576f0114edc7636832 -->
