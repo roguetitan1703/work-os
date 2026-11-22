@@ -59,7 +59,7 @@ try {
   fs.mkdirSync(unfiled);
   const transcript = path.join(tmp, 't.jsonl');
   fs.writeFileSync(transcript, '{"type":"user","message":"hi"}\n');
-  const startHook = sid => hook('session-start', { session_id: sid, transcript_path: transcript, cwd: unfiled, hook_event_name: 'SessionStart', source: 'clear' });
+  const startHook = (sid, source = 'clear') => hook('session-start', { session_id: sid, transcript_path: transcript, cwd: unfiled, hook_event_name: 'SessionStart', source });
   const hookRows = async cc => rawDb.collection('presence').find({ ccSession: cc }).toArray();
   const open = r => !r.endedAt;
   const oauthRows = async () => (await rawDb.collection('presence').find({}).toArray()).filter(r => /^k:oauth_/.test(String(r.key ?? '')) || String(r.keyId ?? '').startsWith('oauth_') || String(r._id).includes('oauth_'));
@@ -94,31 +94,33 @@ try {
   // 3. A message to S reaches S; a no-id message_status / set_doing from OAuth neither marks it read nor changes S's doing.
   await safe('check 3', async () => {
     const me = `${ME.userId}:${sSid}`;
-    await must(MCP, 'send_message', { to: sSid, kind: 'fyi', body: 'REPLAY-ONE for S' });
+    await must(MCP, 'send_message', { to: sSid, project: P, kind: 'fyi', body: 'REPLAY-ONE for S' });
     const out1 = hook('user-prompt', { session_id: S, transcript_path: transcript, cwd: unfiled, prompt: 'hello', hook_event_name: 'UserPromptSubmit' });
     check('3: a message sent to S is delivered to S by the hook', /REPLAY-ONE/.test(out1), out1.slice(0, 200) || 'nothing delivered');
-    const m2 = await must(MCP, 'send_message', { to: sSid, kind: 'fyi', body: 'REPLAY-TWO for S' });
+    const m2 = await must(MCP, 'send_message', { to: sSid, project: P, kind: 'fyi', body: 'REPLAY-TWO for S' });
     const active = (await rawDb.collection('presence').find({ userId: ME.userId, ccSession: { $exists: true } }).toArray()).filter(open);
     check('3: setup: exactly one hook session is active', active.length === 1, String(active.length));
-    const doingBefore = JSON.stringify((await hookRows(S))[0]?.doing ?? null);
+    const doingBefore = JSON.stringify((await hookRows(S)).find(open)?.doing ?? null);
     const st = await oauthCall('message_status', {});
     const seen = (await rawDb.collection('messages').findOne({ _id: m2.id }))?.seenBy ?? [];
     check('3: a no-id message_status over OAuth does not mark S\'s message read', !seen.includes(me) && !/REPLAY-TWO/.test(st.text), JSON.stringify([seen, st.text.slice(0, 200)]));
     const out2 = hook('user-prompt', { session_id: S, transcript_path: transcript, cwd: unfiled, prompt: 'again', hook_event_name: 'UserPromptSubmit' });
     check('3: and it is still deliverable to S', /REPLAY-TWO/.test(out2), out2.slice(0, 200) || 'nothing delivered');
     const d = await oauthCall('set_doing', { task: task.ref });
-    const doingAfter = JSON.stringify((await hookRows(S))[0]?.doing ?? null);
+    const doingAfter = JSON.stringify((await hookRows(S)).find(open)?.doing ?? null);
     check('3: a no-id set_doing over OAuth does not change S\'s doing', doingAfter === doingBefore, `${doingBefore} -> ${doingAfter} (${d.text.slice(0, 120)})`);
   });
 
   // 2. A second session's no-id calls never refresh or show S's row as Working.
   await safe('check 2', async () => {
-    startHook(randomUUID());
+    hook('stop', { session_id: S, transcript_path: transcript, cwd: unfiled, hook_event_name: 'Stop', stop_hook_active: false });
+    check('2: setup: S ended its turn', (await hookRows(S)).find(open)?.activity?.state === 'idle', JSON.stringify((await hookRows(S)).find(open)?.activity ?? null));
+    startHook(randomUUID(), 'startup');
     await new Promise(r => setTimeout(r, 1500));
-    const before = (await hookRows(S))[0];
+    const before = (await hookRows(S)).find(open);
     await new Promise(r => setTimeout(r, 1200));
     for (const [n, a] of [['start_work', { project: P, path: unfiled, label: 'other session' }], ['set_doing', { task: task.ref }], ['message_status', {}], ['list_sessions', {}]]) await oauthCall(n, a);
-    const after = (await hookRows(S))[0];
+    const after = (await hookRows(S)).find(open);
     check('2: the other session\'s no-id calls leave S\'s row untouched (no refresh)', JSON.stringify(before) === JSON.stringify(after), JSON.stringify([before?.lastSeen, after?.lastSeen]));
     const roster = await must(MCP, 'list_sessions', {});
     const rowS = roster.sessions.find(x => x.session === sSid);
@@ -130,15 +132,15 @@ try {
   // 4. start_work {link, session: S} over OAuth places S.
   await safe('check 4', async () => {
     const C = randomUUID();
-    startHook(C);
+    startHook(C, 'startup');
     const cRow = (await hookRows(C))[0];
     const typed = { project: P, link: true, path: unfiled, machine: 'Victus', account: 'om-max' };
     const upd = pre(C, 'start_work', { ...typed, session: C });
     const r = await oauthCall('start_work', { ...typed, ...(upd ?? {}), session: C });
     const rows = await hookRows(C);
-    const row = rows[0];
+    const row = rows.find(open);
     check('4: start_work {link, session: S} over OAuth answers', !r.isError, r.text.slice(0, 200));
-    check('4: S is placed: one row, on the project, with the hook\'s computer and account', rows.length === 1 && row?.projectId === pid && (row.machineName ?? row.machine) === PC && row.account === ACCT && row.session === cRow?.session, JSON.stringify(rows.map(x => [x.projectId, x.machineName ?? x.machine, x.account, x.session])));
+    check('4: S is placed: one row, on the project, with the hook\'s computer and account', rows.filter(open).length === 1 && row?.projectId === pid && (row.machineName ?? row.machine) === PC && row.account === ACCT && row.session === cRow?.session, JSON.stringify(rows.map(x => [x.projectId, x.machineName ?? x.machine, x.account, x.session])));
   });
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

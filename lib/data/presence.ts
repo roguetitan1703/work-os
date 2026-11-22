@@ -17,9 +17,9 @@ import { placeIn } from './projects';
 export const PRESENT_MIN = 30;
 const REFRESH_MS = 60_000;
 
-export type Ident = { userId: string; agent: string; keyId?: string; keyName?: string; codeClient?: boolean; session?: string };
+export type Ident = { userId: string; agent: string; keyId?: string; keyName?: string; codeClient?: boolean; session?: string; /** In memory only: the verified caller is a dispatched run's own key (lib/mcp/server.ts identOf); presentRow then keeps that run's session rows. */ dispatched?: boolean };
 
-/** Claude Code's own OAuth client (lib/oauth.ts isClaudeCodeClient; other OAuth apps are agent 'claude-code' too but keep their key row). Its calls are never one connector row per key: lib/session/resolve.ts finds the hook session, else it has no row. A claude.ai chat (agent 'claude') is its connector's session. */
+/** Claude Code's own OAuth client (lib/session/code-client.ts isClaudeCodeClient; other OAuth apps are agent 'claude-code' too but keep their key row). Its calls are never one connector row per key: lib/session/resolve.ts finds the hook session, else it has no row. A claude.ai chat (agent 'claude') is its connector's session. */
 export const isOauthCode = (i: Pick<Ident, 'agent' | 'keyId' | 'codeClient'>) => !!i.codeClient && !!i.keyId?.startsWith('oauth_') && i.agent === 'claude-code';
 
 /** The key of a session in messages (src, seenBy, toSids): the person's id and the session id, else the key id. The person's id always comes from the verified caller. */
@@ -149,6 +149,7 @@ export async function registerPresence(s: Scope, i: Ident, project: ProjectDoc |
   // A hook session's row (it has a Claude Code session id) keeps who it is when a later start_work from the same session reaches the server
   // as another client (Claude Code over OAuth, after the hook made the row): ai, agent and keyId stay the hook's.
   const keepWho = !!ex?.ccSession && !o.ccSession;
+  const noKeyId = keepWho || !!o.ccSession || !!o.unlinked; // the one rule for keyId: a hook row (ccSession now or before) or an unlinked row never stores the caller's key
   const tool = (TOOLS as readonly string[]).includes(o.tool ?? '') ? (o.tool as (typeof TOOLS)[number]) : undefined;
   const up = await c.presence.updateOne(
     { _id },
@@ -158,7 +159,7 @@ export async function registerPresence(s: Scope, i: Ident, project: ProjectDoc |
         userId: s.userId,
         key: i.session ?? i.keyId ?? i.agent,
         ...(i.session ? { session: i.session } : {}),
-        ...(i.keyId && !keepWho ? { keyId: i.keyId } : {}),
+        ...(i.keyId && !noKeyId ? { keyId: i.keyId } : {}),
         // A later start_work without a label keeps the earlier one (label addressing depends on it); which write wins is labelPatch's.
         ...(lp ?? {}),
         ...(tool ? { tool } : {}),
@@ -224,7 +225,7 @@ export async function rowFor(s: Scope, i: Ident, projectId: string): Promise<Pre
   return (await scoped(s)).presence.findOne({ _id: rowId(i, projectId), userId: i.userId });
 }
 
-/** The present row of this caller (by session id, else the most recent one of their key), or null. */
+/** The present row of this caller: by session id; with none, the newest row of their key that has no session id (a dispatched run's rows are that run's own), or null. */
 export async function presentRow(s: Scope, i: Ident): Promise<PresenceDoc | null> {
   const nk = noneKey(i);
   const seen = none.get(nk);
@@ -233,7 +234,7 @@ export async function presentRow(s: Scope, i: Ident): Promise<PresenceDoc | null
   let row: PresenceDoc | null = null;
   if (i.session) row = await c.presence.findOne({ userId: i.userId, session: i.session }, { sort: { lastSeen: -1 } });
   // The connector's own row, for a claude.ai chat (it passes no id). Claude Code over OAuth has none: it is its hook session or nothing.
-  if (!row && i.keyId && !isOauthCode(i)) row = await c.presence.findOne({ userId: i.userId, keyId: i.keyId, ...(i.agent === 'claude' ? { session: { $exists: false } } : {}), lastSeen: { $gt: new Date(Date.now() - PRESENT_MIN * 60_000) } }, { sort: { lastSeen: -1 } });
+  if (!row && i.keyId && !isOauthCode(i)) row = await c.presence.findOne({ userId: i.userId, keyId: i.keyId, ...(i.dispatched ? {} : { session: { $exists: false } }), lastSeen: { $gt: new Date(Date.now() - PRESENT_MIN * 60_000) } }, { sort: { lastSeen: -1 } });
   if (!row) {
     if (none.size > 2000) none.clear();
     none.set(nk, Date.now());

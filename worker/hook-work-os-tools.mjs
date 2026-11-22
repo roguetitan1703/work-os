@@ -1,7 +1,9 @@
-// The names of Work OS's MCP tools (lib/mcp/docs.ts TOOLS). The mcp-bind hook matches a tool call by these names after the last "__", not by
-// the server's name: the same tools arrive as mcp__work-os__<tool> (a Claude Code connector) and as mcp__<uuid>__<tool> (the claude.ai connector
-// the desktop app shows to Claude Code). worker/test/hook-mcp-bind.test.mjs checks this list against TOOLS.
-import { createHash } from 'node:crypto';
+// The Work OS tool names (lib/mcp/docs.ts TOOLS) and which MCP server is Work OS. The pre-tool hook matches a call by these names after the
+// last "__", under any server prefix (mcp__work-os__<tool>, mcp__<uuid>__<tool>), and checks the server with isWorkOsServer.
+// worker/test/hook-work-os-tools.test.mjs checks this list against TOOLS.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 export const WORK_OS_TOOLS = [
   'mail_needs_attention',
   'mail_search',
@@ -70,14 +72,36 @@ export const workOsToolOf = toolName => {
   return WORK_OS_TOOLS.includes(name) ? name : null;
 };
 
-// The hash that ties a bind note to one call (the server's twin: lib/session/bind-hash.ts, the same vector in both tests): the tool's short
-// name plus its arguments as canonical JSON (keys sorted, undefined left out), SHA-256, first 16 hex characters. `session` is never part of it.
-export const canonicalJson = v => {
-  if (Array.isArray(v)) return `[${v.map(x => canonicalJson(x === undefined ? null : x)).join(',')}]`;
-  if (v && typeof v === 'object') return `{${Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(',')}}`;
-  return JSON.stringify(v ?? null);
+/** A Work OS credential anywhere in a text: a Claude Code key, an OAuth token, a device key, a session token or a run key. */
+export const SECRET = /(?<![A-Za-z0-9])(?:wos|wosat|wkr|wst|wdr)_[A-Za-z0-9_-]{8,}/;
+
+/** The MCP server name of a hook input: mcp_server.name when it is a string, else the text between "mcp__" and the last "__" of tool_name. */
+export const serverNameOf = input => {
+  const n = input?.mcp_server?.name;
+  if (typeof n === 'string') return n;
+  const t = input?.tool_name;
+  if (typeof t !== 'string' || !t.startsWith('mcp__')) return '';
+  const last = t.lastIndexOf('__');
+  return last > 4 ? t.slice(5, last) : '';
 };
-export const bindHash = (tool, args) => {
-  const { session: _s, ...rest } = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
-  return createHash('sha256').update(`${tool}\n${canonicalJson(rest)}`).digest('hex').slice(0, 16);
+
+/**
+ * Is this MCP server Work OS: named work-os or workos; or its config's url is on the Work OS host (both hosts non-empty); or its config
+ * carries a Work OS credential. A missing or null config never matches by URL, and nothing reads cfg.url when cfg is not an object.
+ */
+export const isWorkOsServer = (name, cfg, host) => {
+  if (/^work-?os$/i.test(String(name ?? ''))) return true;
+  if (!cfg || typeof cfg !== 'object') return false;
+  let h = '';
+  try { h = cfg.url ? new URL(cfg.url).host.toLowerCase() : ''; } catch {}
+  if (h && host && h === host) return true;
+  try { return SECRET.test(JSON.stringify(cfg)); } catch { return false; }
+};
+
+/** The person's user-scope MCP server of this name (~/.claude.json mcpServers), or null. */
+export const readUserServer = (name, home = os.homedir()) => {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers?.[name];
+    return cfg && typeof cfg === 'object' ? cfg : null;
+  } catch { return null; }
 };

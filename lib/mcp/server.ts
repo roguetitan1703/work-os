@@ -46,13 +46,14 @@ import * as handovers from '../data/handovers';
 import * as declutterData from '../data/declutter';
 import * as declutterApply from '../data/declutter-apply';
 import type { HandoverFields } from '../db';
-import { holderOf, machineKey, MAX_WAIT_S, POLL_MS, prepareSlot, releaseSlot, tryAcquire } from '../data/slots';
+import { holdExists, holderOf, LEASE_RE, machineKey, MAX_WAIT_S, newLease, POLL_MS, prepareSlot, releaseSlot, tryAcquire } from '../data/slots';
 import { forYouAfter, forYouBefore } from './for-you';
 import { requestContext, runWithRequestContext, sessionHeader } from '../request-context';
 import { noteFeedback, noteRefusal, recentRefusals, withHint, type RefusalKind } from './refusals';
-import { resolveCallerSession } from '../session/resolve';
+import { identityOf, resolveCallerSession } from '../session/resolve';
 import { scoped } from '../scope';
-import { dispatchedOfToken, identityById } from '../agent-sessions';
+import { dispatchedOfToken } from '../agent-sessions';
+import { hookStart, startArgsFor } from '../session/start-args';
 import { placeSession } from '../session/placement';
 import { addDays, currentTz, isDateStr, resolveDate, resolvePastDate, startOfDay, todayStr, weekday } from '../dates';
 import { ModeSchema, PrioritySchema, ProjectStatusSchema, RATINGS, RESULT_KINDS, RecurrenceSchema, StatusSchema, VisibilitySchema, type Task, type TaskPatch } from '../types';
@@ -110,6 +111,17 @@ function handler<A>(fn: (args: A) => Promise<unknown>) {
 
 /** start_work over MCP shows this many Later lines (the hook's brief shows the count only). */
 const LATER_IN_BRIEF = 5;
+
+/** Claude Code over OAuth with no session id (requestContext().noKey): the tools addressed to a session refuse. Not states.ts's NO_SESSION, which is about Now. */
+const NO_SESSION_ID = 'No session id: pass session, the id the Work OS hook printed (Session id: …), or call start_work first. A subagent has no session of its own: put what you found in your final message instead.';
+/** start_work's two refusals about a session that is already on a project, and about a record with no known computer. */
+const alreadyOn = (onName: string, filedName: string) => (onName === filedName
+  ? `Filed: this folder is now on ${filedName}. This session is already on ${onName}; nothing else changed.`
+  : `Filed: this folder is now on ${filedName}. This session stays on ${onName} and moves at its next start (/clear, resume or compaction); nothing else changed.`);
+const NO_HOST = "Work OS does not know this session's computer yet: restart this session (/clear) once so the hook reports it, then try again. Nothing was filed.";
+/** The slot's notes for a call with no session: a lease. */
+const KEEP_LEASE = 'Keep this lease: pass it as lease with action acquire to renew, and with action release to give the slot back.';
+const RELEASE_NEEDS_LEASE = 'A call with no session releases by lease: pass the lease your acquire returned. Nothing was released.';
 
 const taskKey = z.union([z.number().int(), z.string()]).describe('Task ref (12 or "#12") or task id');
 const dateArg = z.string().describe('YYYY-MM-DD, today, tomorrow, a weekday name, +3d …');
@@ -635,7 +647,7 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     ...(pickRefused.text ? { pickUp: { refused: pickRefused.text } } : {}),
     textRule: textRule(),
     sessionNote:
-      (!sid ? 'This connector is your session: no id to pass. The unread count follows it on every call.' : a.unlinked ? 'Work OS could not tell which Claude Code session this is, so this is a separate row. Pass this session id as session on every Work OS call. Messages for you are handed to the session by the Work OS hook; answer one with reply by its id.' : 'Pass this session id as session on every Work OS call (or as the X-Work-OS-Session header, if your client can). Messages for you are handed to the session by the Work OS hook; answer one with reply by its id.') +
+      (!sid ? 'This connector is your session: no id to pass. The unread count follows it on every call.' : a.unlinked ? 'This call carried no session id, so this is a separate row that is never Working. Pass this session id as session on every Work OS call.' : 'Pass this session id as session on every Work OS call (or as the X-Work-OS-Session header, if your client can). Messages for you are handed to the session by the Work OS hook; answer one with reply by its id.') +
       (hv.shown.some(h => h.taken) ? ` ${nameNowLine(project.name, hv.shown.find(h => h.taken)!.label)}` : ''),
     orders: orders.length ? orders : 'no Orders set',
     ...(orders.length ? { ordersVersion: orders.map(o => `${o.layer} v${o.version}`).join(', ') } : {}),
@@ -742,11 +754,12 @@ export function createMcpServer(ctx: Ctx): McpServer {
   // Title/description come from docs.ts so the /connect page shows exactly what Claude sees.
   // Every tool runs the caller policy first (lib/mcp/policy.ts; a no-op for the claude.ai connector).
   const sessionArg = z.string().max(64).optional().describe("The session id start_work returned (letters, digits and dashes); lets Work OS tell your answers apart from other sessions' of the same key");
-  /** Who is calling, for presence and the "for you" line (lib/mcp/for-you.ts). Every tool takes `session`; it counts like the X-Work-OS-Session header, which wins when both are given. */
-  const identOf = (_name: ToolName, a: unknown[]): Ident => {
-    const arg = a[0] && typeof a[0] === 'object' ? (a[0] as { session?: unknown }).session : undefined;
-    return { userId: caller.userId, agent: caller.agent, keyId: caller.keyId, keyName: caller.keyName, ...(caller.codeClient ? { codeClient: true } : {}), session: requestContext().sid ?? sessionHeader(typeof arg === 'string' ? arg : null) };
+  /** Who is calling, for presence and the "for you" line (lib/mcp/for-you.ts): the session the wrapper resolved (lib/session/resolve.ts), never the raw argument or header. `dispatched` is the verified caller's run key. */
+  const identOf = (_name: ToolName, _a: unknown[]): Ident => {
+    return { userId: caller.userId, agent: caller.agent, keyId: caller.keyId, keyName: caller.keyName, ...(caller.codeClient ? { codeClient: true } : {}), session: requestContext().sid, dispatched: !!caller.dispatched };
   };
+  /** The key refusals are noted under (lib/mcp/refusals.ts): none for a call with no session (noKey), whose key every no-id call of the person shares. */
+  const refusalKey = (i: Ident) => (requestContext().noKey ? null : sessionKey(i));
   /** The copy (WORK-STATE.md text) for this caller when it still needs it in the answer: an old hook (protocol 1, marked at sign-in), else nothing. */
   const legacyCopy = async (a: unknown, project: Parameters<typeof stateData.stateCopy>[1], state: Parameters<typeof stateData.stateCopy>[2]): Promise<string | undefined> => {
     const h = requestContext().hook;
@@ -759,8 +772,9 @@ export function createMcpServer(ctx: Ctx): McpServer {
     const body = async (...a: unknown[]) => {
         // Note a refusal for the session and add the feedback hint to the answer when it is due. A refused feedback call is never noted.
         const refused = <R extends ReturnType<typeof fail>>(res: R, ident: Ident, kind: RefusalKind, hint = true): R => {
-          if (name === 'feedback') return res;
-          const h = noteRefusal(sessionKey(ident), name, kind, Date.now(), hint);
+          const k = refusalKey(ident);
+          if (name === 'feedback' || !k) return res;
+          const h = noteRefusal(k, name, kind, Date.now(), hint);
           return h ? withHint(res, h) : res;
         };
         try {
@@ -786,9 +800,10 @@ export function createMcpServer(ctx: Ctx): McpServer {
         }
         // The "for you" line: who is present, what is new for them (before), and the line added to the answer (after).
         const ident = identOf(name, a);
-        const pending = await forYouBefore(s, ident, name);
-        // What this call creates is stamped with its session (else its key), so the line does not name it back to the session.
-        const rc = { ...requestContext(), ...(ident.session ? { sid: ident.session } : {}), src: sessionKey(ident) };
+        const noKey = !!requestContext().noKey; // Claude Code with no session id: no row read or touched, no for-you line
+        const pending = noKey ? null : await forYouBefore(s, ident, name);
+        // What this call creates is stamped with its session (else its key), so the line does not name it back to the session. A noKey call has none.
+        const rc = { ...requestContext(), ...(ident.session ? { sid: ident.session } : {}), ...(noKey ? {} : { src: sessionKey(ident) }) };
         const res = await runWithRequestContext(rc, () => cb(...a));
         const out = (res as { isError?: boolean } | null)?.isError ? refused(res as ReturnType<typeof fail>, ident, rc.failKind ?? 'internal') : res;
         return forYouAfter(pending, name, TOOLS[name].writes, out);
@@ -799,11 +814,10 @@ export function createMcpServer(ctx: Ctx): McpServer {
       (async (...a: unknown[]) => {
         // Claude Code over OAuth: which hook session is this (lib/session/resolve.ts)? Decided first, so policy, presence and the "for you" line all see it.
         const resolved = await resolveCallerSession(s, caller, name, a[0], requestContext().sid);
-        if (resolved.refuse) {
-          noteRefusal(sessionKey({ userId: caller.userId, agent: caller.agent, keyId: caller.keyId }), name, 'input');
-          return fail(resolved.refuse);
-        }
-        const bound = { ...requestContext(), ...(resolved.sid ? { sid: resolved.sid } : {}), sidHow: resolved.how, unlinked: resolved.how === 'unlinked' };
+        // The context route.ts set: where it put a `session` key (its claude-code branch), history stamps the resolved id, never the raw header.
+        const rc0 = requestContext();
+        const bound = { ...rc0, sid: resolved.sid, sidHow: resolved.how, unlinked: resolved.how === 'unlinked', noKey: !!resolved.noKey, identity: resolved.identity, ...(Object.hasOwn(rc0, 'session') ? { session: resolved.sid } : {}) };
+        if (resolved.noKey && TOOLS[name].addressed) return fail(NO_SESSION_ID); // no refusal is noted: a noKey call has no key to note it under
         return runWithRequestContext(bound, () => body(...a));
       }) as never,
     );
@@ -1388,37 +1402,53 @@ export function createMcpServer(ctx: Ctx): McpServer {
       annotations: { destructiveHint: false, idempotentHint: true },
     },
     handler(async a => {
+      // A call that is a session Work OS knows (its record: lib/session/resolve.ts) works on that session's own computer, never a typed name.
+      const rcx = requestContext();
+      const rec = rcx.identity ?? null;
+      const mach = rec ? rec.host : a.machine;
       if (a.not_work_os) {
-        if (!a.path || !a.machine) throw new InputError('not_work_os needs path and machine (as the hook printed them)');
-        await addQuietFolder(s, a.machine, a.path);
-        return { quiet: true, message: `Marked not Work OS: sessions in ${a.path} on ${a.machine} stay quiet. Your person can undo it in Work OS (Claude › Setup › Computers, Not Work OS folders). No project was started.` };
+        if (rec && !rec.host) throw new InputError(NO_HOST);
+        if (!a.path || !mach) throw new InputError('not_work_os needs path and machine (as the hook printed them)');
+        await addQuietFolder(s, mach, a.path);
+        return { quiet: true, message: `Marked not Work OS: sessions in ${a.path} on ${mach} stay quiet. Your person can undo it in Work OS (Claude › Setup › Computers, Not Work OS folders). No project was started.` };
       }
       let key = a.project?.trim();
       let filed: { how: string } | undefined;
+      let filedName = '';
       if (a.link) {
         // Your person said which project the folder is for (H13): file it, then start. The same key could already read and write that project.
         if (!key) throw new InputError('link needs project: the project your person named');
         const p = await projects.getProject(s, key);
         if (!p) throw new NotFoundError(`Project "${key.slice(0, 120)}" not found`);
+        filedName = p.name;
         if (a.folder) {
-          await linkFolder(s, p.id, (await ownFolderById(s, a.folder))._id);
+          const own = await ownFolderById(s, a.folder);
+          if (rec && own.deviceId !== rec.deviceId) throw new InputError("That folder is on another computer than this session's. Use a folder of this computer, or path.");
+          await linkFolder(s, p.id, own._id);
           filed = { how: 'folder' };
         } else {
-          if (!a.path || !a.machine) throw new InputError('link needs folder (the id the hook printed) or path and machine');
-          filed = { how: (await projects.addPathLocation(s, p.id, a.path, a.machine)) ? 'path' : 'path (it was already filed here)' };
+          if (rec && !rec.host) throw new InputError(NO_HOST);
+          if (!a.path || !mach) throw new InputError('link needs folder (the id the hook printed) or path and machine');
+          filed = { how: (await projects.addPathLocation(s, p.id, a.path, mach)) ? 'path' : 'path (it was already filed here)' };
         }
         key = p.id;
+        // A session already on a project is not moved: the folder (or path) is filed, and the session moves at its next start.
+        if (rec && rec.projectId != null) {
+          const on = await projects.getProject(s, rec.projectId);
+          const onName = on?.name ?? 'its project';
+          return { filed, alreadyOn: onName, message: alreadyOn(onName, filedName) };
+        }
       }
       let matchedBy: { how: string; location: unknown } | undefined;
       if (!key) {
         if (!a.remote && !a.path) throw new InputError('Give project (name or id), or remote (+ subdir, branch) or path to find it from your repo');
-        const m = await projects.findProjectByCode(s, { remote: a.remote, path: a.path, subdir: a.subdir, branch: a.branch, machine: a.machine });
+        const m = await projects.findProjectByCode(s, { remote: a.remote, path: a.path, subdir: a.subdir, branch: a.branch, machine: mach });
         if (!m.matched) {
           return {
             unmatched: true,
             candidates: m.candidates,
             ...(a.folder ? await onThisPc(a.folder) : {}),
-            ...(a.path && a.machine && (await quietFolder(s, a.machine, a.path)) ? { quiet: true } : {}),
+            ...(a.path && mach && (await quietFolder(s, mach, a.path)) ? { quiet: true } : {}),
             hint: UNMATCHED_HINT,
           };
         }
@@ -1427,14 +1457,10 @@ export function createMcpServer(ctx: Ctx): McpServer {
       }
       // The session: the one named (argument, header, or found by lib/session/resolve.ts for Claude Code over OAuth), else a new one.
       // A claude.ai chat (OAuth) passes no id: its connector is its session (userId:keyId), so its row has no session id and its later calls find it. Other callers are handed an id.
-      const rcx = requestContext();
       const sid = rcx.sid ?? (caller.keyId?.startsWith('oauth_') && !caller.codeClient ? undefined : randomUUID()); // a chat and any other OAuth app (not Claude Code's own client) keep their key row
       // The hook protocol: the header; a call without it from the old hook (key label "Claude Code") counts as protocol 1.
       const hook = rcx.hook ?? (a.label === 'Claude Code' ? 1 : undefined);
-      // Facts from the Work OS hook's session record, not from arguments (plan note 18463bb8c3): the computer is the record's device, the model and account the hook's row.
-      // Only a given id or a bind makes the call that session (an active guess never does); another OAuth app or a static key that names a session is as before.
-      const mine = sid && (rcx.sidHow === 'bind' || (rcx.sidHow === 'given' && caller.codeClient)) ? await identityById(sid) : null;
-      const rec = mine && mine.ownerId === s.userId ? mine : null;
+      // Facts from the Work OS hook's session record and its hook row, not from arguments (lib/session/start-args.ts); another OAuth app or a static key that names a session is as before.
       let args: StartWorkArgs = a;
       let bctx = ctx;
       let placed = false;
@@ -1442,13 +1468,13 @@ export function createMcpServer(ctx: Ctx): McpServer {
       if (rec) {
         const prev = await (await scoped(s)).presence.findOne({ userId: s.userId, session: sid }, { sort: { lastSeen: -1 }, projection: { model: 1, account: 1, tool: 1, hook: 1, label: 1, labelSource: 1 } });
         const dev = await resolveMachine(s, rec.deviceId);
-        args = { ...a, machine: rec.deviceId, model: prev?.model, account: prev?.account, tool: prev?.tool };
-        bctx = { ...ctx, caller: { agent: 'claude-code', keyId: caller.keyId, keyName: `Claude Code on ${dev.machineName ?? 'this computer'}`.slice(0, 80), userId: s.userId, orgId: s.orgId, ...(caller.dispatched ? { dispatched: caller.dispatched } : {}) } };
-        // Immediate placement: the hook placed this session at its next prompt; with link (or while unfiled) it is on the project now.
-        if (a.link || rec.projectId == null) {
+        args = startArgsFor(a, rec, prev, caller);
+        bctx = { ...ctx, caller: hookStart(s, dev.machineName ?? 'this computer') };
+        // Immediate placement: the hook placed this session at its next prompt; while it is unfiled it is on the project now (with link or without).
+        if (rec.projectId == null) {
           placed = true;
           pid = (await projects.getProject(s, key))?.id ?? key;
-          args = { ...args, ccSession: rec.ccSessions.at(-1), hook: prev?.hook ?? 5, viaHook: false, ...(prev?.labelSource === 'title' ? { title: prev.label } : prev?.labelSource === 'ai' ? { aiTitle: prev.label } : {}) };
+          args = { ...args, ccSession: rec.ccSessions.at(-1), hook: prev?.hook ?? 5, viaHook: false };
         }
       } else if (rcx.unlinked || (caller.codeClient && rcx.sidHow === 'given')) {
         // Claude Code over OAuth that no hook session matched (a new row, or a later start_work on that row by its id): a row of its own that says nothing it cannot know.
@@ -1497,22 +1523,37 @@ export function createMcpServer(ctx: Ctx): McpServer {
         kind: z.literal('heavy').optional().describe('Only "heavy" exists: builds, test runs, browsers'),
         action: z.enum(['acquire', 'release']),
         wait_seconds: z.number().int().min(0).max(MAX_WAIT_S).optional().describe('On acquire: wait up to this long for a free slot (default 0: answer at once with retryAfterSeconds)'),
+        lease: z.string().regex(LEASE_RE).optional().describe('The lease an earlier acquire gave you (a call with no session, such as a subagent): pass it to renew or release that slot'),
+        parent: z.string().max(64).optional().describe('For a subagent: the session id of the session it works for; Work OS takes the computer from it. The Work OS hook fills it in.'),
       },
       annotations: { destructiveHint: false, idempotentHint: true },
     },
     handler(async a => {
       const ident = identOf('slot', [a]);
-      let name = a.machine?.trim();
+      const rec = requestContext().identity ?? (a.parent ? await identityOf(s, a.parent) : null);
+      let name = rec?.deviceId ?? a.machine?.trim();
       if (!name) name = (await presentRow(s, ident))?.machine || '';
       if (!name) throw new InputError('Say which computer: pass machine (as in start_work), or call start_work first');
       const key = machineKey(s.userId, await resolveMachine(s, name));
-      const holder = holderOf(ident);
-      if (a.action === 'release') return await releaseSlot(s, key, holder);
+      const noSession = !ident.session;
+      if (a.action === 'release') {
+        if (noSession && !a.lease) {
+          const r = await releaseSlot(s, key, holderOf(ident));
+          return r.released ? r : { ...r, note: RELEASE_NEEDS_LEASE };
+        }
+        return await releaseSlot(s, key, holderOf(ident, a.lease));
+      }
       const until = Date.now() + (a.wait_seconds ?? 0) * 1000;
       const cap = await prepareSlot(s, key); // the document and the expired-lease pull: once, not on every poll
+      // A lease is renewed only when a live hold with that key exists; any other is replaced by one the server makes, so no typed lease is ever stored.
+      const lease = noSession ? (a.lease && (await holdExists(s, key, holderOf(ident, a.lease).h)) ? a.lease : newLease()) : undefined;
+      const holder = holderOf(ident, lease);
       for (;;) {
         const r = await tryAcquire(s, key, holder, cap);
-        if (r.acquired || Date.now() >= until) return { ...r, leaseMinutes: 30, note: r.acquired ? 'Release it when your build or test run ends; the lease ends by itself in 30 minutes unless you ask again.' : 'Full: wait and ask again, or until a holder releases.' };
+        if (r.acquired || Date.now() >= until) {
+          const note = r.acquired ? 'Release it when your build or test run ends; the lease ends by itself in 30 minutes unless you ask again.' : 'Full: wait and ask again, or until a holder releases.';
+          return { ...r, leaseMinutes: 30, ...(r.acquired && lease ? { lease } : {}), note: r.acquired && lease ? `${note} ${KEEP_LEASE}` : note };
+        }
         await new Promise(res => setTimeout(res, Math.min(POLL_MS, Math.max(50, until - Date.now()))));
       }
     }),
@@ -1671,7 +1712,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
       let archivedHandovers: string[] = [];
       try {
         archivedHandovers = await handovers.archivePickedUp(s, project._id, me, handoverId, ACTOR);
-        await handovers.logSessionEnded(s, project, ACTOR, a.friction, handoverId, recentRefusals(sessionKey(ident)));
+        await handovers.logSessionEnded(s, project, ACTOR, a.friction, handoverId, refusalKey(ident) ? recentRefusals(refusalKey(ident)!) : []);
       } catch (e) {
         console.error('[end_work after]', e);
       }
@@ -1702,11 +1743,12 @@ export function createMcpServer(ctx: Ctx): McpServer {
     },
     handler(async a => {
       const ident = identOf('feedback', [a]);
+      const fk = refusalKey(ident); // null for a call with no session: it reads and notes none
       const { project } = await stateData.getState(s, a.project);
-      const r = await handovers.logFeedback(s, project, ACTOR, { text: a.text, tool: a.tool, rule: a.rule, refusals: recentRefusals(sessionKey(ident)) });
-      if (!('limit' in r)) noteFeedback(sessionKey(ident));
+      const r = await handovers.logFeedback(s, project, ACTOR, { text: a.text, tool: a.tool, rule: a.rule, refusals: fk ? recentRefusals(fk) : [] });
+      if (!('limit' in r) && fk) noteFeedback(fk);
       if ('limit' in r) throw new InputError(`Nothing was written: that is ${handovers.FEEDBACK_PER_HOUR} feedback lines this hour. Put the rest in the friction line of end_work.`);
-      const refusals = recentRefusals(sessionKey(ident));
+      const refusals = fk ? recentRefusals(fk) : [];
       return 'duplicate' in r || !refusals.length ? r : { ...r, refusals };
     }),
   );

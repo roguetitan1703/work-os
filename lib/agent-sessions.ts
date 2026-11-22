@@ -113,7 +113,7 @@ export async function createAgentSession(s: Scope, deviceId: string, projectId: 
  * What a start records on its session's record: the Claude Code session id (a /clear gives the same session a new one; one that
  * already belongs to another record stays there), the claude process, the project (null: filed nowhere) and the time.
  */
-export async function touchIdentity(identity: AgentIdentityDoc, o: { ccSession?: string; proc?: AgentProc; projectId: string | null; /** A sign-in with the device key says afresh whether the dispatcher started it (null: not); left alone when not given. */ dispatched?: { taskId: string; ref: number } | null }): Promise<void> {
+export async function touchIdentity(identity: AgentIdentityDoc, o: { ccSession?: string; proc?: AgentProc; /** The hook's computer name (a fresh start only; a renew sends none). */ host?: string; projectId: string | null; /** A sign-in with the device key says afresh whether the dispatcher started it (null: not); left alone when not given. */ dispatched?: { taskId: string; ref: number } | null }): Promise<void> {
   const c = await collections(); // scope-ok: session records: found by the verified session's own id
   if (o.ccSession && !identity.ccSessions.includes(o.ccSession)) {
     try {
@@ -122,7 +122,7 @@ export async function touchIdentity(identity: AgentIdentityDoc, o: { ccSession?:
       if (!isDup(e)) throw e;
     }
   }
-  await c.agentIdentities.updateOne({ _id: identity._id }, { $set: { projectId: o.projectId, lastSeen: new Date(), ...(o.proc ? { proc: o.proc } : {}), ...(o.dispatched ? { dispatched: o.dispatched } : {}) }, ...(o.dispatched === null ? { $unset: { dispatched: '' as const } } : {}) });
+  await c.agentIdentities.updateOne({ _id: identity._id }, { $set: { projectId: o.projectId, lastSeen: new Date(), ...(o.proc ? { proc: o.proc } : {}), ...(o.host ? { host: o.host } : {}), ...(o.dispatched ? { dispatched: o.dispatched } : {}) }, ...(o.dispatched === null ? { $unset: { dispatched: '' as const } } : {}) });
 }
 
 /**

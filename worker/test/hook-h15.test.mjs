@@ -80,7 +80,7 @@ test('step 1: a compaction start (kept token) keeps the mark, and the marker alo
   assert.equal(seen[0]?.auth, `Bearer ${TOKEN}`, 'the kept token was shown');
   assert.equal(marker(DISPATCHED_CC).dispatched, 301);
   assert.ok(denied(await pre.preTool({ session_id: DISPATCHED_CC, tool_name: 'mcp__work-os__write_note', tool_input: { note_id: 'ordersProj2', append: 'x' } })), 'no WORK_OS_DISPATCHED variable, marker only');
-  assert.equal(await pre.preTool({ session_id: OTHER_CC, tool_name: 'mcp__work-os__write_note', tool_input: { note_id: 'ordersProj2', append: 'x' } }), null, 'the person\'s own session passes');
+  assert.ok(!denied(await pre.preTool({ session_id: OTHER_CC, tool_name: 'mcp__work-os__write_note', tool_input: { note_id: 'ordersProj2', append: 'x' } })), 'the person\'s own session passes (it gets its session id injected, no deny)');
 });
 
 // ---- step 2: the shell path of a dispatched run ----

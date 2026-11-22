@@ -10,10 +10,11 @@ process.env.CLAUDE_SETTINGS_PATH = path.join(tmp, 'claude', 'settings.json');
 delete process.env.WORK_OS_KEY; // a PC with the key set in Claude Code settings passes it to every child process
 const m = await import('../hooks-install.mjs');
 const { WORK_OS_TOOLS } = await import('../hook-work-os-tools.mjs');
+const { EVENTS } = await import('../hook-lib.mjs');
 const awaitedChildProcess = await import('node:child_process');
 const settings = () => JSON.parse(fs.readFileSync(process.env.CLAUDE_SETTINGS_PATH, 'utf8'));
 
-test('install copies the hook, merges ten events (eleven entries), keeps other settings and hooks, and is safe to rerun', () => {
+test('install copies the hook, merges ten events (eleven entries), the pre-tool matcher, which now lists every Work OS tool (no-session-id fix), keeps other settings and hooks, and is safe to rerun', () => {
   fs.mkdirSync(path.dirname(process.env.CLAUDE_SETTINGS_PATH), { recursive: true });
   const other = { type: 'command', command: 'node other.mjs' };
   fs.writeFileSync(process.env.CLAUDE_SETTINGS_PATH, JSON.stringify({ model: 'opus', env: { A: '1' }, hooks: { Stop: [{ hooks: [other] }] } }));
@@ -54,10 +55,8 @@ test('install copies the hook, merges ten events (eleven entries), keeps other s
   assert.equal(s.hooks.PreToolUse[1].matcher, 'Bash|PowerShell');
   assert.match(s.hooks.PreToolUse[1].hooks[0].command, /hook\.mjs" tool-start$/);
   assert.equal(s.hooks.PreToolUse[1].hooks[0].async, true, 'tool-start never delays the tool');
-  assert.equal(s.hooks.PreToolUse[2].matcher, `mcp__.*__(${WORK_OS_TOOLS.join('|')})`);
-  assert.match(s.hooks.PreToolUse[2].hooks[0].command, /hook\.mjs" mcp-bind$/);
-  assert.equal(s.hooks.PreToolUse[2].hooks[0].async, undefined, 'mcp-bind is sync: the note is in before the call is made');
-  assert.equal(s.hooks.PreToolUse[2].hooks[0].timeout, 3);
+  assert.equal(s.hooks.PreToolUse.length, 2, 'pre-tool and tool-start');
+  assert.equal(s.hooks.PreToolUse[0].matcher, EVENTS.find(e => e.event === 'pre-tool').matcher);
   assert.doesNotMatch(s.hooks.PreToolUse[0].hooks[0].command, /\\/, 'forward slashes only');
   m.install();
   s = settings();
@@ -96,7 +95,7 @@ test('the entries equal the strings older workers wrote, except the PostToolUse 
   const old = {
     SessionStart: [{ matcher: 'startup|resume|clear|compact', hooks: [c('session-start', 8)] }],
     Stop: [{ hooks: [c('stop', 8)] }],
-    PreToolUse: [{ matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Read|Grep|Glob|mcp__.*__(write_note|propose_order|apply_changes|save_state|import_state|end_work)', hooks: [c('pre-tool', 5)] }],
+    PreToolUse: [{ matcher: `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Read|Grep|Glob|mcp__.*__(${WORK_OS_TOOLS.join('|')})`, hooks: [c('pre-tool', 5)] }],
     PostToolUse: [{ matcher: 'mcp__.*__(save_state|import_state|get_state|end_work|log_progress|set_doing|hand_in|complete_task)', hooks: [c('post-tool', 20)] }],
   };
   // H9: the subagent row reads only the session's marker (no network), so a repo's cloud entries have it too.
@@ -111,7 +110,7 @@ test('the entries equal the strings older workers wrote, except the PostToolUse 
     PostToolBatch: [{ hooks: [c('tool-batch', 3)] }],
     Notification: [{ matcher: 'permission_prompt|idle_prompt|elicitation_dialog', hooks: [{ ...c('notification', 3), async: true }] }],
     SessionEnd: [{ hooks: [c('session-end', 2)] }],
-    PreToolUse: [...old.PreToolUse, { matcher: 'Bash|PowerShell', hooks: [{ ...c('tool-start', 3), async: true }] }, { matcher: `mcp__.*__(${WORK_OS_TOOLS.join('|')})`, hooks: [c('mcp-bind', 3)] }], // tool-start: a running tool keeps the session working (async); mcp-bind: which session calls a Work OS tool without an id (sync). Both a PC's own hooks
+    PreToolUse: [...old.PreToolUse, { matcher: 'Bash|PowerShell', hooks: [{ ...c('tool-start', 3), async: true }] }], // tool-start: a running tool keeps the session working (async); a PC's own hook
     ...sub,
   });
 });
@@ -246,10 +245,9 @@ test('H8: the production blocks ship with the hooks (hook-release.mjs and remote
     const src = fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
     for (const imp of src.matchAll(/from '\.\/([\w.-]+\.mjs)'/g)) assert.ok(m.FILES.includes(imp[1]), `${f} imports ${imp[1]}, which is not in FILES`);
   }
-  const { EVENTS } = await import('../hook-lib.mjs');
   assert.equal(EVENTS.filter(r => r.event === 'pre-tool').length, 1);
   assert.match(EVENTS.find(r => r.event === 'pre-tool').matcher, /Bash\|PowerShell/, 'the one pre-tool row already covers Bash and PowerShell');
-  assert.equal(EVENTS.length, 13, 'H8 adds no event row (ten, plus H9 subagent-start, plus tool-start, plus mcp-bind; the subagent-stop row went, hooks review 18)');
+  assert.equal(EVENTS.length, 12, 'H8 adds no event row (ten, plus H9 subagent-start, plus tool-start; the subagent-stop row went, hooks review 18; the mcp-bind row went with the no-session-id fix)');
 });
 
 test('H13 hooks repo --project: the project id goes into the four entries, a name is refused, none keeps the old entries', () => {

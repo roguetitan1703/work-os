@@ -3,7 +3,7 @@
 // no-id call from any session of one OAuth client landed on one row per person and project: id `<userId>:k:oauth_…:<project>`, no session id, agent
 // 'claude-code'. Nothing makes such a row any more; this ends the ones left (a row that ends stops showing as present; messages and Needs addressed
 // to it stay where they are and are only counted, once per address). Only rows of Claude Code's own OAuth client: a client registered as "Claude Code ..."
-// with loopback addresses only (the rule of lib/oauth.ts isClaudeCodeClient, copied below); other OAuth apps (Cursor, VS Code, ChatGPT) are left alone.
+// with loopback addresses only (the rule of isClaudeCodeClient, imported from lib/session/code-client.ts); other OAuth apps (Cursor, VS Code, ChatGPT) are left alone.
 //
 //   node --experimental-strip-types --no-warnings scripts/end-oauth-code-rows.mjs --db <database> [--org <orgId>]                  dry run: the rows and what is addressed to them
 //   node --experimental-strip-types --no-warnings scripts/end-oauth-code-rows.mjs --db <database> [--org <orgId>] --apply [--force]  ends them (sets endedAt and swept)
@@ -12,6 +12,7 @@
 // A row seen in the last 30 minutes is skipped (it may be live) unless --force. Only agent 'claude-code' rows with no session id: a claude.ai chat
 // (agent 'claude') is never touched. A second --apply finds nothing. Prints counts only, never any text.
 import { MongoClient } from 'mongodb';
+import { isClaudeCodeClient } from '../lib/session/code-client.ts';
 
 const args = process.argv.slice(2);
 const val = f => (args.indexOf(f) >= 0 && args[args.indexOf(f) + 1] && !args[args.indexOf(f) + 1].startsWith('--') ? args[args.indexOf(f) + 1] : null);
@@ -30,16 +31,7 @@ const uri =
 if (!uri) die('MONGODB_URI is not set.');
 const host = u => u.replace(/\/\/[^@]*@/, '//<credentials>@').replace(/\?.*$/, '');
 const RECENT_MS = 30 * 60_000;
-const isLoopbackUri = u => {
-  try {
-    const x = new URL(String(u));
-    return x.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname);
-  } catch {
-    return false;
-  }
-};
-// The same test as lib/oauth.ts isClaudeCodeClient: change both together.
-const isClaudeCode = c => typeof c.name === 'string' && c.name.trim().toLowerCase().startsWith('claude code') && Array.isArray(c.redirectUris) && c.redirectUris.length > 0 && c.redirectUris.every(isLoopbackUri);
+const isClaudeCode = c => isClaudeCodeClient(c.name, c.redirectUris);
 
 const client = new MongoClient(uri);
 await client.connect();

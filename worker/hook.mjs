@@ -2,7 +2,7 @@
 // entry point and the router: `node hook.mjs <event>` runs hook-<event>.mjs, for the events listed in EVENTS (hook-lib.mjs).
 //   session-start  SessionStart (also after compaction): start_work for the repo in the cwd; the brief goes into context.
 //   stop           Stop: files changed since the session started and no save_state (or end_work) since: block once.
-//   pre-tool       PreToolUse: refuse hand edits of WORK-STATE.md, naming save_state.
+//   pre-tool       PreToolUse: refuse hand edits of WORK-STATE.md, naming save_state; on a Work OS tool call, put the session's id into the call.
 //   post-tool      PostToolUse (save_state|import_state|get_state|end_work): write WORK-STATE.md from the answer's markdown and
 //                  commit that file alone.
 //   user-prompt    UserPromptSubmit: tell Work OS the session is working; a message waiting for the session goes into its context.
@@ -10,8 +10,6 @@
 //   tool-start     PreToolUse (Bash|PowerShell, async): tell Work OS a tool began, so a long call keeps the session working. No output.
 //   wait           Stop and SessionStart (asyncRewake): the idle session's long poll on /api/agent/wait; a message that may wake the
 //                  session ends it with exit code 2 and the framed text on stderr, which wakes the session.
-//   mcp-bind       PreToolUse (Work OS tools, sync): a Work OS tool is about to be called without a session id: tell Work OS which session calls (a note of
-//                  the tool's name, never an argument), so the OAuth call is matched to this session. No output.
 //   notification   Notification (permission_prompt|idle_prompt|elicitation_dialog, async): waiting at a prompt, or idle. No output.
 //   session-end    SessionEnd: tell Work OS the session is off. No output.
 //   subagent-start SubagentStart: the short form of the organization Orders (from the session's marker, no network) as context.

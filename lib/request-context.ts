@@ -2,6 +2,7 @@ import 'server-only';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { cache } from 'react';
 import { registerTzSource } from './dates';
+import type { AgentIdentityDoc } from './db';
 
 // Per-request facts that the data layer needs without plumbing them through every call, stamped on activity
 // entries by logActivity():
@@ -17,8 +18,12 @@ export type RequestContext = {
   tz?: string;
   /** X-Work-OS-Session from any kind of MCP client: the session a call belongs to for presence and the "for you" line (lib/mcp/for-you.ts). Not stamped on history. */
   sid?: string;
-  /** How the session of an MCP call was decided (lib/session/resolve.ts): given, bind, active, unlinked (a row of its own), chat or none. */
-  sidHow?: 'given' | 'bind' | 'active' | 'unlinked' | 'chat' | 'none';
+  /** How the session of an MCP call was decided (lib/session/resolve.ts): given, unlinked (a row of its own), chat or none. */
+  sidHow?: 'given' | 'unlinked' | 'chat' | 'none';
+  /** Claude Code over OAuth with no session id: no session, no row, no hold (lib/session/resolve.ts). */
+  noKey?: boolean;
+  /** The caller's own session record, when the call's session is one (lib/session/resolve.ts): its device is the computer of a slot. */
+  identity?: AgentIdentityDoc;
   /** Claude Code over OAuth that Work OS could not match to a hook session: start_work makes it a row of its own. */
   unlinked?: boolean;
   /** The session id, else the key id, of the MCP call: stamped on what it creates (tasks, State lines) so the "for you" line can skip a session's own items. */

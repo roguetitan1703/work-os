@@ -626,7 +626,7 @@ export type AgentSessionDoc = { _id: string; hash: string; /** The session this 
  * `_id` is the Work OS session id and never changes; tokens (agentSessions rows) are keys to it. `projectId`: the current project, null when
  * filed nowhere. `proc`: the claude process the hook last reported (pid and start time), which links a /clear to its session. TTL on lastSeen.
  */
-export type AgentIdentityDoc = { _id: string; orgId: string; ownerId: string; deviceId: string; ccSessions: string[]; projectId: string | null; proc?: { pid: number; procStart?: string }; /** H15: the task the dispatcher started this session for. */ dispatched?: { taskId: string; ref: number }; createdAt: Date; lastSeen: Date };
+export type AgentIdentityDoc = { _id: string; orgId: string; ownerId: string; deviceId: string; /** The computer's name as the hook reports it (a fresh start's `machine`, os.hostname): where a folder or path filed by this session is. Absent on a record made before this field. */ host?: string; ccSessions: string[]; projectId: string | null; proc?: { pid: number; procStart?: string }; /** H15: the task the dispatcher started this session for. */ dispatched?: { taskId: string; ref: number }; createdAt: Date; lastSeen: Date };
 export type WorkerFolderDoc = { _id: string; /** The device's owner and organization. */ orgId: string; ownerId: string; deviceId: string; folderId: string; name: string; git: boolean; remote?: string; branch?: string; projectId: string | null; linkedAt: Date | null; seenAt: Date; missing: boolean };
 export type WorkerJobDoc = { _id: string; orgId: string; ownerId: string; deviceId: string; kind: 'start' | 'resume' | 'stop' | 'vscode' | 'desktop' | 'reopen' | 'dismiss'; folderId?: string; projectId?: string; /** Not set for reopen and dismiss (they act on the worker's own remembered set). */ sessionId?: string; prompt?: string; /** Turbo mode: the repo is not on the computer; the worker clones it first (docs/ops/launcher.md). No folderId then. */ clone?: { repo: string; trusted: boolean }; /** The task ref of a dispatcher-started run: the worker puts it in the claude process's environment (WORK_OS_DISPATCHED) so the hooks refuse Orders edits there. */ dispatched?: number; createdAt: Date; takenAt: Date | null; doneAt: Date | null; ok?: boolean; error?: string };
 export type WorkerSessionDoc = { _id: string; orgId: string; ownerId: string; deviceId: string; /** '' while its repo is still being cloned (turbo mode). */ folderId: string; projectId: string | null; /** Turbo mode: still cloning `repo` (owner/name). */ cloning?: boolean; repo?: string; /** Turbo mode: cloned but not trusted automatically; Claude Code asks the person on first run. */ needsTrust?: boolean; state: 'starting' | 'running' | 'dead' | 'stopped' | 'failed'; startedAt: Date; updatedAt: Date; error?: string; /** Its owner removed it from the list; the doc is kept. */ hidden?: boolean; /** Started by the dispatcher for `taskId`. */ dispatched?: boolean; taskId?: string; /** The run's own Work OS key (lib/run-keys.ts): only its hash; one live key per run, replaced at every start or resume. */ runKey?: RunKeyDoc };
@@ -646,7 +646,6 @@ export type ClaudeUsageEventDoc = { _id: string; orgId: string; ownerId: string;
 export type ClaudeAccountDoc = { _id: string; orgId: string; ownerId: string; id: string; label: string; lastSeen: Date };
 /** Policy counters for API keys (rate limit, trash limit). TTL index keeps 2 hours. */
 /** The Work OS hook's PreToolUse note that a hook session is about to call a Work OS tool without a session id (lib/session/resolve.ts): taken by the next such call. 60 s TTL. */
-export type McpBindDoc = { _id: string; userId: string; sid: string; tool: string; /** lib/session/bind-hash.ts: the tool's name and arguments, so a note belongs to one call. */ hash: string; at: Date };
 export type PolicyEventDoc = { _id: string; keyId: string; kind: 'call' | 'trash' | 'worker' | 'mail_trash' | 'mail_send' | 'intake' | 'agent'; at: Date; n?: number; /** A call's session (its presence key: the session id it passed, else the key): the session's share and the top-3 line. */ sid?: string };
 /**
  * One report sent in through an intake (lib/intake.ts): the sender's own id, so the same report sent again finds its task.
@@ -784,7 +783,6 @@ const INDEXES: [string, IndexDescription[]][] = [
     ['claudeUsageBuckets', [{ key: { orgId: 1, ownerId: 1, at: -1 }, name: 'org_owner_at' }, { key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 35 * 86_400 }]],
     ['claudeUsageEvents', [{ key: { orgId: 1, ownerId: 1, at: -1 }, name: 'org_owner_at' }, { key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 120 * 86_400 }]],
     ['policyEvents', [{ key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 2 * 3600 }, { key: { keyId: 1, kind: 1, at: -1 }, name: 'key_kind_at' }]],
-    ['mcpBinds', [{ key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 60 }, { key: { userId: 1, tool: 1, hash: 1, at: 1 }, name: 'user_tool_hash_at' }]],
     ['intake', [{ key: { source: 1, reportId: 1 }, unique: true, name: 'source_report_unique' }]],
     ['mailLog', [{ key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 2 * 3600 }, { key: { kind: 1, at: -1 }, name: 'kind_at' }, { key: { kind: 1, to: 1, at: -1 }, name: 'kind_to_at' }]],
     ['requestStats', [{ key: { at: 1 }, name: 'at_ttl', expireAfterSeconds: 35 * 86_400 }]],
@@ -866,7 +864,6 @@ export async function collections() {
     mailConnectAuth: db.collection<MailConnectAuthDoc>('mailConnectAuth'),
     requestStats: db.collection<RequestStatsDoc>('requestStats'),
     policyEvents: db.collection<PolicyEventDoc>('policyEvents'),
-    mcpBinds: db.collection<McpBindDoc>('mcpBinds'),
     intake: db.collection<IntakeDoc>('intake'),
     claudeItems: db.collection<ClaudeItemDoc>('claudeItems'),
     needs: db.collection<NeedDoc>('needs'),

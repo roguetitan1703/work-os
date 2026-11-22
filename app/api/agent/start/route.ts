@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { verifyDeviceKey, DEVICE_KEY_PREFIX } from '@/lib/devices';
 import { simulatedStampsAllowed } from '@/lib/cron-at';
 import { placeSession } from '@/lib/session/placement';
+import { hookStart } from '@/lib/session/start-args';
 import { AGENT_TOKEN_PREFIX, createAgentSession, dispatchedOfToken, dispatchedSession, findIdentity, identityById, projectFolderIds, projectOnDevice, projectRemotes, touchIdentity } from '@/lib/agent-sessions';
 import { normalizeRemote } from '@/lib/data/code-locations';
 import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf as bearer, readCapped } from '@/lib/agent-auth';
@@ -97,6 +98,9 @@ async function unfiled(s: Scope, b: Body): Promise<Response> {
   return reply(404, { error: NO_PROJECT, unfiled: true, ...(quiet ? { quiet: true } : {}) });
 }
 
+/** The hook's computer name for the record (a fresh start sends `machine`; a renew sends none, so it sets none). */
+const hostOf = (b: { machine?: string }) => (b.machine ? { host: b.machine } : {});
+
 /** A write that races another start of the same session (the presence row's upsert) fails once with a duplicate key: the second try finds the row. */
 async function again<T>(f: () => Promise<T>): Promise<T> {
   try {
@@ -159,7 +163,7 @@ export async function POST(req: Request): Promise<Response> {
       // The session's record: by its token, else by its Claude Code session id (or the claude process, for a /clear). None yet: made below.
       let identity = session ? await identityById(session.id) : await findIdentity(s, device.id, { ccSession: b.ccSession, proc: b.proc, source: b.source });
 
-      const ctx0 = { baseUrl: baseUrl(req), caller: { agent: 'claude-code' as const, keyName: `Claude Code on ${device.name}`.slice(0, 80), userId: s.userId, orgId: s.orgId } };
+      const ctx0 = { baseUrl: baseUrl(req), caller: hookStart(s, device.name) };
 
       // Renew: a new token for the existing session and nothing else (no brief, no folders, no project change).
       if (b.renew) {
@@ -170,7 +174,7 @@ export async function POST(req: Request): Promise<Response> {
         const made = await createAgentSession(s, device.id, rpid, cred, { identity, ccSession: b.ccSession, dispatched: await dispatchedOfToken(identity._id) });
         if (!rpid && identity.projectId) {
           // Unfiled now: its project row ends and the unfiled row opens, as noProjectStart does (events go to that row).
-          await placeSession(s, identity, null, { patch: { ccSession: b.ccSession, proc: b.proc } }, () => again(() => registerUnfiledSession(ctx0, identity!._id, { hook: hook ?? 1, viaHook: true, machine: device.id, ccSession: b.ccSession }, undefined)));
+          await placeSession(s, identity, null, { patch: { ccSession: b.ccSession, proc: b.proc, ...hostOf(b) } }, () => again(() => registerUnfiledSession(ctx0, identity!._id, { hook: hook ?? 1, viaHook: true, machine: device.id, ccSession: b.ccSession }, undefined)));
         } else await touchIdentity(identity, { ccSession: b.ccSession, proc: b.proc, projectId: rpid });
         return reply(200, { token: made.token, expiresAt: made.expiresAt.toISOString(), session: identity._id });
       }
@@ -194,8 +198,8 @@ export async function POST(req: Request): Promise<Response> {
           identity = made.identity;
         }
         // It was on a project and is filed nowhere now (an older hook's foreign remote), or on another computer: those rows end (lib/session/placement.ts).
-        await placeSession(s, identity!, null, { patch: { ccSession: b.ccSession, proc: b.proc } }, () => again(() => registerUnfiledSession(ctx0, sid, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account }, folderName)));
-        return reply(200, { unfiled: true, binds: true, session: sid, ...(quiet ? { quiet: true } : {}), ...(token ? { token } : {}), expiresAt: until.toISOString() });
+        await placeSession(s, identity!, null, { patch: { ccSession: b.ccSession, proc: b.proc, ...hostOf(b) } }, () => again(() => registerUnfiledSession(ctx0, sid, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account }, folderName)));
+        return reply(200, { unfiled: true, session: sid, ...(quiet ? { quiet: true } : {}), ...(token ? { token } : {}), expiresAt: until.toISOString() });
       };
 
       // The folder decides (case 1); with no folder of a project here the session stays on the project it has (case 2) or is unfiled (case 3).
@@ -229,7 +233,7 @@ export async function POST(req: Request): Promise<Response> {
       // Hook protocol: the X-Work-OS-Hook header; a start without it is the old hook (1, still gets the copy in answers).
       const sidNow = session.id;
       // lib/session/placement.ts: the session is on this project now: its rows elsewhere close before the brief, what they were doing goes on the new row, and they open again if the brief fails.
-      const brief = await placeSession(s, identity!, projectId, { patch: { ccSession: b.ccSession, proc: b.proc, ...(token ? { dispatched } : {}) } }, async () => {
+      const brief = await placeSession(s, identity!, projectId, { patch: { ccSession: b.ccSession, proc: b.proc, ...hostOf(b), ...(token ? { dispatched } : {}) } }, async () => {
         // Where this session works: no version bump (lib/data/states.ts setWhere). Only when the hook sent something to show, and never from a folder that is not the project's.
         if (!elsewhere && (b.head || b.dirty !== undefined || b.worktrees || b.branch)) await setWhere(s, projectId, b.machine || device.name, { branch: b.branch, head: b.head, dirty: b.dirty, worktrees: b.worktrees });
         if (req.headers.get('x-e2e-fail-brief') === '1' && simulatedStampsAllowed()) throw new Error('e2e: brief failed'); // test hook: only on a database named workos_e2e*, never on a real one
@@ -243,7 +247,7 @@ export async function POST(req: Request): Promise<Response> {
         sameFolder = await sameFolderOf(s, projectId, fk, hookRowId(s.userId, session.id, projectId));
       }
       const projectFolders = elsewhere ? await projectFolderIds(s, device.id, projectId) : null;
-      return reply(200, { binds: true, brief: sameFolder ? { ...brief, sameFolder } : brief, ...(dispatched ? { dispatched: dispatched.ref } : {}), ...(token ? { token } : {}), expiresAt: session.expiresAt.toISOString(), ...(elsewhere ? { elsewhere: true, projectFolders } : {}) });
+      return reply(200, { brief: sameFolder ? { ...brief, sameFolder } : brief, ...(dispatched ? { dispatched: dispatched.ref } : {}), ...(token ? { token } : {}), expiresAt: session.expiresAt.toISOString(), ...(elsewhere ? { elsewhere: true, projectFolders } : {}) });
     });
   } catch (err) {
     if (err instanceof InputError || err instanceof NotFoundError) return reply(400, { error: err.message });
