@@ -22,6 +22,8 @@ export type RequestContext = {
   sidHow?: 'given' | 'unlinked' | 'chat' | 'none';
   /** Claude Code over OAuth with no session id: no session, no row, no hold (lib/session/resolve.ts). */
   noKey?: boolean;
+  /** A call with no usable id that keeps the row of its key (lib/session/no-id.ts): start_work hands it no session id. */
+  keyRow?: boolean;
   /** The caller's own session record, when the call's session is one (lib/session/resolve.ts): its device is the computer of a slot. */
   identity?: AgentIdentityDoc;
   /** Claude Code over OAuth that Work OS could not match to a hook session: start_work makes it a row of its own. */

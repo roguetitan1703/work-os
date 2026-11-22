@@ -4,10 +4,11 @@
       "question": "Which session does this call belong to?",
       "owners": [
         "lib/data/presence.ts",
-        "lib/agent-sessions.ts"
+        "lib/agent-sessions.ts",
+        "lib/session/resolve.ts"
       ],
       "target": [
-        "lib/session/resolve.ts"
+        "lib/session/identity.ts"
       ],
       "scan": [
         "lib",
@@ -42,11 +43,10 @@
       "question": "Which project is this session on?",
       "owners": [
         "lib/data/presence.ts",
-        "lib/agent-sessions.ts"
-      ],
-      "target": [
+        "lib/agent-sessions.ts",
         "lib/session/placement.ts"
       ],
+      "target": [],
       "scan": [
         "lib",
         "app"
@@ -226,11 +226,9 @@
       "lib/data/slots.ts": 1,
       "lib/data/states.ts": 2,
       "lib/mcp/policy.ts": 1,
-      "lib/mcp/server.ts": 2,
       "lib/session-move.ts": 1
     },
     "placement": {
-      "app/api/agent/start/route.ts": 5,
       "lib/session-move.ts": 1
     },
     "alive": {

@@ -1,10 +1,10 @@
 import 'server-only';
-import { randomUUID } from 'node:crypto';
 import { collections, type AgentIdentityDoc } from '../db';
 import { isOauthCode } from '../data/presence';
 import { scoped, type Scope } from '../scope';
 import { sessionHeader } from '../request-context';
 import type { Caller } from '../mcp/policy';
+import { noIdAnswer } from './no-id';
 
 // Which session a Claude Code call over OAuth belongs to. Claude Code reaches Work OS over OAuth, which carries no session id; the Work OS
 // hook (worker/hook-pre-tool.mjs sessionInput) puts the session's own id into every Work OS call, so the server never guesses. Rules:
@@ -22,6 +22,8 @@ export type Resolved = {
   identity?: AgentIdentityDoc;
   /** Claude Code over OAuth with no session id: no session, no row, no hold. */
   noKey?: true;
+  /** A call with no usable id that keeps the row of its key (a chat, another OAuth app): start_work hands it no session id. */
+  keyRow?: true;
 };
 
 const SEEN_MS = 7 * 86_400_000;
@@ -53,10 +55,5 @@ export async function resolveCallerSession(s: Scope, caller: Pick<Caller, 'agent
     if (seen) return { sid: given, how: 'given' };
     // otherwise: as no id
   }
-  if (!oauth) return { how: 'none' };
-  if (caller.dispatched) return { how: code ? 'none' : 'chat' };
-  if (!code && caller.agent !== 'claude') return { how: 'none' }; // another OAuth app: its own key row, as before
-  if (!code) return { how: 'chat' };
-  if (toolName === 'start_work') return { sid: randomUUID(), how: 'unlinked' };
-  return { how: 'none', noKey: true };
+  return noIdAnswer({ oauth, code, dispatched: !!caller.dispatched, chat: caller.agent === 'claude' }, toolName);
 }

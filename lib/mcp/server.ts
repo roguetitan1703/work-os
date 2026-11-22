@@ -816,7 +816,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
         const resolved = await resolveCallerSession(s, caller, name, a[0], requestContext().sid);
         // The context route.ts set: where it put a `session` key (its claude-code branch), history stamps the resolved id, never the raw header.
         const rc0 = requestContext();
-        const bound = { ...rc0, sid: resolved.sid, sidHow: resolved.how, unlinked: resolved.how === 'unlinked', noKey: !!resolved.noKey, identity: resolved.identity, ...(Object.hasOwn(rc0, 'session') ? { session: resolved.sid } : {}) };
+        const bound = { ...rc0, sid: resolved.sid, sidHow: resolved.how, unlinked: resolved.how === 'unlinked', noKey: !!resolved.noKey, keyRow: !!resolved.keyRow, identity: resolved.identity, ...(Object.hasOwn(rc0, 'session') ? { session: resolved.sid } : {}) };
         if (resolved.noKey && TOOLS[name].addressed) return fail(NO_SESSION_ID); // no refusal is noted: a noKey call has no key to note it under
         return runWithRequestContext(bound, () => body(...a));
       }) as never,
@@ -1457,7 +1457,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
       }
       // The session: the one named (argument, header, or found by lib/session/resolve.ts for Claude Code over OAuth), else a new one.
       // A claude.ai chat (OAuth) passes no id: its connector is its session (userId:keyId), so its row has no session id and its later calls find it. Other callers are handed an id.
-      const sid = rcx.sid ?? (caller.keyId?.startsWith('oauth_') && !caller.codeClient ? undefined : randomUUID()); // a chat and any other OAuth app (not Claude Code's own client) keep their key row
+      const sid = rcx.sid ?? (rcx.keyRow ? undefined : randomUUID()); // a chat and any other OAuth app (not Claude Code's own client) keep their key row (lib/session/no-id.ts)
       // The hook protocol: the header; a call without it from the old hook (key label "Claude Code") counts as protocol 1.
       const hook = rcx.hook ?? (a.label === 'Claude Code' ? 1 : undefined);
       // Facts from the Work OS hook's session record and its hook row, not from arguments (lib/session/start-args.ts); another OAuth app or a static key that names a session is as before.
@@ -2351,7 +2351,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
         need: await needOut(r.need),
         ...(r.replaced.length ? { replaced: r.replaced.map(n => ({ id: n.id, ref: n.ref })) } : {}),
         note: a.release ? 'Asked. The owner gets one alert and answers in the app (Yes for 1 hour, Yes for 24 hours, or No). The answer comes to this session; then try again. Nothing you can call answers it. An answer is the only approval: do not proceed on a guess.' : 'Asked. They get one alert while this session waits; otherwise it is in their morning digest. They answer in the app; nothing you can call answers it. Read the answer with needs, or it arrives in your next brief. An answer is the only approval: do not proceed on a guess.',
-        ...(!requestContext().sid && !caller.keyId?.startsWith('oauth_') ? { sessionNote: 'No session given: the answer will not wake you; pass session.' } : {}),
+        ...(!requestContext().sid && !requestContext().keyRow && !requestContext().noKey ? { sessionNote: 'No session given: the answer will not wake you; pass session.' } : {}),
       };
     }),
   );

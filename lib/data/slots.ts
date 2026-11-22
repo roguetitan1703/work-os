@@ -2,7 +2,7 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 import type { SlotDoc } from '../db';
 import { scoped, type Scope } from '../scope';
-import type { Ident } from './presence';
+import { sessionKey, type Ident } from './presence';
 
 // Heavy slots (docs/archive/plan-1-3.md slice 7): a builds-and-tests session asks for a heavy slot on its machine before
 // it starts a build, a test run or a browser, so a computer is never asked to run more at once than it can bear. At most
@@ -33,7 +33,7 @@ export const newLease = (): string => 'l-' + [...randomBytes(10)].map(b => 'abcd
  * returned). With neither: the key, which only a release uses, for holds made before leases existed.
  */
 export const holderOf = (i: Ident, lease?: string): Holder => {
-  if (i.session) return { h: `${i.userId}:${i.session}`, session: i.session, userId: i.userId };
+  if (i.session) return { h: sessionKey(i), session: i.session, userId: i.userId };
   if (lease) return { h: `${i.userId}:lease:${lease}`, session: 'no session', userId: i.userId };
   const session = `k:${i.keyId ?? i.agent}`;
   return { h: `${i.userId}:${session}`, session, userId: i.userId };
