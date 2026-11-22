@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 365. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 366. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -122,8 +122,8 @@ Copy of the Work OS state, version 365. WORK-STATE.md is a copy of the State, wr
 - e2e activity-all fails 1: the send_message rule from 6489dae needs the person to have had a session this week; the test sets none up.
 - e2e hook-identity fails 2: lib start-args.ts:26 drops the start_work label when the row's labelSource is title.
 - Identity data point (OmSync, m_32afb21b4a07, 22 Nov): one terminal session became 4 list_sessions rows: hook row before the folder was filed, hook row after (machine Victus vs Victus-Knight), and two start_work lanes (Personal, then OmSync) on one address. The SessionStart hook suggested machine 'Victus' while the worker knows 'Victus-Knight'; the first lane can't be closed without a State in Personal. Om: one session = one identity, no PC name asked. Feeds the no-sid fix / Groundwork.
-- Missed wake (Om, 22 Nov): OmSync's message m_32afb21b4a07, addressed to this lead by label, arrived 21:38 IST about 10 min after the lead's turn ended (so inside the waiter's 1 h), yet the lead was not woken; it was handed over only when Om typed. Cause not found (the turn followed a compaction; maybe no waiter was armed, or the wake cap). Find it with the Groundwork wake work (S3b).
+- Missed wake, cause found (prod read 22 Nov): m_32afb21b4a07 was stored with chain 2, so it could never wake anyone. OmSync sent it through its MCP connector, whose presence row has no Claude Code session; with from.session empty, messages.ts:243 gives it the end-of-chain value. Any session whose connector row isn't linked to its hook row can't wake anyone. Same fix as the identity bug (one session = one identity), in Groundwork.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:576f176ca49955271d6f54b2555eed33a4d925f9 -->
+<!-- work-os-copy sha1:8393f84803f37a773011394fac29fcc5c3dfa22c -->
