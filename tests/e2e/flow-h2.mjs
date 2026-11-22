@@ -110,17 +110,17 @@ try {
     return dir;
   };
   const devKey = pc.key;
-  const run = cwd => spawnSync(process.execPath, ['--input-type=module', '-e', `
+  const run = (cwd, sid = 'h2s') => spawnSync(process.execPath, ['--input-type=module', '-e', `
     const hook = await import(${JSON.stringify(pathToFileURL(hookFile).href)});
     hook.deps.deviceKey = () => ${JSON.stringify(devKey)};
-    process.stdout.write(await hook.main('session-start', JSON.stringify({ session_id: 'h2s', cwd: ${JSON.stringify(cwd)}, transcript_path: '' })));
+    process.stdout.write(await hook.main('session-start', JSON.stringify({ session_id: ${JSON.stringify(sid)}, cwd: ${JSON.stringify(cwd)}, transcript_path: '' })));
   `], { env, encoding: 'utf8', timeout: 30000 });
   // H13: the folder decides. The worker's state.json says which folder id this folder is; the remote alone no longer files a clone.
   const linkedDir = mkRepo('linked', 'https://github.com/acme/h2-one.git');
   fs.writeFileSync(path.join(worker, 'state.json'), JSON.stringify({ folders: { 'h2-one': linkedDir } }));
   const linkedRepo = run(linkedDir);
   check('a linked folder gets the brief for its project', /Work OS brief for project H2 One/.test(linkedRepo.stdout), linkedRepo.stdout.slice(0, 200) + linkedRepo.stderr);
-  const unlinkedRepo = run(mkRepo('unlinked', 'https://github.com/acme/h2-shared.git'));
+  const unlinkedRepo = run(mkRepo('unlinked', 'https://github.com/acme/h2-shared.git'), 'h2u');
   check('an unlinked folder gets nothing', unlinkedRepo.stdout.trim() === '', unlinkedRepo.stdout.slice(0, 200));
 
   // ── the Computers row and the Link them line, by eye ──

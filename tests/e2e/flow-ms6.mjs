@@ -166,7 +166,7 @@ try {
     await idle(ME.userId, O2.sid);
     const m = await must(chat, 'send_message', { to: o2a, kind, body: `ms6: a ${kind} wakes` });
     const w = await wait(O2.token);
-    check(`2: a ${kind} wakes the idle session`, w.json?.wake === true && (w.json.ack ?? []).includes(m.id) && /idle; a direct/.test(m.target), `${m.target} | ${w.text.slice(0, 160)}`);
+    check(`2: a ${kind} wakes the idle session`, w.json?.wake === true && (w.json.ack ?? []).includes(m.id) && /idle; it gets this at once/.test(m.target), `${m.target} | ${w.text.slice(0, 160)}`);
     await ack(O2.token, w.json?.ack);
   }
 
