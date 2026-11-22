@@ -27,6 +27,7 @@ try {
   const P = 'Delpat OS';
   const pid = (await must(MCP, 'add_project', { name: P, code: [{ remote: 'acme/delpat-os-replay' }] })).project.id;
   const task = await must(MCP, 'add_task', { title: 'Replay task', project: P });
+  await must(MCP, 'save_state', { project: P, ops: [{ op: 'add_next', text: 'P line' }] }); // setup: the state route answers 404 for a project with no State (checks 3, 6)
 
   // The OAuth client Claude Code registers: its name and loopback redirects.
   const oa = await mkOAuth({ userId: ME.userId, orgId: ME.orgId, name: 'Claude Code (work-os)' });
@@ -93,6 +94,7 @@ try {
 
   const Q = 'Replay Other';
   const qid = (await must(MCP, 'add_project', { name: Q, code: [{ remote: 'acme/replay-other' }] })).project.id;
+  await must(MCP, 'save_state', { project: Q, ops: [{ op: 'add_next', text: 'Q line' }] }); // setup: check 9's state route
 
   // S: unfiled SessionStart, then placed on P by start_work.
   const S = randomUUID();
@@ -124,7 +126,9 @@ try {
 
   // 1. wait: 200 and the message wakes it.
   await safe('check 1', async () => {
-    await must(MCP, 'send_message', { to: sSid, project: P, kind: 'request', body: 'PLACED-ONE wake' });
+    // setup: the sender is a session (an agent that names no session has chain 2 and never wakes a session: lib/data/messages.ts chain, deliver.ts wakeWorthy)
+    const lead = await must(MCP, 'start_work', { project: P, label: 'lead' });
+    await must(MCP, 'send_message', { to: sSid, project: P, kind: 'request', body: 'PLACED-ONE wake', session: lead.session });
     const w = await call('/api/agent/wait', tokS, {});
     check('1: wait answers 200 for a placed session with no folder here, and wakes with the message', w.status === 200 && w.json?.wake === true && /PLACED-ONE/.test(w.json?.text ?? ''), `${w.status} ${w.text.slice(0, 200)}`);
     await ev(tokS, { event: 'tool', ack: w.json?.ack ?? [] });
