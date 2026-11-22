@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 342. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 343. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -21,6 +21,7 @@ Copy of the Work OS state, version 342. WORK-STATE.md is a copy of the State, wr
 13. Old personal inbox removed, merged to dev (builder B 84f0ea9 + review fixes 9e05306; leak-audit 283/0, flow-ms1/4/5/6, messages-to-sessions, flow-pickup pass). After the next deploy the lead runs scripts/close-inbox-leftovers.mjs on prod (2 rows, Akash)., toUser read paths, 2 leftover messages for Akash): bug, the 20 Nov no-inbox change left them. Plan c347dde4a0, building in slot B; leftover script runs on prod after deploy. — waits on builder B, then review
 14. Discord settings fix (Om 22 Nov), build 1: one Discord page under Connections, Discord name on the card, pointers fixed, channel picker search. Plan v1 5684778982, review 2fc39da91d (change); thinker writing v2, then plan review, build, diff review, merge.
 15. Bug channel process (Om 22 Nov): design v1 note b6c6455ea7, page https://claude.ai/artifact/1Abk9enmNHPpSrGriD3imd. 8 builds (reply fix + start-brief line first). Then fresh design review, build 1 via the 7 steps. — waits on Om: the 6 choices on the page
+16. No-sid v8 (plan d9f2c3aef8): built on builder-b (8da4390, 13ded5d, 211e7f6); replay check 3 fails 2 lines (folder not filed gate); a thinker is finding the cause. Then rebase on dev, npm run check, diff review, merge. — waits on thinker on replay check 3
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -113,4 +114,4 @@ Copy of the Work OS state, version 342. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:d001d298018ddca5266786db8398264c0496503c -->
+<!-- work-os-copy sha1:ff9b7cd92bfad5ac2dea845381a0a72ea6d6a87b -->
