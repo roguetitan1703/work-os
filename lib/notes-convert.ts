@@ -85,7 +85,7 @@ function checkTail(md: string, blocks: NoteBlock[]): void {
     .replace(new RegExp(`${lt}br\\s*/?>`, 'gi'), ' ');
   const last = words(cleaned).slice(-12);
   if (last.length < 4) return;
-  const kept = new Set(words(plainText(blocks.slice(-12))));
+  const kept = new Set(words(plainText(blocks)).slice(-24));
   const found = last.filter(w => kept.has(w)).length;
   if (found * 2 >= last.length) return;
   const tail = cleaned.trim().split(/\s+/).slice(-8).join(' ');
@@ -102,7 +102,7 @@ export async function markdownToBlocks(md: string, opts: { keepTail?: boolean } 
   const mark = pickMark(md);
   const safe = mark ? md.replace(new RegExp(`${lt}(?!br\\s*/?>)`, 'gi'), mark) : md;
   const parsed = await (await editor()).tryParseMarkdownToBlocks(safe);
-  const back = mark ? mapStrings(parsed, s => s.split(mark).join(lt)) : parsed;
+  const back = mark ? mapStrings(parsed, s => s.split(mark).join(lt).replace(new RegExp(encodeURIComponent(mark), 'gi'), '%3C')) : parsed;
   const blocks = linkToMentions(back) as NoteBlock[];
   if (opts.keepTail !== false) checkTail(md, blocks);
   return blocks;
@@ -127,7 +127,7 @@ function tableCells(content: unknown): unknown[] {
   return out;
 }
 
-const inlineText = (c: unknown): string => (Array.isArray(c) ? (c as Inline[]).map(ic => ic.text ?? inlineText(ic.content)).join('') : '');
+const inlineText = (c: unknown): string => (Array.isArray(c) ? (c as Inline[]).map(ic => ic.text ?? (ic.content ? inlineText(ic.content) : String(ic.props?.label ?? ''))).join('') : '');
 
 /** Plain text of a block tree (for search and first-line previews). */
 export function plainText(blocks: AnyBlock[]): string {

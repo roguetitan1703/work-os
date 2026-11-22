@@ -90,6 +90,11 @@ for (const [name, md, want] of kept) {
     return { ok: (s.includes(want) || back.includes(want)) && back.includes('after'), extra: `export ${show(back)}` };
   });
 }
+await t('kept: the sign in an image target', async () => {
+  const b = await C.markdownToBlocks(`Intro words here today.\n\n![alt words here](https://a.test/p${LT}1.png)\n\nafter`);
+  const raw = JSON.stringify(b);
+  return { ok: !raw.includes('%EE%80') && !raw.includes(''), extra: raw };
+});
 await t('br still gives a hard break, not text', async () => {
   const b = await C.markdownToBlocks(`one${LT}br${GT}two and some more words here.\n\nafter`);
   const txt = C.plainText(b);
@@ -100,6 +105,10 @@ await t('br still gives a hard break, not text', async () => {
 await t('plainText of "Intro" plus a table holds the last cell text', async () => {
   const b = await C.markdownToBlocks('Intro\n\n| a | b |\n|---|---|\n| c | lastcell |');
   return has(C.plainText(b), 'lastcell');
+});
+await t('plainText of a table cell holds a mention label', async () => {
+  const b = await C.markdownToBlocks('Intro\n\n| a | b |\n|---|---|\n| [cell task](/tasks/12) | d |');
+  return has(C.plainText(b), 'cell task');
 });
 await t('plainText holds a mention label', async () => {
   const b = await C.markdownToBlocks('see [the task](/tasks/12)');
@@ -118,6 +127,9 @@ const endings = [
   ['a numbered list', `${long}\n\n1. first item here\n2. second item here\n3. third item here`],
   ['a checkbox list', `${long}\n\n- [ ] first task here\n- [x] second task here\n- [ ] third task here`],
   ['a heading', `${long}\n\n## Final heading words here`],
+  ['twelve images in a row', `${long}\n\n` + Array.from({ length: 12 }, (_, i) => `![img ${i} alt words here](https://a.test/${i}.png)`).join('\n\n')],
+  ['a list of 13 numbers', `${long}\n\n` + Array.from({ length: 13 }, (_, i) => `- 1.${i} ms`).join('\n')],
+  ['reference-link definitions', `${long}\n\n` + Array.from({ length: 20 }, (_, i) => `[ref${i}]: https://a.test/ref/${i} "Title number ${i}"`).join('\n')],
   ['text with the sign', `${long}\n\nend ${LT}tag${GT} with several words after it`],
 ];
 for (const [name, md] of endings) await t(`tail check accepts a note ending in ${name}`, async () => (await C.markdownToBlocks(md)).length > 0);
