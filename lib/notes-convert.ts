@@ -61,7 +61,12 @@ function linkToMentions<T>(blocks: T[]): T[] {
 
 /** The private-use character that stands in for the less-than sign while the parser runs: the first one the text lacks. */
 function pickMark(md: string): string {
-  for (let c = 0xe000; c <= 0xf8ff; c++) if (!md.includes(String.fromCharCode(c))) return String.fromCharCode(c);
+  const low = md.toLowerCase();
+  for (let c = 0xe000; c <= 0xf8ff; c++) {
+    const ch = String.fromCharCode(c);
+    // Also skip a mark whose percent-encoded form is in the text: the map-back rewrites that form.
+    if (!md.includes(ch) && !low.includes(encodeURIComponent(ch).toLowerCase())) return ch;
+  }
   return '';
 }
 
@@ -85,9 +90,21 @@ function checkTail(md: string, blocks: NoteBlock[]): void {
     .replace(new RegExp(`${lt}br\\s*/?>`, 'gi'), ' ');
   const last = words(cleaned).slice(-12);
   if (last.length < 4) return;
-  const kept = new Set(words(plainText(blocks)).slice(-24));
-  const found = last.filter(w => kept.has(w)).length;
-  if (found * 2 >= last.length) return;
+  // Ordered and tied to the end: walk the incoming words from the last, each matching the next earlier unused word among the
+  // last 24 words of the output. The last incoming word must be among the output's last 4 words.
+  const out = words(plainText(blocks)).slice(-24);
+  if (out.slice(-4).includes(last[last.length - 1])) {
+    let at = out.length - 1;
+    let found = 0;
+    for (let i = last.length - 1; i >= 0; i--) {
+      const k = out.lastIndexOf(last[i], at);
+      if (k >= 0) {
+        found++;
+        at = k - 1;
+      }
+    }
+    if (found * 2 >= last.length) return;
+  }
   const tail = cleaned.trim().split(/\s+/).slice(-8).join(' ');
   throw new InputError(`This write would lose text: the stored page would end at '${plainText(blocks).trim().slice(-60)}' and your text ends '${tail}'. Nothing was saved. The converter reads some characters as page markup; put that part in backticks or a code block and send it again.`);
 }

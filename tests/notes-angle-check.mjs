@@ -140,8 +140,8 @@ const realEditor = await g.__workosNoteEditor;
 const para = text => ({ id: text, type: 'paragraph', props: {}, content: [{ type: 'text', text, styles: {} }], children: [] });
 const cutEditor = { tryParseMarkdownToBlocks: async md => md.split('\n\n').slice(0, 1).map(para) };
 const TEXT = 'First part is kept here.\n\nSecond part words are lost forever.\n\nThird part words also vanish quietly.';
-const withStub = async fn => {
-  g.__workosNoteEditor = Promise.resolve(cutEditor);
+const withStub = async (fn, editorStub = cutEditor) => {
+  g.__workosNoteEditor = Promise.resolve(editorStub);
   try {
     return await fn();
   } finally {
@@ -165,6 +165,33 @@ await t('a stored body that would fail the check still reads (keepTail: false)',
   }));
 await t('tail check skips a text with fewer than four words of three letters', () =>
   withStub(async () => (await C.markdownToBlocks('One.\n\nTwo is it.\n\nGo on.')).length === 1));
+
+// Ordered match tied to the end: the cuts a set lookup accepted (the parse returns what dev returned).
+const refuses = (md, cutTo) =>
+  withStub(
+    async () => {
+      try {
+        await C.markdownToBlocks(md);
+        return { ok: false, extra: 'no error: the cut text was returned' };
+      } catch (e) {
+        return { ok: /would lose text/.test(String(e && e.message)), extra: `message ${show(String(e && e.message))}` };
+      }
+    },
+    { tryParseMarkdownToBlocks: async () => [para(cutTo)] },
+  );
+await t('tail check refuses Case A cut to "Para one. Para"', () => refuses(CASE_A, 'Para one. Para'));
+await t('tail check refuses Case A cut to "Para one."', () => refuses(CASE_A, 'Para one.'));
+await t('tail check refuses "Para one. Para two. Para three." cut after "Para"', () => refuses('Para one. Para two. Para three.', 'Para one. Para two. Para'));
+
+await t('a literal %EE%80%80 in the text is kept', async () => {
+  const b = await C.markdownToBlocks('A literal %EE%80%80 code and more words here.\n\nafter');
+  return has(C.plainText(b), '%EE%80%80 code');
+});
+await t('plainText of a hand-built table block holds a mention label in a cell', () => {
+  const cell = { type: 'tableCell', props: {}, content: [{ type: 'mention', props: { kind: 'task', target: '12', label: 'cell task' } }] };
+  const block = { id: 't1', type: 'table', props: {}, content: { type: 'tableContent', rows: [{ cells: [cell] }] }, children: [] };
+  return has(C.plainText([block]), 'cell task');
+});
 
 console.log(failed ? `\n${failed} FAILED` : '\nnotes-angle-check ok');
 process.exit(failed ? 1 : 0);
