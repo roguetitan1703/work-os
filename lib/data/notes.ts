@@ -87,7 +87,7 @@ export function noteRef(d: ListedNoteDoc): NoteRef {
 /** Blocks of a note, converting legacy markdown-only notes on the fly. */
 export async function noteBlocks(d: NoteDoc): Promise<NoteBlock[]> {
   if (d.blocks?.length) return d.blocks as NoteBlock[];
-  return d.body.trim() ? markdownToBlocks(d.body) : [];
+  return d.body.trim() ? markdownToBlocks(d.body, { keepTail: false }) : [];
 }
 
 // Parents and projects are only read for a few fields, never their blocks or code locations.
