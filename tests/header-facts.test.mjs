@@ -32,3 +32,8 @@ test('accountIdHeader: 16 lowercase hex', () => {
   assert.equal(rc.accountIdHeader('0123456789ABCDEF'), undefined);
   assert.equal(rc.accountIdHeader('0123'), undefined);
 });
+
+test('accountHeader drops a label that looks like a key or a token (the start route\'s test), before anything stores it', () => {
+  assert.equal(rc.accountHeader('om'), 'om');
+  for (const bad of ['sk-ant-abc', 'wkr_abcdef', 'wos_abcdef', 'ghp_abcdef', 'xoxb-1', ' sk-ant-abc', 'a'.repeat(32), 'abc_' + 'd'.repeat(32)]) assert.equal(rc.accountHeader(encodeURIComponent(bad)), undefined, bad);
+});
