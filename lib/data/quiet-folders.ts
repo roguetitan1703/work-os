@@ -2,6 +2,7 @@ import 'server-only';
 import { getUserSetting, setUserSetting, type Scope } from '../scope';
 import { InputError } from './errors';
 import { cleanMachine, normalizePath, within } from './code-locations';
+import { machineNames } from './machine-names';
 
 // "Not Work OS" folders (H13, docs/flows/agent-system.md section 16.13): per person, a folder on a computer a Claude Code
 // session there should never ask about. Kept on the server as settings doc `quietFolders:<userId>`; at most MAX, the oldest
@@ -29,7 +30,8 @@ export async function quietFolder(s: Scope, machine: string | null | undefined, 
   const m = cleanMachine(machine);
   const p = normalizePath(path);
   if (!m || !p) return false;
-  return (await items(s)).some(i => i.machine === m && within(p, i.path));
+  const names = await machineNames(s, m); // the hostname the hook reported and the device's own name are one computer
+  return (await items(s)).some(i => names.includes(cleanMachine(i.machine)) && within(p, i.path));
 }
 
 export async function addQuietFolder(s: Scope, machine: string | null | undefined, path: string | null | undefined): Promise<void> {

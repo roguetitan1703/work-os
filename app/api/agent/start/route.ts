@@ -16,7 +16,7 @@ import { setWhere } from '@/lib/data/states';
 import { hookHeader, runWithRequestContext } from '@/lib/request-context';
 import { timezoneOf } from '@/lib/profile';
 import { InputError, NotFoundError } from '@/lib/data/errors';
-import type { Scope } from '@/lib/scope';
+import { scoped, type Scope } from '@/lib/scope';
 
 // The Work OS hook's sign-in (worker/hook.mjs; docs/flows/agent-system.md sections 4 and 16 item 8; lib/agent-sessions.ts).
 // POST /api/agent/start, JSON body { folders?, remote?, subdir?, branch?, path?, machine?, label?, model? } (the folder the
@@ -100,7 +100,16 @@ async function unfiled(s: Scope, b: Body): Promise<Response> {
 }
 
 /** The hook's computer name for the record (a fresh start sends `machine`; a renew sends none, so it sets none). */
-const hostOf = (b: { machine?: string }) => (b.machine ? { host: b.machine } : {});
+const hostOf = (b: { machine?: string }) => (b.machine ? { host: b.machine.toLowerCase() } : {});
+
+const HOST_OK = /^[a-z0-9._-]{1,40}$/;
+const MAX_HOSTS = 10;
+/** The device learns the hostname its hook reported, as an alias of its name (lib/data/machine-names.ts): lowercase, one entry once, the last 10 kept. A start with no machine, or one that is no hostname, adds nothing. */
+async function learnHost(s: Scope, deviceId: string, b: { machine?: string }): Promise<void> {
+  const host = hostOf(b).host;
+  if (!host || !HOST_OK.test(host)) return;
+  await (await scoped(s)).devices.updateOne({ _id: deviceId, hosts: { $ne: host } }, { $push: { hosts: { $each: [host], $slice: -MAX_HOSTS } } });
+}
 
 /** A write that races another start of the same session (the presence row's upsert) fails once with a duplicate key: the second try finds the row. */
 async function again<T>(f: () => Promise<T>): Promise<T> {
@@ -160,6 +169,7 @@ export async function POST(req: Request): Promise<Response> {
 
     const hook = hookHeader(req.headers.get('x-work-os-hook'));
     const tz = await timezoneOf(s);
+    if (!b.renew) await learnHost(s, device.id, b); // a renew names no machine; a fresh start does
     return await runWithRequestContext({ userId: s.userId, tz, hook }, async () => {
       // The session's record: by its token, else by its Claude Code session id (or the claude process, for a /clear). None yet: made below.
       let identity = session ? await identityById(session.id) : await findIdentity(s, device.id, { ccSession: b.ccSession, proc: b.proc, source: b.source });

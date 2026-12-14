@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { cache } from 'react';
 import { registerTzSource } from './dates';
 import type { AgentIdentityDoc } from './db';
+export { accountHeader, accountIdHeader, factsHeaders, hostHeader, modelHeader } from './fact-headers';
 
 // Per-request facts that the data layer needs without plumbing them through every call, stamped on activity
 // entries by logActivity():
@@ -34,6 +35,8 @@ export type RequestContext = {
   src?: string;
   /** X-Work-OS-Hook: the Work OS hook's protocol version (1 to 9), sent by new hooks on every call. Absent from old hooks and other clients. */
   hook?: number;
+  /** The hook's own facts, from its X-Work-OS-Host, -Model, -Account and -Account-Id headers. Read only when `hook` is set (a header from any other client is not a fact); each already checked (hostHeader and the others). */
+  facts?: { host?: string; model?: string; account?: string; accountId?: string };
   /** The API key or OAuth client behind an MCP call (rate limits are per key). */
   keyId?: string;
   /** The call came with a dispatched run's own key (lib/run-keys.ts): the task it runs for. Only ever adds refusals (Orders). */

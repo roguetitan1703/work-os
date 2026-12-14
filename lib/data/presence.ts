@@ -5,6 +5,7 @@ import { authSecret } from '../auth';
 import { eventState, presenceState, type EventKind, type EventName } from './presence-state';
 import { scoped, type Scope } from '../scope';
 import { placeIn } from './projects';
+import { liveDevices, pickDevice } from './machine-names';
 
 // Sessions working on a project (docs/archive/step-1.md section 5). A row per session, stamped with the project's placement
 // (so the door shows it to the project's readers only, and the placement cascade moves it with the project) and kept
@@ -297,14 +298,15 @@ export async function othersPresent(s: Scope, projectId: string, exceptId?: stri
 
 /**
  * What the caller's machine field means: the id of one of their own computers when the name (or id) matches one (the
- * worker daemon knows it, and the roster then joins the daemon's report to the session), else the plain name they gave.
+ * worker daemon knows it, and the roster then joins the daemon's report to the session), or when it is a hostname that exactly
+ * one of their computers has reported (lib/data/machine-names.ts); else the plain name they gave. `ambiguous`: two of their
+ * computers have reported that hostname, so it names none of them.
  */
-export async function resolveMachine(s: Scope, reported?: string): Promise<{ machine: string; machineName?: string }> {
+export async function resolveMachine(s: Scope, reported?: string): Promise<{ machine: string; machineName?: string; ambiguous?: true }> {
   const name = (reported ?? '').trim().slice(0, 40);
   if (!name) return { machine: '' };
-  const ds = await (await scoped(s)).devices.find({ revokedAt: null }, { projection: { name: 1 } }).toArray();
-  const d = ds.find(x => x._id === name || x.name.toLowerCase() === name.toLowerCase());
-  return d ? { machine: d._id, machineName: d.name } : { machine: name };
+  const { device, ambiguous } = pickDevice(await liveDevices(s), name, s.userId);
+  return device ? { machine: device._id, machineName: device.name } : { machine: name, ...(ambiguous ? { ambiguous } : {}) };
 }
 
 /** set_doing: records the task the session is on (or clears it). Null when the caller is not a present session. */

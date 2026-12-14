@@ -1487,7 +1487,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
         if (rec.projectId !== target) {
           placed = true;
           pid = target;
-          args = { ...args, ccSession: rec.ccSessions.at(-1), hook: hook ?? prev?.hook ?? 5, viaHook: false };
+          args = { ...args, ccSession: rec.ccSessions.at(-1), hook: hook ?? prev?.hook, viaHook: false };
         }
       } else if (rcx.unlinked) {
         // Claude Code over OAuth that no hook session matched (a new row, or a later start_work on that row by its id; resolve.ts says which): a row of its own that says nothing it cannot know: never a typed computer, model or account.
@@ -1547,7 +1547,9 @@ export function createMcpServer(ctx: Ctx): McpServer {
       let name = rec?.deviceId ?? a.machine?.trim();
       if (!name) name = (await presentRow(s, ident))?.machine || '';
       if (!name) throw new InputError('Say which computer: pass machine (as in start_work), or call start_work first');
-      const key = machineKey(s.userId, await resolveMachine(s, name));
+      const mach = await resolveMachine(s, name);
+      if (mach.ambiguous) throw new InputError(`More than one of your computers has reported the name "${name}". Pass the computer's Work OS name (Claude › Setup › Computers) as machine.`);
+      const key = machineKey(s.userId, mach);
       const noSession = !ident.session;
       if (a.action === 'release') {
         if (noSession && !a.lease) {

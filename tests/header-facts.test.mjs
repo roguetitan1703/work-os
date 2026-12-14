@@ -1,8 +1,8 @@
-// case: groundwork-s4. lib/request-context.ts reads the hook's fact headers: host, model, account, account id. Each is decoded inside a try and
-// validated; anything else is ignored (undefined). Run: node --experimental-strip-types --no-warnings --conditions=react-server --test tests/header-facts.test.mjs
+// case: groundwork-s4. lib/fact-headers.ts (re-exported by request-context.ts) reads the hook's fact headers: host, model, account, account id. Each is decoded inside a try and
+// validated; anything else is ignored (undefined). Run: node --experimental-strip-types --no-warnings --test tests/header-facts.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as rc from '../lib/request-context.ts';
+import * as rc from '../lib/fact-headers.ts';
 
 test('hostHeader: letters, digits, dot, underscore, hyphen, 1 to 40, lowercased', () => {
   assert.equal(rc.hostHeader('VICTUS'), 'victus');
