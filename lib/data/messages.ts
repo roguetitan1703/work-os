@@ -222,12 +222,13 @@ export async function sendMessage(
   // The feed says a message came, never what it says (the body stays with its reader): placed like the message.
   const actor = from.actor ?? (from.word === 'person' ? userActor(s.userId) : agentActor('claude', s.userId));
   await logChange(c, doc, actor, 'message_sent', { subject: { kind: 'message', id: _id, title: input.kind }, ...(project ? { projectId: project._id } : {}), at: doc.at });
-  const sending: Sending = { kind: input.kind, direct: toSids.length > 0, chain, ...(o.wakes ? { wakes: true } : {}) };
+  const sending: Sending = { kind: input.kind, direct: toSids.length > 0, chain, ...(!from.session && chain >= WAKE_CHAIN_MAX ? { noSession: true } : {}), ...(o.wakes ? { wakes: true } : {}) };
   let note: string;
   // The rows the message goes to (a reply: the sessions it goes back to, whoever owns them), by key; labels only.
   const rows = target.kind === 'session' ? target.rows : (await c.presence.find({ projectId: project?._id ?? null, $or: toSids.map(k => { const i = k.indexOf(':'); return { userId: k.slice(0, i), key: k.slice(i + 1) }; }) }).sort({ lastSeen: -1 }).limit(200).toArray()).filter(r => toSids.includes(rowKey(r)));
   // send (lib/data/deliver.ts) signals an idle session waiting for a message (no data in it; it reads through its own door) and words the note; every kind may wake it, within the wake caps.
-  const sent = await send(s, sending, rows, toSids);
+  // The message is stored: a failure reading the state must not turn it into an error (a retry would send it twice).
+  const sent = await send(s, sending, rows, toSids).catch(() => [...new Set(rows.map(r => r.label || r.ai))].slice(0, 5).map(n => `${n}: state unknown`).join('; '));
   note = rows.length ? sent : 'that session is gone; it gets this if it starts again';
   const n = new Set(rows.map(rowKey)).size;
   if (target.kind === 'session' && n > 1) note = `reaches ${n} sessions: ${note}`;
