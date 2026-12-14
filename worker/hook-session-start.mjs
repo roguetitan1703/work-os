@@ -226,7 +226,7 @@ ${same}`);
     const shown = held ? (Array.isArray(r.inbox.messages) ? r.inbox.messages.filter((m) => m && m.unread !== true) : []) : r.inbox.messages;
     const blocks = frameInbox(shown);
     const ids = held ? unreadIdsOf(r.inbox) : [];
-    const idLine = ids.length ? `Unread, not shown here: ${ids.join(', ')}. ${delivers ? 'Their text comes with your next prompt.' : 'Read each with message_status {id}.'}` : '';
+    const idLine = ids.length ? `Unread, not shown here: ${ids.join(', ')}. ${delivers ? 'Their text comes with your next prompt or tool call.' : 'Read each with message_status {id}.'}` : '';
     sections.push(`## Messages for this session (${r.inbox.unread ?? 0} unread; read one in full with message_status {id}, answer with reply {id}, close with message_status and a status)${blocks ? '\n' + blocks : ''}${idLine ? '\n' + idLine : ''}`);
   }
   const ot = r.openTasks;

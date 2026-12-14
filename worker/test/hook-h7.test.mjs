@@ -64,6 +64,7 @@ const hook = (f) => import(pathToFileURL(path.join(home, 'hooks', f)).href);
 const dev = await hook('hook.mjs');
 const lib = await hook('hook-lib.mjs');
 const waiter = await hook('hook-wait.mjs');
+const startMod = await hook('hook-session-start.mjs');
 const findParent = waiter.parent.find; // the real lookup (setup stubs it for the other tests)
 dev.deps.deviceKey = (dir) => (dir === home ? WKR : null);
 
@@ -485,4 +486,9 @@ test('keepAck merges into a pending ack (deduplicated, at most 24); a compact Se
   setMarker(SID, { ack: ['m_9'] });
   assert.ok(await run('session-start', SID, { source: 'compact' }));
   assert.deepEqual(marker(SID).ack, ['m_9'], 'a brief keeps the pending ack');
+  // refile (the prompt hook's second try, briefMarker with old = null) keeps it too
+  setMarker(SID, { ack: ['m_8'] });
+  const filed = await startMod.refile({ session_id: SID, cwd: repo, transcript_path: transcript });
+  assert.ok(filed?.filed, 'refile filed the session');
+  assert.deepEqual(marker(SID).ack, ['m_8'], 'a refile keeps the pending ack');
 });

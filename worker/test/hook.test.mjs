@@ -528,7 +528,7 @@ test('a brief that says markedRead false lists unread messages as ids and frames
   const b = formatBrief({ ...base, inbox: { unread: 1, markedRead: false, messages: msgs } }, { delivers: true });
   assert.doesNotMatch(b, /UNREAD-BODY/);
   assert.match(b, /READ-BODY/);
-  assert.match(b, /Unread, not shown here: m_u\. Their text comes with your next prompt\./);
+  assert.match(b, /Unread, not shown here: m_u\. Their text comes with your next prompt or tool call\./);
   const k = formatBrief({ ...base, inbox: { unread: 1, markedRead: false, messages: msgs } });
   assert.match(k, /Unread, not shown here: m_u\. Read each with message_status \{id\}\./);
   // an old server sends no markedRead: the section stays as it was
@@ -536,4 +536,5 @@ test('a brief that says markedRead false lists unread messages as ids and frames
   // a Messages section left out to fit prints nothing, and (markedRead false) nothing was marked
   const big = formatBrief({ ...base, orders: [{ layer: 'organisation', title: 'O', text: 'RULE '.repeat(1800) }], inbox: { unread: 1, markedRead: false, messages: msgs }, openTasks: { total: 0, tasks: [] } });
   assert.doesNotMatch(big, /UNREAD-BODY/);
+  assert.match(big, /Left out to fit:.*Messages/, 'the Messages section is the one left out');
 });
