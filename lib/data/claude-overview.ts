@@ -4,23 +4,22 @@ import { connectedDevice } from '../live';
 import { deviceMap, derivedState, ownedDeviceIds, reopenPrompts, WAITING_MS, type DeviceScope, type ReopenPrompt, type SessionView } from './launcher';
 import { friendlyError } from '../worker-errors';
 import type { SessionOrigin } from '../db';
-import { presenceState } from './presence-state';
+import { isQuiet } from './presence-state';
+import { state as judge, type SessionState as Judged } from '../session/state';
+import type { SessionState } from '../session-item';
+import type { PresenceDoc } from '../db';
 
 // The Claude area (/claude) reads everything Claude-related across projects in one go: every Claude Code session on
 // their computers (named, from the worker's list) and the computers' activity. Read-only; the writes go through the
 // launcher actions. Call it only from signed-in pages/actions.
 
-/** Written in the last 2 minutes (or subagents working): "working". Open but quiet for 15 minutes: "idle". */
-export const WORKING_MS = 2 * 60_000;
-export const IDLE_MS = 15 * 60_000;
-/** A computer's session list older than this is dropped (the computer is off or the worker stopped). */
+/** A computer's session list older than this is dropped (the computer is off or the worker stopped). It says nothing about whether a session is alive: state() judges that. */
 const LIST_DROP_MS = 6 * 3600_000;
 
 /** Counts a computer last reported (numbers only). `fresh` is false after ACTIVITY_STALE_MS without news: then show "no news", not the old numbers. */
 export type ComputerActivity = { deviceId: string; name: string; fresh: boolean; sessions: number; sessionsWorkOs: number; sessionsOther: number; subagents: number; at: string };
 export type ActivityTotal = { sessions: number; sessionsWorkOs: number; sessionsOther: number; subagents: number; /** Computers with fresh numbers. */ reporting: number };
 
-export type SessionRowState = 'working' | 'open' | 'idle' | 'starting' | 'closed' | 'stopped' | 'failed' | 'unknown';
 /** One Claude Code session on one computer. Work OS can act only on the ones it started (`workOsId` set). */
 export type SessionRow = {
   key: string;
@@ -34,7 +33,10 @@ export type SessionRow = {
   folderKey?: string;
   deviceId: string;
   deviceName: string;
-  state: SessionRowState;
+  /** The word every screen shows: state() (lib/session/state.ts), then the launcher's own starting, failed and unknown. */
+  state: SessionState;
+  /** The launcher ended it with Stop (its word is "Stopped", not "Off"). */
+  stopped?: true;
   /** Still running (or starting), as far as the computer knows. */
   live: boolean;
   subagents: number;
@@ -98,10 +100,12 @@ export async function activityOverview(scope: DeviceScope): Promise<ClaudeOvervi
   return { computers, total };
 }
 
-function liveState(running: boolean, lastMs: number, subagents: number, nowMs: number): SessionRowState {
-  if (!running) return 'closed';
-  if (subagents > 0 || nowMs - lastMs <= WORKING_MS) return 'working';
-  return nowMs - lastMs > IDLE_MS ? 'idle' : 'open';
+/** The word of a judged session (state(), lib/session/state.ts): what the roster says for the same row. A session whose subagents run reads as working, as on the roster. */
+function wordOf(row: PresenceDoc, st: Judged, nowMs: number): SessionState {
+  if (st.state === 'off') return 'off';
+  if (st.state === 'waiting') return 'waiting';
+  if (st.state === 'working' || st.subagents > 0) return 'working';
+  return isQuiet(st.state, row, nowMs) ? 'quiet' : 'idle';
 }
 
 /**
@@ -129,7 +133,7 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
   const known = reportedIds.length ? await c.workerSessions.find({ _id: { $in: reportedIds }, deviceId: { $in: mine } }).toArray() : [];
   const wsById = new Map([...known, ...live, ...ended].map(s => [s._id, s]));
   // What each session's own Claude Code hook last reported (the owner's rows only, keyed by Claude Code's session id): it beats guessing from transcript timing.
-  const hookRows = reportedIds.length ? await c.presence.find({ userId: scope.userId, ccSession: { $in: reportedIds }, activity: { $exists: true } }, { projection: { ccSession: 1, projectId: 1, activity: 1, endedAt: 1, lastSeen: 1, doing: 1, lastResult: 1 } }).toArray() : [];
+  const hookRows = reportedIds.length ? await c.presence.find({ userId: scope.userId, ccSession: { $in: reportedIds }, activity: { $exists: true } }).toArray() : [];
   const hookOf = new Map<string, (typeof hookRows)[number]>();
   for (const r of hookRows) {
     const prev = r.ccSession ? hookOf.get(r.ccSession) : undefined;
@@ -177,6 +181,25 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
     return s && s.size === 1 ? [...s][0] : null;
   };
 
+  // One judgement for every session of the computers' lists (state(): the worker's evidence, the session's own events, Needs, an open wait). A session
+  // with a hook row is judged on that row, as the roster does. One with none (a Claude Code session Work OS has no hook on) is judged on a row made of the
+  // computer's own word, its last activity as an idle event: the worker's list still says whether it runs, and it never reads as working by itself.
+  const judging = new Map<string, PresenceDoc>();
+  for (const d of reporting) {
+    const list = d.claudeSessions;
+    const dev = devices.get(d._id);
+    if (!list || !dev || nowMs - list.at.getTime() > LIST_DROP_MS) continue;
+    for (const it of list.items) {
+      const doc = wsById.get(it.sessionId);
+      if (doc && doc.deviceId === d._id && doc.hidden) continue;
+      judging.set(`${d._id}:${it.sessionId}`, hookOf.get(it.sessionId) ?? ({
+        _id: `${d._id}:${it.sessionId}`, projectId: null, userId: scope.userId, key: `${d._id}:${it.sessionId}`, ccSession: it.sessionId, machine: d._id, machineName: dev.name,
+        agent: 'claude-code', lastSeen: it.lastActiveAt, activity: { state: 'idle', at: it.lastActiveAt },
+      } as unknown as PresenceDoc));
+    }
+  }
+  const judged = await judge(scope.orgId, [...judging.values()], { now: nowMs });
+
   const rows: SessionRow[] = [];
   const seen = new Set<string>();
 
@@ -191,24 +214,22 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
       if (doc && doc.deviceId === d._id && doc.hidden) continue;
       const own = doc && doc.deviceId === d._id ? doc : undefined;
       seen.add(`${d._id}:${it.sessionId}`);
-      const lastMs = it.lastActiveAt.getTime();
-      let state: SessionRowState = liveState(it.running, lastMs, it.subagentsActive, nowMs);
-      if (own && !it.running && (own.state === 'starting' || own.state === 'stopped' || own.state === 'failed')) state = own.state === 'starting' ? 'starting' : own.state;
-      let waitingPrompt = false;
       const hook = hookOf.get(it.sessionId);
-      if (hook && it.running && !stale && (state === 'working' || state === 'open' || state === 'idle')) {
-        const h = presenceState(hook, { now: nowMs, daemon: 'running' });
-        if (h.state === 'working') state = 'working';
-        else if (h.state === 'waiting' && h.why === 'prompt') waitingPrompt = true;
-        else if (h.state === 'off') state = 'closed';
-        else if (h.state === 'on' || h.state === 'idle') state = it.subagentsActive > 0 ? 'working' : state === 'idle' ? 'idle' : 'open';
+      const judgedRow = judging.get(`${d._id}:${it.sessionId}`)!;
+      const st = judged.get(judgedRow._id);
+      let state: SessionState = st ? wordOf(judgedRow, st, nowMs) : 'off';
+      let stopped = false;
+      if (own && !it.running && (own.state === 'starting' || own.state === 'stopped' || own.state === 'failed')) {
+        state = own.state === 'starting' ? 'starting' : own.state === 'failed' ? 'failed' : 'off';
+        stopped = own.state === 'stopped';
       }
-      if (stale && state !== 'closed' && state !== 'stopped' && state !== 'failed') state = 'unknown';
+      const waitingPrompt = state === 'waiting' && st?.why === 'prompt';
+      if (stale && state !== 'off' && state !== 'failed') state = 'unknown';
       // The session's own start_work (its hook row) names its project; the folder name is only a guess (a `cd` into a subfolder breaks it).
       const projectId = own?.projectId ?? hook?.projectId ?? projectFor(d._id, it.folder);
       const f = own ? folderOf.get(`${own.deviceId}:${own.folderId}`) : undefined;
       const linked = !!own && !!f && f.projectId === own.projectId;
-      const isLive = state === 'working' || state === 'open' || state === 'idle' || state === 'starting';
+      const isLive = state === 'working' || state === 'waiting' || state === 'idle' || state === 'quiet' || state === 'starting';
       rows.push({
         key: `${d._id}:${it.sessionId}`,
         title: it.title,
@@ -220,6 +241,7 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
         deviceId: d._id,
         deviceName: dev.name,
         state,
+        ...(stopped ? { stopped: true as const } : {}),
         live: isLive,
         subagents: stale ? 0 : it.subagentsActive,
         lastActiveAt: it.lastActiveAt.toISOString(),
@@ -246,7 +268,8 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
     const dev = devices.get(s.deviceId);
     const f = folderOf.get(`${s.deviceId}:${s.folderId}`);
     const st: SessionView['state'] = derivedState(s);
-    const state: SessionRowState = st === 'running' ? 'open' : st === 'dead' ? 'closed' : st;
+    // The computer's list does not show it (the computer is off, or its worker has no list): the launcher's own record is all there is.
+    const state: SessionState = st === 'running' ? 'idle' : st === 'starting' ? 'starting' : st === 'failed' ? 'failed' : st === 'unknown' ? 'unknown' : 'off';
     const folder = f ? lastSeg(f.name) : s.folderId || (s.repo ? lastSeg(s.repo) : 'new folder');
     const isLive = st === 'running' || st === 'starting';
     const linked = !!f && f.projectId === s.projectId;
@@ -259,6 +282,7 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
       deviceId: s.deviceId,
       deviceName: dev?.name ?? 'revoked computer',
       state,
+      ...(st === 'stopped' ? { stopped: true as const } : {}),
       live: isLive,
       subagents: 0,
       lastActiveAt: s.updatedAt.toISOString(),

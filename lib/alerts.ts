@@ -344,7 +344,7 @@ async function buildDigest(
     } else if (w.state === 'waiting') agents.push({ rank: 1, text: `Waiting on a Need: ${workerName(w)}` });
     else if (left && (w.state === 'idle' || w.state === 'off')) {
       stalled++;
-      agents.push({ rank: 2, text: `Stalled: ${workerName(w)}`, detail: `quiet ${quietFor(Date.now() - Date.parse(w.lastSeen))}, ${plural(left, 'Next line')} ready` });
+      agents.push({ rank: 2, text: `Stalled: ${workerName(w)}`, detail: `quiet ${quietFor(Date.now() - Date.parse(w.since))}, ${plural(left, 'Next line')} ready` });
     }
   }
   const stops = await c.alertQueue.find({ kind: 'claude_stopped', createdAt: { $gt: since } }).sort({ createdAt: 1 }).toArray();

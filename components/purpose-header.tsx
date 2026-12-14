@@ -54,7 +54,7 @@ export function PurposeHeader({ projectId, initial, description }: { projectId: 
     });
   };
 
-  const sub = [now?.holder ? (now.holderGone ? `${now.holder}, gone` : `held by ${now.holder}`) : '', next ? `Next: ${next}` : ''].filter(Boolean);
+  const sub = [now?.holder ? (now.holderGone ? `${now.holder}, off` : `held by ${now.holder}`) : '', next ? `Next: ${next}` : ''].filter(Boolean);
 
   return (
     <section className={`${CARD} px-4 md:px-3 pb-3 md:pb-2.5`} data-card="purpose" data-state-version={state?.version ?? 0}>
@@ -98,7 +98,7 @@ export function PurposeHeader({ projectId, initial, description }: { projectId: 
               {now.writtenBy && <span data-now-writer>by {now.writtenBy}{sub.length ? ' · ' : ''}</span>}
               {now.holder && (
                 <span data-now-holder>
-                  {now.holderGone ? `${now.holder}, gone` : `held by ${now.holder}`}
+                  {now.holderGone ? `${now.holder}, off` : `held by ${now.holder}`}
                   {!now.holderGone && now.holderState ? ` (${now.holderState})` : ''}
                   {next ? ' · ' : ''}
                 </span>
