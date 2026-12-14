@@ -233,11 +233,14 @@ try {
   const idsB = await col('presence').countDocuments({ session: S });
   const mb1 = await oauthCall(chat, 'message_status', { id: mail6.json?.id, status: 'seen', session: S });
   const mb2 = await oauthCall(chat, 'message_status', { session: S });
-  const mb3 = await oauthCall(chat, 'set_doing', { task: (await must(MCP, 'add_task', { title: 'clr-b2-task', project: P })).created?.ref, session: S });
+  const b2ref = (await must(MCP, 'add_task', { title: 'clr-b2-task', project: P })).created?.ref;
+  const mb3 = await oauthCall(chat, 'set_doing', { task: b2ref, session: S });
   const mb4 = await oauthCall(chat, 'start_work', { project: P, session: S, model: 'chat-typed-model', label: 'chat typed label' });
   const mb5 = await oauthCall(chat, 'ask', { project: P, kind: 'question', ask: 'clr-b2 question?', session: S });
   const m6 = await col('messages').findOne({ _id: mail6.json?.id });
   check('b2 a chat typing S (placed on P) does not mark S\'s messages seen', !!m6 && !(m6.seenBy ?? []).includes(`${U}:${S}`) && !/clr-b2-mail/.test(mb2.text), `${mb1.text.slice(0, 100)} ${mb2.text.slice(0, 100)} ${JSON.stringify(m6?.seenBy)}`);
+  const kDoing = await col('presence').find({ userId: U, _id: { $regex: ':k:oauth_' }, 'doing.ref': b2ref }).toArray();
+  check('b2 the chat\'s set_doing landed on the chat\'s own k: row (no session of its own), not on S', !mb3.isError && kDoing.length === 1 && !kDoing[0].session && !(await col('presence').findOne({ session: S, 'doing.ref': b2ref })), `${mb3.text.slice(0, 120)} ${JSON.stringify(kDoing.map(r => [r._id, r.session]))}`);
   const needB = await col('needs').findOne({ ask: 'clr-b2 question?' });
   check('b2 ...nor writes on S\'s rows: S\'s row is unchanged, no doing, no new row of S, no Need asked as S', JSON.stringify(await col('presence').findOne({ _id: `${U}:s:${S}:${pidP}` })) === rowSb && (await col('presence').countDocuments({ session: S })) === idsB && !mb4.json?.session?.startsWith?.(S) && mb4.json?.session !== S && (!needB || needB.from?.session !== S), `${mb3.text.slice(0, 100)} | ${mb4.text.slice(0, 120)} | ${JSON.stringify(needB?.from)}`);
 
@@ -258,6 +261,37 @@ try {
   check('r protocol 7 session + a typed record id over OAuth: no id (a row of its own, never Working; the session\'s row untouched)', sNew.status === 200 && !!SN && !rNew.isError && rNew.json?.session !== SN && !(await col('presence').findOne({ session: SN, model: 'typed-new' })) && rowNew?.model === 'hook-model-1', `${rNew.text.slice(0, 160)} ${JSON.stringify(rowNew && [rowNew.model, rowNew.endedAt])}`);
   const rNew2 = await oauthCall(oauth, 'start_work', { project: P, session: CN });
   check('r ...and its Claude Code id still names it', !rNew2.isError && rNew2.json?.session === SN, rNew2.text.slice(0, 160));
+
+  // r2. the brief's sessionNote follows the session's hook protocol: a hook below 7 injects nothing, so its model is told to pass the id; protocol 7 passes nothing
+  const wk6 = await rpc(MCP, 'start_work', { project: P, session: uid() }, { 'x-work-os-hook': '6' });
+  check('r2 a protocol 6 start\'s brief.sessionNote says to pass the session id', !wk6.isError && /Pass this session id as session/.test(wk6.json?.sessionNote ?? '') && !/pass nothing/.test(wk6.json?.sessionNote ?? ''), (wk6.json?.sessionNote ?? wk6.text).slice(0, 200));
+  check('r2 a protocol 7 start\'s brief.sessionNote says the hook puts the id into every call', /hook puts your session id/.test(wk.json?.sessionNote ?? ''), (wk.json?.sessionNote ?? wk.text).slice(0, 200));
+  check('r2 the model\'s own start_work (no header) is told by its record\'s start protocol: 6 pass the id, 7 pass nothing', /Pass this session id as session/.test(rOld.json?.sessionNote ?? '') && /hook puts your session id/.test(rNew2.json?.sessionNote ?? ''), `${(rOld.json?.sessionNote ?? rOld.text).slice(0, 100)} | ${(rNew2.json?.sessionNote ?? rNew2.text).slice(0, 100)}`);
+
+  // r3. an old hook on the key path (protocol 5: it sends no session, the server makes an id with no record) plus the OAuth MCP entry: the model types that id over OAuth and it is that session
+  const wk5 = await rpc(MCP, 'start_work', { project: P }, { 'x-work-os-hook': '5' });
+  const U5 = wk5.json?.session;
+  const d5 = await oauthCall(oauth, 'set_doing', { task: tref, session: U5 });
+  const row5 = U5 ? await col('presence').findOne({ userId: U, session: U5, doing: { $exists: true } }) : null;
+  check('r3 an old key-path hook start (no record) + its id typed over OAuth: accepted as that session (the doing is on its row, not No session id)', !!U5 && !d5.isError && !/No session id/.test(d5.text) && !!row5, `${U5} ${d5.text.slice(0, 160)}`);
+
+  // r4. a model cannot bring the old rule back: a protocol 7 session, then the model's own start_work with label "Claude Code", then a typed record id from the non-injecting client: still no id
+  await oauthCall(oauth, 'start_work', { project: P, session: CN, label: 'Claude Code' });
+  const rNew3 = await oauthCall(oauth, 'start_work', { project: P, session: SN, model: 'typed-new-3' });
+  check('r4 protocol 7 session, a model start_work labelled "Claude Code", then a typed record id over OAuth: still no id', !rNew3.isError && rNew3.json?.session !== SN && !(await col('presence').findOne({ session: SN, model: 'typed-new-3' })), `${rNew3.text.slice(0, 160)}`);
+
+  // r5. never two records with one Claude Code id for one person: a key-path start on a host name, then the worker's start of the same id adopts that record
+  const CD = uid();
+  const wkD = await rpc(MCP, 'start_work', { project: P, session: CD, machine: 'clr-host-d' }, { 'x-work-os-hook': '7' });
+  const sD = await hook('/api/agent/start', dev.key, { ...unfiledBody(CD, 'clrFoldA', 7013), folders: ['clrFoldA'] }, '7');
+  const recsD = await col('agentIdentities').find({ ownerId: U, ccSessions: CD }).toArray();
+  check('r5 a key-path record then the worker\'s start of the same Claude Code id: one record, the same session', !wkD.isError && sD.status === 200 && recsD.length === 1 && sD.json?.session === recsD[0]._id && wkD.json?.session === recsD[0]._id, `${wkD.json?.session} ${sD.text.slice(0, 120)} ${recsD.length}`);
+
+  // r6. a key-path start in a folder no project owns still makes the record (before the unmatched answer)
+  const CU = uid();
+  const wkU = await rpc(MCP, 'start_work', { remote: 'nowhere/clr-none-xyz', session: CU, machine: 'clr-host-u' }, { 'x-work-os-hook': '7' });
+  const recU = await col('agentIdentities').findOne({ ownerId: U, ccSessions: CU });
+  check('r6 a key-path hook start in an unmatched folder: answers unmatched and the record exists', wkU.json?.unmatched === true && !!recU, `${wkU.text.slice(0, 120)} ${JSON.stringify(recU)}`);
 
   // c. link + path with typed machine 'Victus' files the path under the record's host
   const CC = uid();
