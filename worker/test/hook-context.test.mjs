@@ -10,7 +10,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wos-hook-context-'));
 process.env.WORK_OS_HOOK_DIR = path.join(tmp, 'markers');
 process.env.WORK_OS_WORKER_DIR = path.join(tmp, 'cfg');
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-const { contextOfTail, transcriptOf, warningFor, contextWarning, readTail, TAIL_BYTES } = await import('../hook-context.mjs');
+const ctx = await import('../hook-context.mjs');
+const { contextOfTail, transcriptOf, warningFor, contextWarning, readTail, TAIL_BYTES } = ctx;
+// The hook gives its file work 50 ms; a stalled test process under load would overrun that and the warning would be dropped, so these tests give it a wide budget.
+ctx.limits.workMs = 60_000;
 const { writeMarker, readMarker } = await import('../hook-lib.mjs');
 const { preTool } = await import('../hook-pre-tool.mjs');
 
