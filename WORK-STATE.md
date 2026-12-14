@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 392. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 393. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -131,10 +131,11 @@ Copy of the Work OS state, version 392. WORK-STATE.md is a copy of the State, wr
 - Second node_modules wipe (15 Dec): the S1 builder put a node_modules junction in a temp worktree and `git worktree remove --force` followed it, emptying wos-s/node_modules (restored by robocopy). Twice now: builder.md now forbids junctions in temp worktrees (dev fbf5ff9). in temp worktrees (or remove the junction with rmdir first).
 - Done 15 Dec (dev cd139fe): flow-hooks, flow-h12, flow-b4, discord-v4, activity-all were stale tests (code changed on purpose), fixed in setup only; whats-new fixed in S1; replay-no-sid and hook-identity by step 1.: flow-h12, hook-identity, flow-b4, flow-hooks, replay-no-sid (fixed by step 1), discord-v4, activity-all, whats-new. Check each on dev after the step 1 merge; fix or record why.
 - Done 15 Dec (dev f487f2c): the flaky timing tests (hook-context warns once per step, hook-h7 post gives up after 600 ms, wait ack poll) now wait on events, not the clock; 50/50 alone, 10/10 full worker set under load. 'post gives up after 600 ms' fail now and then under npm run check (timing). Make them deterministic so the gate is quiet.
-- Step 1 re-review fixes done on builder-b 2c9668f (15 Dec): 8 findings fixed, 11 suites pass, npm run check 561/0. Step 0 + step 1 merged to dev 74ba281 (15 Dec, after 5 review rounds; round 5 fix 9a914e8 read by the lead). dev pushed b70d880 (check green, gate diff read: only adds checks). dev 8d41b6d pushed. S2 building; S4 in review. Old: one blocking (old-hook exception reaches a protocol-7 session by its record id) + 3 small; builder B fixing; lead reads that diff, then merge.
+- Step 1 re-review fixes done on builder-b 2c9668f (15 Dec): 8 findings fixed, 11 suites pass, npm run check 561/0. Step 0 + step 1 merged to dev 74ba281 (15 Dec, after 5 review rounds; round 5 fix 9a914e8 read by the lead). dev pushed b70d880 (check green, gate diff read: only adds checks). S4 merged 0848ed4. S2 building; S5 next. Old: one blocking (old-hook exception reaches a protocol-7 session by its record id) + 3 small; builder B fixing; lead reads that diff, then merge.
 - S1 review fixes done on builder-s 2c0d9e5 (15 Dec, check 557/0). Rebase on dev after step 1 merges, then one review of the whole S1 diff. whats-new e2e was stale before S1 (43 of 54 ids); now reads lib/whats-new.ts on pinned days (WN_BASE 2026-11-22); gap: entries dated after the pin are never shown by the test.
 - S1 follow-ups (review 15 Dec, non-blocking): whats-new e2e TRY_ONLY drops the query (compare pathname+search); presence-state.ts:50 comment says goneFor30 moved but pickup.ts:123 still has it (two 'gone' answers until S7); liveRows has no caller yet; live.ts polls is a second Map (plan said not); wait route 3 reads per loop; roster.ts:383 indent. Builder S fixes the first two with S2.
+- S4 follow-ups (review 15 Dec, non-blocking): two PCs with one default hostname pool as one device (plan rule; say it in setup-pc.md); machineNames misses a device name with a space (compare cleanMachine both sides); What's new S4 line claims too much; HANDOVER:177 code locations; startCheck network message lost; account header lacks the key-shaped test (S5 must reuse it); hook-facts test reads the real ~/.claude.json (set CLAUDE_CONFIG_DIR). Slot A fixes them with S5.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:147504bff88043c770f2bd006ae8dfde946c3977 -->
+<!-- work-os-copy sha1:1fac7157821945a0172ef3d86b48e9f19151f2de -->
