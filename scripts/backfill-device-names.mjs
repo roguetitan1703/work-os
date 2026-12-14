@@ -14,17 +14,31 @@
 //      name only when the host maps to exactly one of that person's devices (a device's own name first, as pickDevice does); a host two of them have is
 //      ambiguous and left. A where key that already exists under the device name: the newer `at` wins. Slots are not rewritten.
 // A second --apply finds nothing to do.
+// Every write names the old value it read, so a live write between the read and the update is never overwritten: that document is skipped, counted
+// ("changed meanwhile") and the next run takes it. Run it when no slot is held (docs/ops/hosting.md): a slot is keyed by the machine a row names.
+// Node 22.18 or newer runs the pure rules module as it is; older: node --experimental-strip-types scripts/backfill-device-names.mjs ...
 import { MongoClient } from 'mongodb';
+import { cleanMachine, codeLocationKey, machineKey, pickDevice } from '../lib/data/machine-match.ts';
 
 const args = process.argv.slice(2);
-const val = f => (args.indexOf(f) >= 0 && args[args.indexOf(f) + 1] && !args[args.indexOf(f) + 1].startsWith('--') ? args[args.indexOf(f) + 1] : null);
-const source = val('--db');
-const onlyOrg = val('--org');
-const APPLY = args.includes('--apply');
 const die = msg => {
   console.error(msg);
   process.exit(2);
 };
+// A flag with no value, an empty one or one that looks like another flag is refused, never read as "not given".
+const val = f => {
+  const i = args.indexOf(f);
+  if (i < 0) return null;
+  const v = args[i + 1];
+  if (v === undefined || v === '' || v.startsWith('--')) die(`${f} needs a value.`);
+  return v;
+};
+const NAME_OK = /^[A-Za-z0-9_-]{1,64}$/; // a database name and an organization id: letters, digits, dash, underscore
+const source = val('--db');
+const onlyOrg = val('--org');
+const APPLY = args.includes('--apply');
+if (source && !NAME_OK.test(source)) die('--db is not a database name (letters, digits, dash and underscore, at most 64).');
+if (onlyOrg && !NAME_OK.test(onlyOrg)) die('--org is not an organization id (letters, digits, dash and underscore, at most 64).');
 if (!source) die('Name the database: node scripts/backfill-device-names.mjs --db <database> [--org <orgId>] [--apply]');
 const uri =
   process.env.MONGODB_URI ||
@@ -32,24 +46,10 @@ const uri =
 if (!uri) die('MONGODB_URI is not set.');
 const hostOfUri = u => u.replace(/\/\/[^@]*@/, '//<credentials>@').replace(/\?.*$/, '');
 
-// The same rules as the app (a scripts/ file cannot import the TypeScript helpers: their imports have no file extension for node):
-// cleanMachine is lib/data/code-locations.ts, machineKey is lib/data/states.ts, HOST_OK and MAX_HOSTS are app/api/agent/start/route.ts.
-const cleanMachine = s => (s ?? '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-const machineKey = m => m.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40) || 'machine';
+// The rules are the app's own (lib/data/machine-match.ts, no imports). HOST_OK and MAX_HOSTS are app/api/agent/start/route.ts.
 const HOST_OK = /^[a-z0-9._-]{1,40}$/;
 const MAX_HOSTS = 10;
 const t = d => (d ? new Date(d).getTime() : 0);
-
-/** The device a reported name means among one person's devices: its name first (any case); else a host exactly one of them has. */
-function pick(devices, reported) {
-  const lower = (reported ?? '').trim().toLowerCase();
-  if (!lower) return {};
-  const byName = devices.find(d => d.name.toLowerCase() === lower || cleanMachine(d.name) === cleanMachine(lower));
-  if (byName) return { device: byName };
-  const byHost = devices.filter(d => d.hosts.includes(lower) || d.hosts.includes(cleanMachine(lower)));
-  if (byHost.length === 1) return { device: byHost[0] };
-  return byHost.length > 1 ? { ambiguous: true } : {};
-}
 
 const client = new MongoClient(uri);
 await client.connect();
@@ -70,7 +70,7 @@ try {
     const devices = (await C.devices.find({ orgId, revokedAt: null, ownerId: { $type: 'string' } }, { projection: { name: 1, ownerId: 1, hosts: 1 } }).toArray()).map(d => ({
       ...d,
       hosts: Array.isArray(d.hosts) ? d.hosts : [],
-      before: Array.isArray(d.hosts) ? d.hosts.length : 0,
+      orig: d.hosts, // what the update below must still find
     }));
     const byId = new Map(devices.map(d => [d._id, d]));
     const mineOf = userId => devices.filter(d => d.ownerId === userId);
@@ -106,7 +106,10 @@ try {
       d.hosts = [...take, ...d.hosts];
       bump('hostsAdded', take.length);
       bump('devicesGainingHosts', 1);
-      if (APPLY) await C.devices.updateOne({ _id: d._id }, { $set: { hosts: d.hosts } });
+      if (APPLY) {
+        const r = await C.devices.updateOne({ _id: d._id, hosts: d.orig === undefined ? { $exists: false } : d.orig }, { $set: { hosts: d.hosts } });
+        if (!r.matchedCount) bump('changedMeanwhile');
+      }
     }
 
     // 2. presence rows.
@@ -114,6 +117,7 @@ try {
     const unmappedBefore = await C.presence.countDocuments(candidates);
     let mappedRows = 0;
     for (const { r, d, host } of mapped) {
+      if (!cleanMachine(d.name)) continue; // a name that cleans to nothing is never written
       const f = { ...candidates, userId: r.ownerId, session: r._id, $expr: { $eq: [{ $toLower: '$machine' }, host] } };
       const k = await C.presence.countDocuments(f);
       if (!k) continue;
@@ -124,15 +128,23 @@ try {
     bump('presenceUnmappedLeft', unmappedBefore - mappedRows);
 
     // 3. State where keys, quiet folders, code locations: host to device name, only when the person has one device for it.
+    // A device whose name cleans to nothing is never a target (an empty name is never written). Ambiguous hosts are counted once per person and host.
+    const ambiguousHosts = new Set();
+    const emptyNamed = new Set();
     const target = (userId, reported) => {
-      const { device, ambiguous } = pick(mineOf(userId), reported);
+      const { device, ambiguous } = pickDevice(mineOf(userId), reported, userId);
+      if (ambiguous) ambiguousHosts.add(`${userId}|${cleanMachine(reported)}`);
+      if (device && !cleanMachine(device.name)) {
+        emptyNamed.add(device._id);
+        return {};
+      }
       return { device, ambiguous };
     };
-    // where keys
+    // where keys: every old key that maps to one name moves under it; the newest `at` of those and of an entry already under the name wins, none is lost to another.
     for await (const st of C.states.find({ orgId, where: { $type: 'object' } }, { projection: { where: 1 } })) {
-      const set = {};
-      const unset = {};
-      for (const [key, w] of Object.entries(st.where ?? {})) {
+      const cur = st.where ?? {};
+      const moves = new Map(); // new key -> [{ key, w }]
+      for (const [key, w] of Object.entries(cur)) {
         if (!w?.by) {
           bump('whereLeftNoPerson');
           continue;
@@ -147,14 +159,36 @@ try {
           continue;
         }
         const to = machineKey(device.name);
-        if (to === key) continue;
-        const there = (st.where ?? {})[to] ?? set[`where.${to}`];
-        if (there && t(there.at) >= t(w.at)) bump('whereNewerKept');
-        else set[`where.${to}`] = w;
-        unset[`where.${key}`] = '';
-        bump('whereMoved');
+        if (to === key) {
+          bump('whereAlreadyNamed');
+          continue;
+        }
+        moves.set(to, [...(moves.get(to) ?? []), { key, w }]);
       }
-      if (APPLY && Object.keys(unset).length) await C.states.updateOne({ _id: st._id }, { $set: set, $unset: unset });
+      if (!moves.size) continue;
+      const set = {};
+      const unset = {};
+      const expect = {}; // the old values the update must still find
+      for (const [to, list] of moves) {
+        let winner = Object.hasOwn(cur, to) ? { key: to, w: cur[to] } : null; // an entry already under the name wins a tie
+        expect[`where.${to}`] = winner ? winner.w : { $exists: false };
+        for (const m of list) {
+          expect[`where.${m.key}`] = m.w;
+          unset[`where.${m.key}`] = '';
+          bump('whereMoved');
+          if (!winner || t(m.w.at) > t(winner.w.at)) {
+            if (winner && winner.key !== to) bump('whereNewerKept');
+            winner = m;
+          } else bump('whereNewerKept');
+        }
+        if (winner.key !== to) set[`where.${to}`] = winner.w;
+      }
+      // test hook (tests/e2e/backfill.mjs): wait before one State's update so a test can write to it between the read and the update; only on a database named workos_e2e*
+      if (process.env.BACKFILL_E2E_PAUSE_STATE === st._id && source.startsWith('workos_e2e')) await new Promise(r => setTimeout(r, 2500));
+      if (APPLY) {
+        const r = await C.states.updateOne({ _id: st._id, ...expect }, { ...(Object.keys(set).length ? { $set: set } : {}), $unset: unset });
+        if (!r.matchedCount) bump('changedMeanwhile');
+      }
     }
     // quiet folders
     for await (const doc of C.settings.find({ orgId, _id: { $regex: '^quietFolders:' }, items: { $type: 'array' } }, { projection: { items: 1 } })) {
@@ -167,6 +201,7 @@ try {
         const name = device ? cleanMachine(device.name) : '';
         if (ambiguous) bump('quietAmbiguousLeft');
         else if (!device) bump('quietUnmappedLeft');
+        if (device && name === it.machine) bump('quietAlreadyNamed');
         if (!device || name === it.machine) {
           out.push(it);
           continue;
@@ -187,46 +222,67 @@ try {
           if (t(it.at) > t(folded[i].at)) folded[i] = it;
         }
       }
-      if (APPLY && changed) await C.settings.updateOne({ _id: doc._id }, { $set: { items: folded } });
+      if (APPLY && changed) {
+        const r = await C.settings.updateOne({ _id: doc._id, items: doc.items }, { $set: { items: folded } });
+        if (!r.matchedCount) bump('changedMeanwhile');
+      }
     }
-    // code locations
+    // code locations: the dedupe key is the app's (codeLocationKey, the one cleanCodeLocations uses); the first of two equal ones stays
     for await (const p of C.projects.find({ orgId, 'code.machine': { $exists: true } }, { projection: { code: 1 } })) {
       let changed = false;
       const out = [];
+      const seen = new Set();
+      const keep = loc => {
+        const k = codeLocationKey(loc);
+        if (seen.has(k)) {
+          changed = true;
+          return;
+        }
+        seen.add(k);
+        out.push(loc);
+      };
       for (const loc of p.code ?? []) {
         if (!loc.machine) {
-          out.push(loc);
+          keep(loc);
           continue;
         }
         if (!loc.by) {
           bump('codeLeftNoPerson');
-          out.push(loc);
+          keep(loc);
           continue;
         }
         const { device, ambiguous } = target(loc.by, loc.machine);
         const name = device ? cleanMachine(device.name) : '';
         if (ambiguous) bump('codeAmbiguousLeft');
         else if (!device) bump('codeUnmappedLeft');
+        if (device && name === cleanMachine(loc.machine)) bump('codeAlreadyNamed');
         if (!device || name === cleanMachine(loc.machine)) {
-          out.push(loc);
+          keep(loc);
           continue;
         }
         changed = true;
         bump('codeMoved');
-        const next = { ...loc, machine: name };
-        if (!out.some(o => o.machine === name && o.path === next.path && o.by === next.by && o.remote === next.remote)) out.push(next);
+        keep({ ...loc, machine: name });
       }
-      if (APPLY && changed) await C.projects.updateOne({ _id: p._id }, { $set: { code: out } });
+      if (APPLY && changed) {
+        const r = await C.projects.updateOne({ _id: p._id, code: p.code }, { $set: { code: out } });
+        if (!r.matchedCount) bump('changedMeanwhile');
+      }
     }
+    bump('ambiguousHosts', ambiguousHosts.size);
+    bump('emptyNameLeft', emptyNamed.size);
 
     const g = k => n[k] ?? 0;
     console.log(`organization ${orgId}`);
     console.log(`  records: ${records.length} with a host; ${g('recordsNoLiveDevice')} with no live device of their person, ${g('recordsBadHost')} with a host that is no hostname`);
     console.log(`  hosts: ${g('hostsAdded')} added to ${g('devicesGainingHosts')} devices; ${g('hostsDropped') + g('hostsOverCap')} not added (cap ${MAX_HOSTS})`);
-    console.log(`  presence rows: ${g('presenceMapped')} mapped to their device; ${g('presenceUnmappedLeft')} unmapped, left`);
-    console.log(`  where keys: ${g('whereMoved')} moved (${g('whereNewerKept')} where the newer was already under the name); ${g('whereAmbiguousLeft')} ambiguous, ${g('whereUnmappedLeft')} unmapped, left`);
-    console.log(`  quiet folders: ${g('quietMoved')} moved; ${g('quietAmbiguousLeft')} ambiguous, ${g('quietUnmappedLeft')} unmapped, left`);
-    console.log(`  code locations: ${g('codeMoved')} moved; ${g('codeAmbiguousLeft')} ambiguous, ${g('codeUnmappedLeft')} unmapped, ${g('codeLeftNoPerson')} with no person, left`);
+    const presenceNamed = await C.presence.countDocuments({ orgId, machineName: { $exists: true } });
+    console.log(`  presence rows: ${g('presenceMapped')} mapped to their device; ${g('presenceUnmappedLeft')} unmapped, left; ${presenceNamed} already named`);
+    console.log(`  where keys: ${g('whereMoved')} moved (${g('whereNewerKept')} where the newer was already under the name); ${g('whereAmbiguousLeft')} ambiguous, ${g('whereUnmappedLeft')} unmapped, left; ${g('whereAlreadyNamed')} already named`);
+    console.log(`  quiet folders: ${g('quietMoved')} moved; ${g('quietAmbiguousLeft')} ambiguous, ${g('quietUnmappedLeft')} unmapped, left; ${g('quietAlreadyNamed')} already named`);
+    console.log(`  code locations: ${g('codeMoved')} moved; ${g('codeAmbiguousLeft')} ambiguous, ${g('codeUnmappedLeft')} unmapped, ${g('codeLeftNoPerson')} with no person, left; ${g('codeAlreadyNamed')} already named`);
+    console.log(`  ambiguous hosts: ${g('ambiguousHosts')} (a hostname that matches several of one person's devices: left, never guessed; name the device for it); ${g('emptyNameLeft')} device names that clean to nothing, left`);
+    if (g('changedMeanwhile')) console.log(`  changed meanwhile: ${g('changedMeanwhile')} documents were written by someone else while this ran, left; run it again`);
     console.log('');
   }
   console.log(`${APPLY ? 'Done.' : 'Dry run done: nothing was changed.'} Total: ${Object.entries(total).map(([k, v]) => `${k}=${v}`).join(' ')}`);
