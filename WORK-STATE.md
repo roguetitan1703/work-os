@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 375. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 377. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -23,7 +23,7 @@ Copy of the Work OS state, version 375. WORK-STATE.md is a copy of the State, wr
 15. Fable's coding process (audit 5e073d193f, page Coding Process Fix): process half in place on dev, split over 5 places with no index page; builder.md:10 and :20 disagree with the Orders; code half M0, M2 to M6 missing, M1 is the no-sid fix on builder-b. Proposed order: fix builder.md, one index page, M0 three small fixes, then M2 to M6. — waits on Om: go on the proposed order
 16. Fable's migration (audit 5e073d193f), step 1 = M0 three fixes + M1 (builder-b no-sid work rebased) with the 7 projectOnDevice checks routed through the Placement owner, not a new helper; resolveTo ignores ended rows. Thinker writing the plan; then fresh review, replay, build, diff review, merge. — waits on thinker writing migration step 1 plan
 17. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
-18. Groundwork step 0 + 1 (14 Dec): builder B builds the step-1 fix (check-3, docs/plans/groundwork-step-1-fix.md) on builder-b; then review, merge step 1, push dev. P1 merged to dev ea2d30c (14 Dec). Parallel: S1 on builder-s (from 00b85aa), S3 on builder-a (old one kept as archive/builder-a-22nov). Then S1-S10 of docs/plans/groundwork.md, release after S3, S7, S10. (docs/plans/groundwork-step-1-fix.md), merge step 1 and P1, then S1-S10 of docs/plans/groundwork.md.
+18. Groundwork step 0 + 1 (14 Dec): builder B builds the step-1 fix (check-3, docs/plans/groundwork-step-1-fix.md) on builder-b; then review, merge step 1, push dev. P1 merged to dev ea2d30c (14 Dec). Parallel: S1 built on builder-s (4ddb6b7), in review, S3 on builder-a (old one kept as archive/builder-a-22nov). Then S1-S10 of docs/plans/groundwork.md, release after S3, S7, S10. (docs/plans/groundwork-step-1-fix.md), merge step 1 and P1, then S1-S10 of docs/plans/groundwork.md. — waits on Om
 19. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
 20. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
 
@@ -128,7 +128,10 @@ Copy of the Work OS state, version 375. WORK-STATE.md is a copy of the State, wr
 - A no-id start_work (old hook copy) makes a new unlinked row every call (lib/session/no-id.ts randomUUID): a session calling start_work after each compaction piles up idle rows. From the step 1 review, 14 Dec.
 - After step 0 and S3 both merge: worker/hook-wait.mjs:98 writes { ack: ids } instead of merging like keepAck (hook-lib.mjs:398), so the idle wait can drop a pending ack and an id is printed twice after 20 s (step 0 review Low 2, 14 Dec). Also set the step 0 What's new date to the master day.
 - Step 1 fixes (builder-b 0d9ca69, c1f2520, 15 Dec): the hook now injects Claude Code's own session id (ccSessions) instead of the record id; only those ids can move a session. In re-review. Incident: a temp worktree's node_modules junction removal emptied wos-b/node_modules (repaired with npm ci): builders must never git worktree remove --force a worktree with a junction.
+- Second node_modules wipe (15 Dec): the S1 builder put a node_modules junction in a temp worktree and `git worktree remove --force` followed it, emptying wos-s/node_modules (restored by robocopy). Twice now: builder.md must forbid junctions in temp worktrees (or remove the junction with rmdir first).
+- 8 e2e suites fail on the S1 base without its change (15 Dec): flow-h12, hook-identity, flow-b4, flow-hooks, replay-no-sid (fixed by step 1), discord-v4, activity-all, whats-new. Check each on dev after the step 1 merge; fix or record why.
+- worker/test/hook-context.test.mjs 'warns once per step' and hook-user-prompt 'post gives up after 600 ms' fail now and then under npm run check (timing). Make them deterministic so the gate is quiet.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:1c45253269826f0742ad87c4b382ee758321fa1a -->
+<!-- work-os-copy sha1:2b2f9d18225a605a857ec5c38dace3fe694702ad -->
