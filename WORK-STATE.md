@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 366. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 367. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -25,6 +25,7 @@ Copy of the Work OS state, version 366. WORK-STATE.md is a copy of the State, wr
 17. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
 18. Resume Groundwork when Om says: build the step-1 fix (docs/plans/groundwork-step-1-fix.md), merge step 1 and P1, then S1-S10 of docs/plans/groundwork.md.
 19. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
+20. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -126,4 +127,4 @@ Copy of the Work OS state, version 366. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:8393f84803f37a773011394fac29fcc5c3dfa22c -->
+<!-- work-os-copy sha1:557918ad30e03b5cf417e91ae5f57b66b32b68ab -->
