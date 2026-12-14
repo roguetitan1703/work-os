@@ -354,6 +354,30 @@ test('wait: errors and the hourly limit back off 30 s, 60 s, ... up to 5 min; a 
   waiter.clock.sleep = async () => {};
 });
 
+test('wait: two token expiries in one wait renew twice; a 401 that stays backs off and asks again; only 404 ends it', async () => {
+  reset();
+  setMarker(SID, { presence: { state: 'idle', at: Date.now(), postedAt: Date.now() }, renewedAt: undefined, renewFailAt: undefined, hadToken: true });
+  const renews = () => seen.filter((s) => s.url === '/api/agent/start' && s.body?.renew).length;
+  // The 5-minute gap between two renews is real time; the test lets it pass at the third call.
+  onWait = () => { if (waits().length === 3) { const m = lib.readMarker(SID); delete m.renewedAt; lib.writeMarker(SID, m); } };
+  waitAnswers.push({ status: 401, body: {} }, { status: 200, body: { again: true } }, { status: 401, body: {} }, { status: 200, body: { wake: true, text: framed } });
+  await run('wait', SID);
+  assert.equal(renews(), 2, 'the second expiry renews again');
+  assert.equal(waits().length, 4);
+  assert.equal(lib.run.exitCode, 2, 'the wait survived both expiries and woke');
+  reset();
+  // A 401 that stays (the renew was refused by the gap) backs off and asks again; a 404 ends it.
+  const slept = [];
+  waiter.clock.sleep = async (ms) => { slept.push(ms); };
+  setMarker(SID, { presence: { state: 'idle', at: Date.now(), postedAt: Date.now() } });
+  waitAnswers.push({ status: 401, body: {} }, { status: 401, body: {} }, { status: 404, body: {} });
+  await run('wait', SID);
+  assert.equal(waits().length, 3, 'asked again after each 401');
+  assert.ok(slept.includes(30_000), 'a 401 after the renew backs off');
+  assert.equal(lib.run.exitCode, 0);
+  waiter.clock.sleep = async () => {};
+});
+
 test('wait: it ends 2 minutes before the hook timeout (no heartbeat), and never without a token', async () => {
   reset();
   setMarker(SID, { presence: { state: 'idle', at: Date.now(), postedAt: Date.now() } });
