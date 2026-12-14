@@ -1,5 +1,5 @@
 // The Work OS tool list, the Work OS server test, and the hook that puts the session's own id into every Work OS call (no-session-id fix):
-// Claude Code over OAuth carries no session id, so the PreToolUse hook writes the marker's `wos` into the call's `session` (updatedInput).
+// Claude Code over OAuth carries no session id, so the PreToolUse hook writes the session's own Claude Code id (when the marker has a `wos`) into the call's `session` (updatedInput).
 // A subagent has no session: its typed one is blanked, its start_work is refused, and its slot call gets `parent`. No server.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +21,8 @@ lib.deps.userUrl = () => process.env.WORK_OS_URL || '';
 const pre = await import('../hook-pre-tool.mjs');
 const { otherServers } = await import('../dispatch-run.mjs');
 
-const mk = (sid, extra = {}) => lib.writeMarker(sid, { status: 's', offset: 0, stopped: false, project: 'Demo', wos: 'wos-id-1', ...extra });
+// ccIds: the start answer said the server is new (it matches Claude Code's own session id): only then does the hook inject.
+const mk = (sid, extra = {}) => lib.writeMarker(sid, { status: 's', offset: 0, stopped: false, project: 'Demo', wos: 'wos-id-1', ccIds: true, ...extra });
 const call = (tool_name, tool_input, extra = {}) => ({ session_id: 's1', tool_name, tool_input, ...extra });
 const upd = (r) => r?.hookSpecificOutput?.updatedInput;
 const denied = (r) => r?.hookSpecificOutput?.permissionDecision === 'deny';
@@ -64,12 +65,12 @@ test('readUserServer reads the user-scope server of that name; dispatch-run othe
   assert.deepEqual(otherServers('https://w.example', home), { tools: { command: 'x' } });
 });
 
-test('injection: a main session Work OS call gets session = the marker wos, with or without a typed other session', () => {
+test('injection: a main session Work OS call gets session = its own Claude Code id (the marker has a wos), with or without a typed other session', () => {
   mk('s1');
-  assert.deepEqual(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12 })), { task: 12, session: 'wos-id-1' });
-  assert.deepEqual(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12, session: 'other' })), { task: 12, session: 'wos-id-1' });
-  assert.equal(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12, session: 'wos-id-1' })), null, 'already right');
-  assert.deepEqual(pre.sessionInput(call('mcp__0f1e2d3c__slot', { action: 'release' }, { mcp_server: { name: 'work-os' } })), { action: 'release', session: 'wos-id-1' });
+  assert.deepEqual(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12 })), { task: 12, session: 's1' });
+  assert.deepEqual(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12, session: 'other' })), { task: 12, session: 's1' });
+  assert.equal(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12, session: 's1' })), null, 'already right');
+  assert.deepEqual(pre.sessionInput(call('mcp__0f1e2d3c__slot', { action: 'release' }, { mcp_server: { name: 'work-os' } })), { action: 'release', session: 's1' });
 });
 
 test('no injection: a foreign server, a dispatched call, no wos, a non-Work-OS tool, a user server named tools with no url', () => {
@@ -78,11 +79,22 @@ test('no injection: a foreign server, a dispatched call, no wos, a non-Work-OS t
   assert.equal(pre.sessionInput(call('mcp__work-os__not_a_tool', {})), null);
   assert.equal(pre.sessionInput(call('Bash', { command: 'ls' })), null);
   mk('s2', { wos: undefined });
-  assert.equal(pre.sessionInput(call('mcp__work-os__set_doing', {}, { session_id: 's2' })), null);
+  assert.deepEqual(pre.sessionInput(call('mcp__work-os__set_doing', {}, { session_id: 's2' })), { session: 's2' }, 'no wos and nothing typed: the session\'s own id still goes (the server is new)');
+  mk('s4', { wos: undefined });
+  assert.deepEqual(pre.sessionInput(call('mcp__work-os__set_doing', { session: 'other-sessions-cc-id' }, { session_id: 's4' })), { session: 's4' }, 'no wos: a typed other id is replaced by the session\'s own');
   mk('s3', { dispatched: 5 });
   assert.equal(pre.sessionInput(call('mcp__work-os__set_doing', {}, { session_id: 's3' })), null);
   process.env.WORK_OS_URL = '';
   assert.equal(pre.sessionInput(call('mcp__tools__list_tasks', {})), null, 'empty base url: a url-less foreign server never matches');
+});
+
+test('no injection when the start answer did not say the server is new (no ccIds in the marker): an old server would file the id as a new session; what the model typed passes through', () => {
+  mk('s6', { ccIds: undefined });
+  assert.equal(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12 }, { session_id: 's6' })), null, 'nothing typed');
+  assert.equal(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12, session: 'wos-id-1' }, { session_id: 's6' })), null, 'a typed record id goes as typed (an old server accepts it)');
+  mk('s7', { ccIds: false });
+  assert.equal(pre.sessionInput(call('mcp__work-os__slot', { action: 'acquire' }, { session_id: 's7' })), null);
+  assert.equal(pre.sessionInput(call('mcp__work-os__set_doing', { task: 1 }, { session_id: 'no-marker-at-all' })), null, 'no marker: nothing');
 });
 
 test('a subagent: typed session blanked (also its own wos), nothing else changed; no session means no change', () => {
@@ -99,7 +111,7 @@ test('a subagent slot call gets parent = wos (a typed parent is overwritten, ses
   assert.deepEqual(pre.sessionInput(call('mcp__work-os__slot', { action: 'acquire' }, a)), { action: 'acquire', parent: 'wos-id-1' });
   assert.deepEqual(pre.sessionInput(call('mcp__work-os__slot', { action: 'acquire', parent: 'evil', session: 'x' }, a)), { action: 'acquire', parent: 'wos-id-1', session: '' });
   assert.equal(pre.sessionInput(call('mcp__work-os__get_state', { project: 'x', session: 'q' }, a))?.parent, undefined, 'a non-slot call gets no parent');
-  assert.deepEqual(pre.sessionInput(call('mcp__work-os__slot', { action: 'acquire' })), { action: 'acquire', session: 'wos-id-1' });
+  assert.deepEqual(pre.sessionInput(call('mcp__work-os__slot', { action: 'acquire' })), { action: 'acquire', session: 's1' });
 });
 
 test('a subagent start_work on Work OS is denied, but not on a foreign server; State writes and Orders denies still win', async () => {
@@ -113,7 +125,7 @@ test('a subagent start_work on Work OS is denied, but not on a foreign server; S
 test('timeoutAnswer: a main Work OS call returns the updatedInput; a subagent start_work returns the deny', () => {
   mk('s1');
   const r = pre.timeoutAnswer(JSON.stringify(call('mcp__work-os__set_doing', { task: 1 })));
-  assert.deepEqual(upd(r), { task: 1, session: 'wos-id-1' });
+  assert.deepEqual(upd(r), { task: 1, session: 's1' });
   assert.ok(denied(pre.timeoutAnswer(JSON.stringify(call('mcp__work-os__start_work', {}, { agent_id: 'ag1' })))));
 });
 
@@ -123,7 +135,7 @@ test('preTool of a Work OS call carries updatedInput alone; a due context warnin
   fs.writeFileSync(f, rec(152_000) + '\n');
   mk('s1', { ctxWarn: 150, status: 'waiting' });
   const r = await pre.preTool({ ...call('mcp__work-os__set_doing', { task: 1 }), transcript_path: f });
-  assert.deepEqual(upd(r), { task: 1, session: 'wos-id-1' });
+  assert.deepEqual(upd(r), { task: 1, session: 's1' });
   assert.equal(r.hookSpecificOutput.additionalContext, undefined);
   assert.equal(lib.readMarker('s1').ctxSteps, undefined, 'no step recorded');
   const r2 = await pre.preTool({ ...call('Read', { file_path: 'x' }), transcript_path: f });

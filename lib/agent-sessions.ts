@@ -62,9 +62,36 @@ export async function findIdentity(s: Scope, deviceId: string, o: { ccSession?: 
   if (o.ccSession) {
     const f = await c.agentIdentities.findOne({ ...mine, ccSessions: o.ccSession });
     if (f) return f;
+    // Never two records with one Claude Code id for one person: a key-path start (no worker) filed it under a host name; this computer's own start adopts that record.
+    const other = await c.agentIdentities.findOne({ ownerId: s.userId, orgId: s.orgId, ccSessions: o.ccSession });
+    // Only a record filed under a name that is no computer of this person (a key-path start): the same id on another computer of theirs is a session of its own there.
+    if (other && !(await c.devices.findOne({ _id: other.deviceId, ownerId: s.userId, revokedAt: null }, { projection: { _id: 1 } }))) { // scope-ok: the owner's own computers
+      await c.agentIdentities.updateOne({ _id: other._id }, { $set: { deviceId } });
+      return { ...other, deviceId };
+    }
   }
   if (o.source === 'clear' && o.proc?.procStart) return c.agentIdentities.findOne({ ...mine, 'proc.pid': o.proc.pid, 'proc.procStart': o.proc.procStart }, { sort: { lastSeen: -1 } });
   return null;
+}
+
+/**
+ * Makes a session record (one person, one computer, one Claude Code session), or joins the one a start that raced this one made. The one way a
+ * record is made: the hook's sign-in with a device key (createAgentSession below) and the hook's start by a static key (start_work, no worker)
+ * both come here. `host`: the computer's name as the hook reports it.
+ */
+export async function insertIdentity(s: Scope, deviceId: string, projectId: string | null, o: { id: string; ccSession?: string; proc?: AgentProc; dispatched?: { taskId: string; ref: number } | null; host?: string; /** The hook protocol of the start (the request header only, never a model's word): lib/session/resolve.ts reads it. */ startHook?: number }): Promise<AgentIdentityDoc> {
+  const c = await collections(); // scope-ok: session records: written for the verified caller's own person and organization
+  const now = new Date();
+  const rec: AgentIdentityDoc = { _id: o.id, orgId: s.orgId, ownerId: s.userId, deviceId, ccSessions: o.ccSession ? [o.ccSession] : [], projectId, ...(o.host ? { host: o.host } : {}), ...(o.proc ? { proc: o.proc } : {}), createdAt: now, lastSeen: now, ...(o.dispatched ? { dispatched: o.dispatched } : {}), ...(o.startHook !== undefined ? { startHook: o.startHook } : {}) };
+  try {
+    await c.agentIdentities.insertOne(rec);
+    return rec;
+  } catch (e) {
+    if (!isDup(e) || !o.ccSession) throw e;
+    const found = await findIdentity(s, deviceId, { ccSession: o.ccSession });
+    if (!found) throw e;
+    return found;
+  }
 }
 
 /**
@@ -73,33 +100,28 @@ export async function findIdentity(s: Scope, deviceId: string, o: { ccSession?: 
  * `_id`) and its record; a start that races another for the same Claude Code session joins the record that won. Returns the token in
  * full: the only time it exists.
  */
-export async function createAgentSession(s: Scope, deviceId: string, projectId: string | null, deviceKey: string, o: { identity?: AgentIdentityDoc | null; dispatched?: { taskId: string; ref: number } | null; ccSession?: string; proc?: AgentProc } = {}): Promise<{ token: string; id: string; expiresAt: Date; identity: AgentIdentityDoc }> {
+export async function createAgentSession(s: Scope, deviceId: string, projectId: string | null, deviceKey: string, o: { identity?: AgentIdentityDoc | null; dispatched?: { taskId: string; ref: number } | null; ccSession?: string; proc?: AgentProc; startHook?: number } = {}): Promise<{ token: string; id: string; expiresAt: Date; identity: AgentIdentityDoc }> {
   const token = AGENT_TOKEN_PREFIX + randomBytes(32).toString('base64url');
   const hash = sha256(token);
   const now = new Date();
   const c = await collections(); // scope-ok: session tokens and records: written for the verified device's owner and organization
-  let identity = o.identity ?? null;
-  if (!identity) {
-    const rec: AgentIdentityDoc = { _id: idOf(hash), orgId: s.orgId, ownerId: s.userId, deviceId, ccSessions: o.ccSession ? [o.ccSession] : [], projectId, ...(o.proc ? { proc: o.proc } : {}), createdAt: now, lastSeen: now, ...(o.dispatched ? { dispatched: o.dispatched } : {}) };
-    try {
-      await c.agentIdentities.insertOne(rec);
-      identity = rec;
-    } catch (e) {
-      if (!isDup(e) || !o.ccSession) throw e;
-      identity = await findIdentity(s, deviceId, { ccSession: o.ccSession });
-      if (!identity) throw e;
-    }
-  }
+  const identity = o.identity ?? (await insertIdentity(s, deviceId, projectId, { id: idOf(hash), ccSession: o.ccSession, proc: o.proc, dispatched: o.dispatched, startHook: o.startHook }));
   const doc: AgentSessionDoc = { _id: idOf(hash), hash, sessionId: identity._id, keyHash: sha256(deviceKey), deviceId, orgId: s.orgId, ownerId: s.userId, projectId, ...(o.ccSession ? { ccSession: o.ccSession } : {}), createdAt: now, expiresAt: new Date(now.getTime() + tokenTtlMs()), ...(o.dispatched ? { dispatched: o.dispatched } : {}) };
   await c.agentSessions.insertOne(doc);
   return { token, id: identity._id, expiresAt: doc.expiresAt, identity };
+}
+
+/** Records the hook protocol of a start on the session's record (from the request header only; lib/session/resolve.ts startedByInjector reads it). */
+export async function stampStartHook(identity: Pick<AgentIdentityDoc, '_id'>, startHook: number): Promise<void> {
+  const c = await collections(); // scope-ok: session records: found by the verified session's own id
+  await c.agentIdentities.updateOne({ _id: identity._id }, { $set: { startHook } });
 }
 
 /**
  * What a start records on its session's record: the Claude Code session id (a /clear gives the same session a new one; one that
  * already belongs to another record stays there), the claude process, the project (null: filed nowhere) and the time.
  */
-export async function touchIdentity(identity: AgentIdentityDoc, o: { ccSession?: string; proc?: AgentProc; /** The hook's computer name (a fresh start only; a renew sends none). */ host?: string; projectId: string | null; /** A sign-in with the device key says afresh whether the dispatcher started it (null: not); left alone when not given. */ dispatched?: { taskId: string; ref: number } | null }): Promise<void> {
+export async function touchIdentity(identity: AgentIdentityDoc, o: { ccSession?: string; proc?: AgentProc; /** The hook's computer name (a fresh start only; a renew sends none). */ host?: string; projectId: string | null; /** The hook protocol of this start (the header). */ startHook?: number; /** A sign-in with the device key says afresh whether the dispatcher started it (null: not); left alone when not given. */ dispatched?: { taskId: string; ref: number } | null }): Promise<void> {
   const c = await collections(); // scope-ok: session records: found by the verified session's own id
   if (o.ccSession && !identity.ccSessions.includes(o.ccSession)) {
     try {
@@ -108,7 +130,7 @@ export async function touchIdentity(identity: AgentIdentityDoc, o: { ccSession?:
       if (!isDup(e)) throw e;
     }
   }
-  await c.agentIdentities.updateOne({ _id: identity._id }, { $set: { projectId: o.projectId, lastSeen: new Date(), ...(o.proc ? { proc: o.proc } : {}), ...(o.host ? { host: o.host } : {}), ...(o.dispatched ? { dispatched: o.dispatched } : {}) }, ...(o.dispatched === null ? { $unset: { dispatched: '' as const } } : {}) });
+  await c.agentIdentities.updateOne({ _id: identity._id }, { $set: { projectId: o.projectId, lastSeen: new Date(), ...(o.proc ? { proc: o.proc } : {}), ...(o.host ? { host: o.host } : {}), ...(o.startHook !== undefined ? { startHook: o.startHook } : {}), ...(o.dispatched ? { dispatched: o.dispatched } : {}) }, ...(o.dispatched === null ? { $unset: { dispatched: '' as const } } : {}) });
 }
 
 /**

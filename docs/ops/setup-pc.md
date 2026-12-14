@@ -27,6 +27,8 @@ never touches `~/.claude.json`. If the hook install fails, setup says why and st
 `node "<worker folder>/worker.mjs" hooks install`; the worker folder is `%LOCALAPPDATA%\WorkOS\worker` on Windows and
 `~/.work-os/worker` on macOS (from the repo: `worker/`), and setup's last line prints the full path.
 
+**Rollout of the session id (22 Nov; key path 15 Dec).** The server matches Claude Code's own session id (`input.session_id`, kept in the record's `ccSessions`) as a session's own. A hook before protocol 7 injects nothing: its model types the id the brief names, and the server keeps accepting that from Claude Code's client for a session whose latest hook start was below protocol 7 (the record's `startHook`, set from the request header only), and tells it in the brief to pass the id. An old hook on the key path (`WORK_OS_KEY`) sends no session id, so its model types the id the server made, and that is accepted too. A protocol 7 hook injects its own id only when the start answer says the server is new (`ccIds`, kept in its marker), so an old server never receives an id it would file as a new session; a session started by it gets only its `ccSessions`. So for a PC with the worker either order is safe: deploy the server, then each PC's worker fetches the release (a worker restart, or within 6 hours on its own; `node worker.mjs hooks install` only reinstalls the copy this PC already has). A PC with no worker (`WORK_OS_KEY`) runs the hook from its checkout: only after the server deploy, `git pull` there and run `node worker.mjs hooks install` (a protocol 7 hook against the old server makes rows the new server will not accept until the session's next start). Run `node worker.mjs hooks status` to see the hook version. A live session picks up a new copy on its next call, but its marker has no `ccIds` until its next start (a compaction or a restart), so until then it behaves as before. `docs/ops/hosting.md` needs nothing extra.
+
 **Updates come by themselves.** You run the command once per PC. From then on the worker updates itself: at start
 and every 6 hours it asks Work OS for the latest release and installs it only if it is newer and signed with the Work
 OS release key that its own code lists (the private key is on Om's PC, never on the server), then restarts on the new
@@ -61,7 +63,7 @@ links by itself). Within two minutes the PC's row shows "hooks on".
 | SessionStart (start, resume, clear, compact) | Gets the start brief for the folder (the start_work content) and puts the Orders, State and tasks into the session | Yes: the worker's device key, then a session token |
 | Stop | Files changed and State not saved: holds the session once and asks for save_state | No (uses the start record) |
 | PreToolUse (Edit, Write, MultiEdit, NotebookEdit, Bash, PowerShell) | Refuses hand edits of WORK-STATE.md and says to use save_state | No |
-| PreToolUse (any Work OS tool, by its name, under any server prefix) | Puts the session's own Work OS id into the call's `session` (a subagent's `slot` call gets `parent`), so a Claude Code call over OAuth lands on its own session; it sends nothing itself and the model never types the id | No |
+| PreToolUse (any Work OS tool, by its name, under any server prefix) | Puts Claude Code's own session id (`input.session_id`, not the record id) into the call's `session`, only when the marker has `ccIds` (the start answer said the server is new) (a subagent's `slot` call gets `parent`), so a Claude Code call over OAuth lands on its own session; it sends nothing itself; with no `ccIds` in the marker it injects nothing and the model keeps typing the id the brief names | No |
 | PostToolUse (save_state, import_state, get_state of any Work OS connection) | Writes WORK-STATE.md from the answer in the repo's main folder and commits that file alone (not in builder worktrees, not during a merge) | No |
 
 The start hook needs no key of its own: it signs in with this PC's worker device key (from the worker's DPAPI /
@@ -83,6 +85,7 @@ Claude Code key) and add it to the `env` block of `~/.claude/settings.json` your
 Never paste the key into a chat, and never into `~/.claude.json`. On a PC with the worker the hook tries the
 worker's key first and uses `WORK_OS_KEY` only when the worker gives no brief, so an old `WORK_OS_KEY` is harmless there but
 no longer needed; take that line out (and revoke the key in Settings) once every folder you work in is linked.
+The hook's start by this key makes the session's record (it names Claude Code's own session id), the same record the worker makes, so the key's calls and the OAuth MCP entry of step 2 reach one session.
 Without the browser (the owner on a PC that has the database credentials in `.env.local`): `node scripts/make-key.mjs --db <database> --email <you> --name "Hooks · <pc>" --apply` creates the key the way the app does and writes it into the settings file without showing it.
 - Check (either way): start a new session in a repo that has a Work OS project; its first context says "Work OS brief
   for project".

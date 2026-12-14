@@ -45,12 +45,28 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     href: '/claude',
   },
   {
+    id: 'messages-read-when-shown',
+    date: '2026-12-14',
+    title: 'Messages reach a session that was just filed',
+    line: 'A message to a Claude Code session counts as seen only once its text is in the session; one sent before a restart arrives with the next prompt or wakes the session.',
+    where: "Claude page, a session's Message",
+    href: '/claude',
+  },
+  {
     id: 'session-keeps-project-and-messages',
     date: '2026-11-22',
     title: 'A session keeps its project and gets messages',
     line: 'A session started with start_work in an unfiled folder gets its messages, keeps its project when a folder is unlinked, and moves when it starts on another project; send notes no longer promise a wake.',
     where: 'Claude › Sessions',
     href: '/claude',
+  },
+  {
+    id: 'notes-keep-every-character',
+    date: '2026-11-22',
+    title: 'Notes keep text after a < sign',
+    line: 'A note an agent writes no longer loses the text after a less-than sign, and a write that would lose text is refused with the reason.',
+    where: 'Notes',
+    href: '/notes',
   },
   {
     id: 'feedback-hint-repeated-refusals',

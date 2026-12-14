@@ -1,6 +1,7 @@
 import 'server-only';
 import type { ServerBlockNoteEditor } from '@blocknote/server-util';
 import type { NoteBlock, NotePartialBlock, NoteSchema } from './notes-schema';
+import { InputError } from './data/errors';
 import { locateExact, locateFolded } from './notes-match';
 
 // Server-side conversion between note blocks (source of truth) and markdown (what Claude reads
@@ -58,9 +59,71 @@ function linkToMentions<T>(blocks: T[]): T[] {
   });
 }
 
-export async function markdownToBlocks(md: string): Promise<NoteBlock[]> {
+/** The private-use character that stands in for the less-than sign while the parser runs: the first one the text lacks. */
+function pickMark(md: string): string {
+  const low = md.toLowerCase();
+  for (let c = 0xe000; c <= 0xf8ff; c++) {
+    const ch = String.fromCharCode(c);
+    // Also skip a mark whose percent-encoded form is in the text: the map-back rewrites that form.
+    if (!md.includes(ch) && !low.includes(encodeURIComponent(ch).toLowerCase())) return ch;
+  }
+  return '';
+}
+
+/** Replaces every string in a parsed tree (text, link targets, props) with `fn` applied. */
+function mapStrings<T>(v: T, fn: (s: string) => string): T {
+  if (typeof v === 'string') return fn(v) as unknown as T;
+  if (Array.isArray(v)) return v.map(x => mapStrings(x, fn)) as unknown as T;
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, mapStrings(x, fn)])) as unknown as T;
+  return v;
+}
+
+const WORD = /\p{L}{3,}/gu;
+const words = (s: string): string[] => (s.match(WORD) ?? []).map(w => w.toLowerCase());
+
+/** The "would lose text" check: the last words of what came in must still be in the last blocks that come out. */
+function checkTail(md: string, blocks: NoteBlock[]): void {
+  const lt = String.fromCharCode(60);
+  const cleaned = md
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ') // a whole image tag: its alt text is not stored in the text of a block
+    .replace(/\]\([^)]*\)/g, ']') // link targets
+    .replace(/^([ \t]{0,3}(?:`{3,}(?=[^`\n]*$)|~{3,}))[ \t]*[^\s`]*/gm, '$1') // a fence's language word is a prop, not block text
+    .replace(new RegExp(`${lt}br\\s*/?>`, 'gi'), ' ');
+  const last = words(cleaned).slice(-12);
+  if (last.length < 4) return;
+  // Ordered and tied to the end: walk the incoming words from the last, each matching the next earlier unused word among the
+  // last 24 words of the output. The last incoming word must be among the output's last 4 words.
+  const out = words(plainText(blocks)).slice(-24);
+  if (out.slice(-4).includes(last[last.length - 1])) {
+    let at = out.length - 1;
+    let found = 0;
+    for (let i = last.length - 1; i >= 0; i--) {
+      const k = out.lastIndexOf(last[i], at);
+      if (k >= 0) {
+        found++;
+        at = k - 1;
+      }
+    }
+    if (found * 2 >= last.length) return;
+  }
+  const tail = cleaned.trim().split(/\s+/).slice(-8).join(' ');
+  throw new InputError(`This write would lose text: the stored page would end at '${plainText(blocks).trim().slice(-60)}' and your text ends '${tail}'. Nothing was saved. The converter reads some characters as page markup; put that part in backticks or a code block and send it again.`);
+}
+
+/**
+ * Markdown to blocks. The less-than sign is kept as text (the parser would read it as HTML and drop what follows it), except
+ * where it opens a br tag. `keepTail: false` skips the "would lose text" check: for stored bodies that are only read.
+ */
+export async function markdownToBlocks(md: string, opts: { keepTail?: boolean } = {}): Promise<NoteBlock[]> {
   if (!md.trim()) return [];
-  return linkToMentions(await (await editor()).tryParseMarkdownToBlocks(md)) as NoteBlock[];
+  const lt = String.fromCharCode(60);
+  const mark = pickMark(md);
+  const safe = mark ? md.replace(new RegExp(`${lt}(?!br\\s*/?>)`, 'gi'), mark) : md;
+  const parsed = await (await editor()).tryParseMarkdownToBlocks(safe);
+  const back = mark ? mapStrings(parsed, s => s.split(mark).join(lt).replace(new RegExp(encodeURIComponent(mark), 'gi'), '%3C')) : parsed;
+  const blocks = linkToMentions(back) as NoteBlock[];
+  if (opts.keepTail !== false) checkTail(md, blocks);
+  return blocks;
 }
 
 export async function blocksToMarkdown(blocks: AnyBlock[]): Promise<string> {
@@ -75,13 +138,23 @@ export async function blockOutline(blocks: NoteBlock[]): Promise<{ id: string; t
   return out;
 }
 
+/** The cells of a table block's content (`rows[].cells[]`), each as its inline content. */
+function tableCells(content: unknown): unknown[] {
+  const out: unknown[] = [];
+  for (const row of (content as { rows?: { cells?: unknown[] }[] }).rows ?? []) for (const cell of row.cells ?? []) out.push((cell as { content?: unknown })?.content ?? cell);
+  return out;
+}
+
+const inlineText = (c: unknown): string => (Array.isArray(c) ? (c as Inline[]).map(ic => ic.text ?? (ic.content ? inlineText(ic.content) : String(ic.props?.label ?? ''))).join('') : '');
+
 /** Plain text of a block tree (for search and first-line previews). */
 export function plainText(blocks: AnyBlock[]): string {
   const parts: string[] = [];
   const walk = (bs: AnyBlock[]) => {
     for (const b of bs) {
       const x = b as unknown as { content?: unknown; children?: AnyBlock[]; props?: Record<string, unknown>; type: string };
-      if (Array.isArray(x.content)) parts.push((x.content as Inline[]).map(ic => ic.text ?? (ic.content ?? []).map(c => c.text ?? '').join('') ?? String(ic.props?.label ?? '')).join(''));
+      if (Array.isArray(x.content)) parts.push((x.content as Inline[]).map(ic => ic.text ?? (ic.content ? ic.content.map(c => c.text ?? '').join('') : String(ic.props?.label ?? ''))).join(''));
+      else if (x.content && typeof x.content === 'object') parts.push(...tableCells(x.content).map(c => inlineText(c)));
       else if (typeof x.content === 'string') parts.push(x.content);
       if (x.type === 'page') parts.push(String(x.props?.title ?? ''));
       if (x.children?.length) walk(x.children);
@@ -155,7 +228,7 @@ export function editInPlace(blocks: NoteBlock[], find: string, replace: string):
       else {
         const c = (b as unknown as { content?: unknown }).content;
         if (Array.isArray(c)) texts.push({ runs: [], text: raw(c) });
-        else if (c && typeof c === 'object') for (const row of (c as { rows?: { cells?: unknown[] }[] }).rows ?? []) for (const cell of row.cells ?? []) texts.push({ runs: [], text: raw((cell as { content?: unknown })?.content ?? cell) });
+        else if (c && typeof c === 'object') for (const cell of tableCells(c)) texts.push({ runs: [], text: raw(cell) });
       }
       const kids = (b as unknown as { children?: AnyBlock[] }).children;
       if (kids?.length) walk(kids);

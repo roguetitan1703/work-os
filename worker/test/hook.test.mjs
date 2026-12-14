@@ -87,6 +87,13 @@ test('SessionStart prints the brief as Claude Code hook JSON, with repo facts an
   assert.equal(call.body.params.arguments.path, repo);
 });
 
+test('the key path start_work sends Claude Code\'s own session id as session, so the record, the marker and the injected id agree', async () => {
+  mode = 'ok'; seen.length = 0;
+  await start({ sid: 'keyp' });
+  const call = seen.find((c) => c.body?.params?.name === 'start_work');
+  assert.equal(call.body.params.arguments.session, 'skeyp');
+});
+
 test('the brief keeps Orders and State whole and leaves later sections out to fit the cap', async () => {
   const { formatBrief } = await import('../hook.mjs');
   const r = {
@@ -516,4 +523,25 @@ test('PostToolUse on end_work with markdown writes the copy and counts as a save
   const out = JSON.parse(await main('post-tool', JSON.stringify({ session_id: 'scopy-ew', cwd: repo, tool_name: 'mcp__work-os__end_work', tool_input: {}, tool_response: answer(md(40, '- from end_work\n')) })));
   assert.match(out.hookSpecificOutput.additionalContext, /v40/);
   assert.match(fs.readFileSync(copyFile, 'utf8'), /from end_work/);
+});
+
+test('a brief that says markedRead false lists unread messages as ids and frames only the read ones', async () => {
+  const { formatBrief } = await import('../hook.mjs');
+  const base = { project: { id: 'p1', name: 'Demo' }, session: 'sess-9', orders: 'none', state: 'none' };
+  const msgs = [
+    { id: 'm_u', kind: 'request', unread: true, from: { name: 'Akash' }, treat: 't', body: 'UNREAD-BODY' },
+    { id: 'm_r', kind: 'request', unread: false, from: { name: 'Akash' }, treat: 't', body: 'READ-BODY' },
+  ];
+  const b = formatBrief({ ...base, inbox: { unread: 1, markedRead: false, messages: msgs } }, { delivers: true });
+  assert.doesNotMatch(b, /UNREAD-BODY/);
+  assert.match(b, /READ-BODY/);
+  assert.match(b, /Unread, not shown here: m_u\. Their text comes with your next prompt or tool call\./);
+  const k = formatBrief({ ...base, inbox: { unread: 1, markedRead: false, messages: msgs } });
+  assert.match(k, /Unread, not shown here: m_u\. Read each with message_status \{id\}\./);
+  // an old server sends no markedRead: the section stays as it was
+  assert.match(formatBrief({ ...base, inbox: { unread: 1, messages: msgs } }), /UNREAD-BODY/);
+  // a Messages section left out to fit prints nothing, and (markedRead false) nothing was marked
+  const big = formatBrief({ ...base, orders: [{ layer: 'organisation', title: 'O', text: 'RULE '.repeat(1800) }], inbox: { unread: 1, markedRead: false, messages: msgs }, openTasks: { total: 0, tasks: [] } });
+  assert.doesNotMatch(big, /UNREAD-BODY/);
+  assert.match(big, /Left out to fit:.*Messages/, 'the Messages section is the one left out');
 });

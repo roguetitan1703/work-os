@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { verifyDeviceKey, DEVICE_KEY_PREFIX } from '@/lib/devices';
 import { simulatedStampsAllowed } from '@/lib/cron-at';
-import { placeSession, placementOf } from '@/lib/session/placement';
+import { keepsPlacement, placeSession, placementOf, rememberFolder } from '@/lib/session/placement';
 import { hookStart } from '@/lib/session/start-args';
-import { AGENT_TOKEN_PREFIX, createAgentSession, dispatchedOfToken, dispatchedSession, findIdentity, identityById, projectFolderIds, projectRemotes, touchIdentity } from '@/lib/agent-sessions';
+import { AGENT_TOKEN_PREFIX, createAgentSession, stampStartHook, dispatchedOfToken, dispatchedSession, findIdentity, identityById, projectFolderIds, projectRemotes, touchIdentity } from '@/lib/agent-sessions';
 import { normalizeRemote } from '@/lib/data/code-locations';
 import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf as bearer, readCapped } from '@/lib/agent-auth';
 import { roleOf } from '@/lib/caller';
@@ -42,9 +42,10 @@ import type { Scope } from '@/lib/scope';
 // Body also takes head, dirty and worktrees (Where, written without a State version bump), ccSession (Claude Code's own session
 // UUID, kept on the session record and the presence row to find the session again), proc ({ pid, procStart }: the claude process, which links a
 // /clear to its session) and source (startup, resume, clear, compact: the session is then on, or working after a compaction). The row's machine
-// is the device itself, whatever hostname the body names. The X-Work-OS-Hook header marks the hook's protocol (new hooks send 4; none means 1,
-// which still gets the copy in save answers).
-//   200 { brief, token?, expiresAt, dispatched?, elsewhere?, projectFolders? } · 400 bad body · 401 no or bad credential
+// is the device itself, whatever hostname the body names. The X-Work-OS-Hook header marks the hook's protocol (new hooks send 7; none means 1,
+// which still gets the copy in save answers). A brief asked by a hook of 6 or newer marks no message read (`inbox.markedRead: false`): delivery hands them over.
+// ccIds: true in a start answer says this server matches Claude Code's own session id: the hook injects that id only then (an older server would file it as a new session).
+//   200 { brief, token?, expiresAt, dispatched?, elsewhere?, projectFolders?, ccIds } · 400 bad body · 401 no or bad credential
 //   404 { error, unfiled: true, quiet? } no project with a folder on this computer owns this folder (quiet: the person marked it not Work OS) · 413 body too large · 429 over the hourly limit
 // dispatched (H15): the task ref, answered when this PC's own worker session row for ccSession says the task dispatcher started
 // it; the presence row then carries it and its label is forced to "<Project> · worker · #<ref>".
@@ -176,6 +177,7 @@ export async function POST(req: Request): Promise<Response> {
           // Unfiled now: its project row ends and the unfiled row opens, as noProjectStart does (events go to that row).
           await placeSession(s, identity, null, { patch: { ccSession: b.ccSession, proc: b.proc, ...hostOf(b) } }, () => again(() => registerUnfiledSession(ctx0, identity!._id, { hook: hook ?? 1, viaHook: true, machine: device.id, ccSession: b.ccSession }, undefined)));
         } else await touchIdentity(identity, { ccSession: b.ccSession, proc: b.proc, projectId: rpid });
+        await rememberFolder(identity._id, folderKeyOf(device.id, b.path)); // a body that names its path keeps the folder key too (the next start compares it)
         return reply(200, { token: made.token, expiresAt: made.expiresAt.toISOString(), session: identity._id });
       }
 
@@ -198,14 +200,19 @@ export async function POST(req: Request): Promise<Response> {
           identity = made.identity;
         }
         // It was on a project and is filed nowhere now (an older hook's foreign remote), or on another computer: those rows end (lib/session/placement.ts).
-        await placeSession(s, identity!, null, { patch: { ccSession: b.ccSession, proc: b.proc, ...hostOf(b) } }, () => again(() => registerUnfiledSession(ctx0, sid, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account }, folderName)));
-        return reply(200, { unfiled: true, session: sid, ...(quiet ? { quiet: true } : {}), ...(token ? { token } : {}), expiresAt: until.toISOString() });
+        await placeSession(s, identity!, null, { patch: { ccSession: b.ccSession, proc: b.proc, ...hostOf(b), startHook: hook ?? 1 } }, () => again(() => registerUnfiledSession(ctx0, sid, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account }, folderName)));
+        await rememberFolder(sid, folderKeyOf(device.id, b.path)); // the folder this start was in: a later start there is not entering a project that folder gets linked to (keepsPlacement)
+        return reply(200, { unfiled: true, session: sid, ccIds: true, ...(quiet ? { quiet: true } : {}), ...(token ? { token } : {}), expiresAt: until.toISOString() });
       };
 
       // The folder decides (case 1); with no folder of a project here the session stays on the project it has (case 2) or is unfiled (case 3).
-      const found = await lookup(s, b, device.id);
+      // Option A (Decision 22 Nov): the folder decides only when a session enters a folder. A start of an existing session record in the folder it already
+      // worked in (compaction, /clear, resume) is not entering one: a readable placement stands even when the folder is linked to another project (start_work
+      // may have placed the session elsewhere; an older hook cannot say it is elsewhere, so it gets the folder's project as before). A new session, or one whose working folder changed, takes the folder's project.
+      let found = await lookup(s, b, device.id);
       let projectId: string | null = found;
       let elsewhere = false;
+      if (found && identity && (hook ?? 1) >= 5 && (await keepsPlacement(s, identity, found, folderKeyOf(device.id, b.path)))) found = null;
       if (!found && identity?.projectId) {
         projectId = await placementOf(s, identity); // null when the person can no longer read it: it then starts with no project
         elsewhere = !!projectId;
@@ -215,9 +222,18 @@ export async function POST(req: Request): Promise<Response> {
           if (r && !(await projectRemotes(s, device.id, projectId)).includes(r)) projectId = null;
         }
       }
-      if (!projectId) return (hook ?? 1) >= 3 ? noProjectStart() : unfiled(s, b);
+      if (!projectId) {
+        if ((hook ?? 1) < 3) {
+          if (identity) await stampStartHook(identity, hook ?? 1); // the answer is the 404, but the record learns which hook asked
+          return unfiled(s, b);
+        }
+        return noProjectStart();
+      }
       // Checked again with a token: the person may have lost access to the project since the session began.
-      if (!(await placementOf(s, { projectId }))) return unfiled(s, b);
+      if (!(await placementOf(s, { projectId }))) {
+        if (identity) await stampStartHook(identity, hook ?? 1);
+        return unfiled(s, b);
+      }
       let token: string | undefined;
       // H15: a session the task dispatcher started is marked whatever started it (the PC's own worker session row says so).
       let dispatched: { taskId: string; ref: number } | null = null;
@@ -233,7 +249,7 @@ export async function POST(req: Request): Promise<Response> {
       // Hook protocol: the X-Work-OS-Hook header; a start without it is the old hook (1, still gets the copy in answers).
       const sidNow = session.id;
       // lib/session/placement.ts: the session is on this project now: its rows elsewhere close before the brief, what they were doing goes on the new row, and they open again if the brief fails.
-      const brief = await placeSession(s, identity!, projectId, { patch: { ccSession: b.ccSession, proc: b.proc, ...hostOf(b), ...(token ? { dispatched } : {}) } }, async () => {
+      const brief = await placeSession(s, identity!, projectId, { patch: { ccSession: b.ccSession, proc: b.proc, ...hostOf(b), startHook: hook ?? 1, ...(token ? { dispatched } : {}) } }, async () => {
         // Where this session works: no version bump (lib/data/states.ts setWhere). Only when the hook sent something to show, and never from a folder that is not the project's.
         if (!elsewhere && (b.head || b.dirty !== undefined || b.worktrees || b.branch)) await setWhere(s, projectId, b.machine || device.name, { branch: b.branch, head: b.head, dirty: b.dirty, worktrees: b.worktrees });
         if (req.headers.get('x-e2e-fail-brief') === '1' && simulatedStampsAllowed()) throw new Error('e2e: brief failed'); // test hook: only on a database named workos_e2e*, never on a real one
@@ -241,13 +257,14 @@ export async function POST(req: Request): Promise<Response> {
       });
       // Lanes step 6: the folder's key (sha1 of the computer and the path, never the path) goes on the row; another live session in it is the brief's sameFolder.
       let sameFolder: Awaited<ReturnType<typeof sameFolderOf>> = null;
+      const fk = folderKeyOf(device.id, b.path);
+      await rememberFolder(sidNow, fk);
       if (!elsewhere) {
-        const fk = folderKeyOf(device.id, b.path);
         await setFolderKey(s, { sid: session.id, projectId }, fk);
         sameFolder = await sameFolderOf(s, projectId, fk, hookRowId(s.userId, session.id, projectId));
       }
       const projectFolders = elsewhere ? await projectFolderIds(s, device.id, projectId) : null;
-      return reply(200, { brief: sameFolder ? { ...brief, sameFolder } : brief, ...(dispatched ? { dispatched: dispatched.ref } : {}), ...(token ? { token } : {}), expiresAt: session.expiresAt.toISOString(), ...(elsewhere ? { elsewhere: true, projectFolders } : {}) });
+      return reply(200, { brief: sameFolder ? { ...brief, sameFolder } : brief, ccIds: true, ...(dispatched ? { dispatched: dispatched.ref } : {}), ...(token ? { token } : {}), expiresAt: session.expiresAt.toISOString(), ...(elsewhere ? { elsewhere: true, projectFolders } : {}) });
     });
   } catch (err) {
     if (err instanceof InputError || err instanceof NotFoundError) return reply(400, { error: err.message });

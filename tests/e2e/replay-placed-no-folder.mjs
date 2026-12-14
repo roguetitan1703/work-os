@@ -7,6 +7,13 @@
 // SessionStart answers a brief for P with elsewhere:true; 6 a renew keeps the record on P; 7 send_message {to: S} with no project reaches S's P row;
 // 8 a folder-backed session whose folder is missing still gets delivery (guard); 9 start_work {project: Q} by S, already on P, moves it to Q;
 // 10 a session whose person can no longer read its project: state, release and wait answer 404 "can no longer read", an event delivers nothing.
+// Review fixes (step 1): 11 a folder linked to Q, start_work placing the session on P, then a compaction and a /clear start in that same folder: it stays on
+// P (a start of an existing record in the folder it worked in is not entering a folder); a new session in the folder, and the session in another folder
+// linked to Q, still take Q; 12 a model-typed id never moves another session: A types B's record id, over OAuth and over a static key, with start_work
+// {project: Q}: B stays on P, its rows stay open; 13 an unlinked row never stores a typed computer name, even one that is a real device's name;
+// 14 start_work {link, path} by a placed session moves it like the no-link call (no "moves at its next start" answer).
+// 15 a hook start of a session with no folder key on its record or rows (an old record) enters the folder: the folder's project wins.
+// Third review: 16 a session that started in an unfiled folder U (no project), placed on P by start_work, keeps P when U is linked to Q and a compaction starts in U.
 // Seed profile: none.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -75,7 +82,7 @@ try {
   };
 
   const call = async (url, cred, body = {}) => {
-    const r = await fetch(B + url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', 'x-work-os-hook': '5', ...(cred ? { authorization: `Bearer ${cred}` } : {}) }, body: JSON.stringify(body) });
+    const r = await fetch(B + url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', 'x-work-os-hook': '7', ...(cred ? { authorization: `Bearer ${cred}` } : {}) }, body: JSON.stringify(body) });
     const text = await r.text();
     let json = null;
     try { json = JSON.parse(text); } catch { /* not JSON */ }
@@ -217,6 +224,94 @@ try {
     for (const [n, r] of [['state', stt], ['release', rel], ['wait', wt]]) check(`10: ${n} answers 404 with "can no longer read"`, r.status === 404 && /can no longer read/.test(r.text), `${r.status} ${r.text.slice(0, 160)}`);
     const d = await ev(tTok, { event: 'prompt', deliver: true });
     check('10: the next prompt event is recorded (200) and delivers nothing', d.status === 200 && !d.json?.deliver, `${d.status} ${d.text.slice(0, 200)}`);
+  });
+
+  // 11. The hook's start of an existing session in its folder does not move a session that start_work placed elsewhere (Option A).
+  await safe('check 11', async () => {
+    for (const f of ['rpf11', 'rpf11b']) await rawDb.collection('workerFolders').insertOne({ _id: `${pc.id}:${f}`, deviceId: pc.id, folderId: f, name: `C:/code/${f}`, git: false, projectId: qid, linkedAt: new Date(), seenAt: new Date(), missing: false, orgId: ME.orgId, ownerId: ME.userId });
+    const C11 = randomUUID();
+    const st = await call('/api/agent/start', pc.key, { folders: ['rpf11'], path: 'C:/code/rpf11', ccSession: C11, source: 'startup', machine: PC });
+    const sid11 = st.json?.brief?.session;
+    check('11: setup: a new session in the folder linked to Q starts on Q', st.status === 200 && (await rawDb.collection('agentIdentities').findOne({ _id: sid11 }))?.projectId === qid, `${st.status} ${st.text.slice(0, 160)}`);
+    const pl = await oauthCall('start_work', { project: P, path: 'C:/code/rpf11', label: 'placed 11', session: C11 });
+    check('11: setup: start_work {project: P} placed it on P', !pl.isError && (await rawDb.collection('agentIdentities').findOne({ _id: sid11 }))?.projectId === pid, pl.text.slice(0, 200));
+    for (const source of ['compact', 'clear']) {
+      const r = await call('/api/agent/start', pc.key, { folders: ['rpf11'], path: 'C:/code/rpf11', ccSession: C11, source, machine: PC });
+      const rec = await rawDb.collection('agentIdentities').findOne({ _id: sid11 });
+      const rows = (await hookRows(C11)).filter(open);
+      check(`11: a ${source} start in the folder linked to Q leaves the session on P (a brief for P, record on P, one open row, on P)`, r.status === 200 && r.json?.elsewhere === true && rec?.projectId === pid && rows.length === 1 && rows[0].projectId === pid, `${r.status} ${r.text.slice(0, 160)} rec=${rec?.projectId} rows=${JSON.stringify(rows.map(x => x.projectId))}`);
+    }
+    const other = await call('/api/agent/start', pc.key, { folders: ['rpf11b'], path: 'C:/code/rpf11-other', ccSession: C11, source: 'resume', machine: PC });
+    check('11: the same session in another folder (linked to Q) takes the folder\'s project', other.status === 200 && (await rawDb.collection('agentIdentities').findOne({ _id: sid11 }))?.projectId === qid && !other.json?.elsewhere, `${other.status} ${other.text.slice(0, 160)}`);
+    const fresh = await call('/api/agent/start', pc.key, { folders: ['rpf11'], path: 'C:/code/rpf11', ccSession: randomUUID(), source: 'startup', machine: PC });
+    check('11: a new session in the folder takes Q', fresh.status === 200 && (await rawDb.collection('agentIdentities').findOne({ _id: fresh.json?.brief?.session }))?.projectId === qid, `${fresh.status} ${fresh.text.slice(0, 160)}`);
+  });
+
+  // 12. A model-typed session id never moves or closes another session.
+  await safe('check 12', async () => {
+    const Bc = randomUUID();
+    const bs = await call('/api/agent/start', pc.key, { folders: [], path: unfiled, ccSession: Bc, source: 'startup', machine: PC });
+    const bSid = (await rawDb.collection('agentIdentities').findOne({ ccSessions: Bc }))?._id;
+    const plB = await oauthCall('start_work', { project: P, path: unfiled, label: 'B', session: Bc });
+    const snap = async () => JSON.stringify([(await rawDb.collection('agentIdentities').findOne({ _id: bSid }))?.projectId, (await rawDb.collection('presence').find({ session: bSid }).sort({ _id: 1 }).toArray()).map(x => [x._id, !!x.endedAt])]);
+    check('12: setup: B is on P with an open row', bs.status === 200 && !plB.isError && (await rawDb.collection('agentIdentities').findOne({ _id: bSid }))?.projectId === pid && !!(await openRow(Bc, pid)), plB.text.slice(0, 200));
+    const before = await snap();
+    const viaOauth = await oauthCall('start_work', { project: Q, path: unfiled, label: 'A typed B', session: bSid });
+    check('12: over OAuth, A typing B\'s record id and start_work {project: Q}: B stays on P and its rows are as they were', !viaOauth.isError && (await snap()) === before, `${viaOauth.text.slice(0, 160)} ${before} -> ${await snap()}`);
+    const viaKey = await mcpH(MCP, 'start_work', { project: Q, label: 'A typed B', session: bSid });
+    check('12: over a static key too: B stays on P and its rows stay open', !viaKey.isError && (await rawDb.collection('agentIdentities').findOne({ _id: bSid }))?.projectId === pid && !!(await openRow(Bc, pid)), `${viaKey.text.slice(0, 160)} rec=${(await rawDb.collection('agentIdentities').findOne({ _id: bSid }))?.projectId}`);
+    check('12: over a static key B has no open row on Q (the typed record id is no id: the call gets its key row) and its rows are as they were', !(await rawDb.collection('presence').findOne({ session: bSid, projectId: qid, endedAt: { $exists: false } })) && (await snap()) === before, await snap());
+    const own = await oauthCall('start_work', { project: Q, path: unfiled, label: 'B itself', session: Bc });
+    check('12: control: B\'s own call (its Claude Code id) moves it to Q', !own.isError && (await rawDb.collection('agentIdentities').findOne({ _id: bSid }))?.projectId === qid, own.text.slice(0, 200));
+  });
+
+  // 13. An unlinked row never stores a typed computer name, not even a real device's.
+  await safe('check 13', async () => {
+    const r = await oauthCall('start_work', { project: P, path: unfiled, machine: PC, label: 'unlinked 13' });
+    const sid = r.json?.session;
+    const row = sid ? await rawDb.collection('presence').findOne({ session: sid, unlinked: true }) : null;
+    check('13: a no-id start_work typing a real device name makes an unlinked row with no computer', !r.isError && !!row && !row.machine && !row.machineName, `${r.text.slice(0, 120)} ${JSON.stringify([row?.machine, row?.machineName])}`);
+  });
+
+  // 14. start_work {link, path} by a placed session moves it (the path link used to leave it and promise "moves at its next start").
+  await safe('check 14', async () => {
+    const Cc = randomUUID();
+    startHook(Cc, 'startup');
+    const cSid = (await hookRows(Cc))[0]?.session;
+    await placeOn(Cc, P);
+    const r = await oauthCall('start_work', { project: Q, link: true, path: path.join(tmp, 'link14'), label: 'link 14', session: Cc });
+    const rec = await rawDb.collection('agentIdentities').findOne({ _id: cSid });
+    check('14: start_work {link, path} by a placed session moves it to Q, one open row, and does not promise a later move', !r.isError && rec?.projectId === qid && (await hookRows(Cc)).filter(open).length === 1 && !!(await openRow(Cc, qid)) && !/moves at its next start/.test(r.text), `${r.text.slice(0, 200)} rec=${rec?.projectId}`);
+  });
+
+  // 15. No folder key anywhere (an old record: neither the record nor a row kept one): a hook start cannot say it is the same folder, so it enters: the folder's project wins.
+  await safe('check 15', async () => {
+    const C15 = randomUUID();
+    const st = await call('/api/agent/start', pc.key, { folders: ['rpf11'], path: 'C:/code/rpf11', ccSession: C15, source: 'startup', machine: PC });
+    const sid15 = st.json?.brief?.session;
+    await oauthCall('start_work', { project: P, path: 'C:/code/rpf11', label: 'placed 15', session: C15 });
+    const keeps = await call('/api/agent/start', pc.key, { folders: ['rpf11'], path: 'C:/code/rpf11', ccSession: C15, source: 'compact', machine: PC });
+    check('15: control: the record keeps the folder key, so a compaction in the same folder leaves the session on P', keeps.status === 200 && (await rawDb.collection('agentIdentities').findOne({ _id: sid15 }))?.projectId === pid && !!(await rawDb.collection('agentIdentities').findOne({ _id: sid15 }))?.folderKey, `${keeps.status} ${keeps.text.slice(0, 120)}`);
+    await rawDb.collection('agentIdentities').updateOne({ _id: sid15 }, { $unset: { folderKey: '' } });
+    await rawDb.collection('presence').updateMany({ session: sid15 }, { $unset: { folderKey: '' } });
+    const r = await call('/api/agent/start', pc.key, { folders: ['rpf11'], path: 'C:/code/rpf11', ccSession: C15, source: 'compact', machine: PC });
+    check('15: with no folder key on the record or any row, the start enters the folder: the folder\'s project (Q) wins', r.status === 200 && (await rawDb.collection('agentIdentities').findOne({ _id: sid15 }))?.projectId === qid && !r.json?.elsewhere, `${r.status} ${r.text.slice(0, 160)}`);
+  });
+
+  // 16. A session that started in an unfiled folder U (no project: noProjectStart) and was placed on P by start_work keeps P when U is linked to Q later and a compaction starts there:
+  // the folder key of that start is on its record (it did not enter U's new project; Option A).
+  await safe('check 16', async () => {
+    await rawDb.collection('workerFolders').insertOne({ _id: `${pc.id}:rpf16`, deviceId: pc.id, folderId: 'rpf16', name: 'C:/code/rpf16', git: false, projectId: null, linkedAt: null, seenAt: new Date(), missing: false, orgId: ME.orgId, ownerId: ME.userId });
+    const C16 = randomUUID();
+    const st = await call('/api/agent/start', pc.key, { folders: ['rpf16'], path: 'C:/code/rpf16', ccSession: C16, source: 'startup', machine: PC });
+    const sid16 = st.json?.session;
+    check('16: setup: a start in the unfiled folder U is unfiled, and its record keeps the folder key', st.status === 200 && st.json?.unfiled === true && !!sid16 && !!(await rawDb.collection('agentIdentities').findOne({ _id: sid16 }))?.folderKey, `${st.status} ${st.text.slice(0, 160)}`);
+    const pl = await oauthCall('start_work', { project: P, path: 'C:/code/rpf16', label: 'placed 16', session: C16 });
+    check('16: setup: start_work placed it on P', !pl.isError && (await rawDb.collection('agentIdentities').findOne({ _id: sid16 }))?.projectId === pid, pl.text.slice(0, 160));
+    await rawDb.collection('workerFolders').updateOne({ _id: `${pc.id}:rpf16` }, { $set: { projectId: qid, linkedAt: new Date() } });
+    const r = await call('/api/agent/start', pc.key, { folders: ['rpf16'], path: 'C:/code/rpf16', ccSession: C16, source: 'compact', machine: PC });
+    const rows = (await hookRows(C16)).filter(open);
+    check('16: a compaction in U, now linked to Q, leaves the session on P (a brief for P, record on P, one open row, on P)', r.status === 200 && r.json?.elsewhere === true && (await rawDb.collection('agentIdentities').findOne({ _id: sid16 }))?.projectId === pid && rows.length === 1 && rows[0].projectId === pid, `${r.status} ${r.text.slice(0, 160)} rows=${JSON.stringify(rows.map(x => x.projectId))}`);
   });
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

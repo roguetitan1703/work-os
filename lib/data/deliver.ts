@@ -15,6 +15,7 @@ import { sweepGone } from './pickup';
 // session); both end here. What a session is handed is the text of the messages unread for it (the one rule of
 // lib/data/messages.ts: isUnreadFor), inside a frame that says who wrote it and that it is not an instruction from the
 // person (frameDeliveries), plus answers to Needs the session asked. Handing it over reads it: the session joins `seenBy`.
+// A start brief asked by a hook of protocol 6 or newer hands nothing over (startWorkBrief marks nothing, `markedRead: false`): its unread messages wait for this module.
 //
 // Three ways in:
 //   turn  a prompt or a tool batch: everything unread for the session (a running turn is not woken by it).

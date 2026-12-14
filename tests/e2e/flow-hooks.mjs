@@ -36,7 +36,15 @@ try {
   // The folder decides the project (H13): the key path matches by the folder's path, never by the remote alone.
   await must(MCP, 'update_project', { project: NAME, code: [{ remote: 'acme/hooks-alpha' }, { path: repo }] });
   const other = mkRepo('other', 'https://github.com/acme/not-a-project.git');
-  const env = { ...process.env, WORK_OS_KEY: key, WORK_OS_URL: B, WORK_OS_HOOK_DIR: path.join(tmp, 'markers'), WORK_OS_WORKER_DIR: path.join(tmp, 'cfg') };
+  // The key path reads the server from the person's own user settings file (~/.claude/settings.json env), never from the environment
+  // (worker/hook-lib.mjs mcpCall, independent review 21 Nov): each run gets a home folder with that file.
+  const homeFor = (url, name) => {
+    const h = path.join(tmp, name);
+    fs.mkdirSync(path.join(h, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(h, '.claude', 'settings.json'), JSON.stringify({ env: { WORK_OS_URL: url } }));
+    return { HOME: h, USERPROFILE: h };
+  };
+  const env = { ...process.env, ...homeFor(B, 'home'), WORK_OS_KEY: key, WORK_OS_HOOK_DIR: path.join(tmp, 'markers'), WORK_OS_WORKER_DIR: path.join(tmp, 'cfg') };
   const hook = (arg, input, e = env) => spawnSync(process.execPath, [HOOK, arg], { input: JSON.stringify(input), encoding: 'utf8', env: e, timeout: 20000 });
   const transcript = path.join(tmp, 't.jsonl');
   const fresh = () => fs.writeFileSync(transcript, '{"type":"user","message":"hi"}\n');
@@ -65,7 +73,7 @@ try {
   check('session-start: a key the server refuses prints nothing, exit 0', bad.status === 0 && bad.stdout === '', bad.stdout);
   const un = hook('session-start', { session_id: 'hk3', transcript_path: transcript, cwd: other });
   check('session-start: a repo no project has prints nothing, exit 0', un.status === 0 && un.stdout === '', un.stdout);
-  const down = hook('session-start', { session_id: 'hk4', transcript_path: transcript, cwd: repo }, { ...env, WORK_OS_URL: 'http://127.0.0.1:1' });
+  const down = hook('session-start', { session_id: 'hk4', transcript_path: transcript, cwd: repo }, { ...env, ...homeFor('http://127.0.0.1:1', 'home-down') });
   check('session-start: server unreachable prints nothing, exit 0', down.status === 0 && down.stdout === '', down.stdout);
 
   // H13: the folder decides the project. A second clone of the project's remote in another folder is unfiled (asks, with the
