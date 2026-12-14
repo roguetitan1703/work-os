@@ -261,7 +261,7 @@ export async function startTurn(s: Scope, sid: string, projectId: string | null,
 }
 
 /** What the message is, for the note on how it reaches a session: its kind, whether it names a session, its chain (WAKE_CHAIN_MAX or more never wakes anyone). */
-export type Sending = { kind: MessageDoc['kind']; direct: boolean; chain: number; wakes?: boolean };
+export type Sending = { kind: MessageDoc['kind']; direct: boolean; chain: number; wakes?: boolean; noSession?: boolean };
 
 const ago = (ms: number) => {
   const m = Math.max(0, Math.round(ms / 60_000));
@@ -296,7 +296,7 @@ export async function send(s: Scope, msg: Sending, rows: PresenceDoc[], toSids: 
     if (st.state === 'waiting' && st.why === 'prompt') { out.push(`${name}: waiting at a prompt; it gets this when it carries on`); continue; }
     let reason: string | null = null;
     if (!msg.direct) reason = 'a message to the project does not wake';
-    else if (msg.chain >= WAKE_CHAIN_MAX) reason = 'it follows a wake by another agent';
+    else if (msg.chain >= WAKE_CHAIN_MAX) reason = msg.noSession ? 'a message from no session does not wake' : 'it follows a wake by another agent';
     else if (r.session && (await wakesLeft(r.session).catch(() => 1)) <= 0) {
       // Kept as the sender has always read it (flow-h7 pins this text): the wakes are used up, the message waits for the next turn.
       out.push(`${name}: idle and woken ${AGENT_PER_HOUR.wake} times this hour; it gets this on its next turn`);
@@ -309,9 +309,18 @@ export async function send(s: Scope, msg: Sending, rows: PresenceDoc[], toSids: 
 
 /** The asking session is off: every row of it on the project is not reachable, judged with worker evidence (state()). No row at all is off. */
 export async function askerIsOff(orgId: string, projectId: string, userId: string, session: string, now: number = Date.now()): Promise<boolean> {
-  const askers = await (await orgWide(orgId)).presence.find({ projectId, userId, session }).limit(5).toArray();
-  const sts = await state(orgId, askers, { now });
-  return askers.every(r => sts.get(r._id)?.reachable === 'no');
+  return (await askersOff(orgId, projectId, userId, [session], now)).has(session);
+}
+
+/** Of these asking sessions, the ones that are off (askerIsOff's rule), with one read of the rows and one state() for all of them. */
+export async function askersOff(orgId: string, projectId: string, userId: string, sessions: readonly string[], now: number = Date.now()): Promise<Set<string>> {
+  const uniq = [...new Set(sessions)];
+  if (!uniq.length) return new Set();
+  const rows = await (await orgWide(orgId)).presence.find({ projectId, userId, session: { $in: uniq } }).limit(5 * uniq.length).toArray();
+  const sts = await state(orgId, rows, { now });
+  const off = new Set<string>();
+  for (const sid of uniq) if (rows.filter(r => r.session === sid).every(r => sts.get(r._id)?.reachable === 'no')) off.add(sid);
+  return off;
 }
 
 /**
