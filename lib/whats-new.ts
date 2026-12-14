@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'send-notes-say-how-it-arrives',
+    date: '2026-12-15',
+    title: 'Message notes say how a session gets it',
+    line: 'A message to an idle session that is still open says it reads it at its next turn, not that it is off; an answer to your Need stays with the session that asked it while that session is open.',
+    where: 'Claude › Sessions, a session’s Message',
+    href: '/claude',
+  },
+  {
     id: 'one-answer-for-session-state',
     date: '2026-12-15',
     title: 'One answer to whether a session is alive',
