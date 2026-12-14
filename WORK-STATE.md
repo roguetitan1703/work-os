@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 373. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 374. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -126,7 +126,8 @@ Copy of the Work OS state, version 373. WORK-STATE.md is a copy of the State, wr
 - Missed wake, cause found (prod read 22 Nov): m_32afb21b4a07 was stored with chain 2, so it could never wake anyone. OmSync sent it through its MCP connector, whose presence row has no Claude Code session; with from.session empty, messages.ts:243 gives it the end-of-chain value. Any session whose connector row isn't linked to its hook row can't wake anyone. Same fix as the identity bug (one session = one identity), in Groundwork.
 - Groundwork step 0 (14 Dec): builder B stopped before building: the plans lack a 'Plan review: build' line (builder.md:10), though Om's 22 Nov Decisions closed plan rounds. Om approved adding the line (14 Dec): dev 6034f6e, merged into builder-b 00b85aa; builder B is building.
 - A no-id start_work (old hook copy) makes a new unlinked row every call (lib/session/no-id.ts randomUUID): a session calling start_work after each compaction piles up idle rows. From the step 1 review, 14 Dec.
+- After step 0 and S3 both merge: worker/hook-wait.mjs:98 writes { ack: ids } instead of merging like keepAck (hook-lib.mjs:398), so the idle wait can drop a pending ack and an id is printed twice after 20 s (step 0 review Low 2, 14 Dec). Also set the step 0 What's new date to the master day.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:c20d07c384d206594cb90e917386844ccdac4b6f -->
+<!-- work-os-copy sha1:bd4e3591131c2ca56710f0d0cf2fcb0eaf72bc15 -->
