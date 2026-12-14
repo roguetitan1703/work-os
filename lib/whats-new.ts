@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'one-answer-for-session-state',
+    date: '2026-12-15',
+    title: 'One answer to whether a session is alive',
+    line: 'The Sessions list and the idle wait now judge a session with the same evidence from its computer, so a session that is waiting for messages is shown idle, not working.',
+    where: 'Claude › Sessions',
+    href: '/claude',
+  },
+  {
     id: 'messages-read-when-shown',
     date: '2026-12-14',
     title: 'Messages reach a session that was just filed',

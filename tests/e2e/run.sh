@@ -88,6 +88,7 @@ flow-ms5|flow-ms5.mjs|none|plain
 flow-ms6|flow-ms6.mjs|none|plain
 messages-word|messages-word.mjs|none|plain
 detection|detection.mjs|none|plain
+state-replay|state-replay.mjs|none|plain
 worker-process|worker-process.mjs|none|plain
 hook-identity|hook-identity.mjs|none|plain
 unfiled-roster|unfiled-roster.mjs|none|plain
@@ -288,13 +289,15 @@ start_server() {
     export MAILLOOM_INTAKE_TOKEN= MAILLOOM_INTAKE_PROJECT= MAILLOOM_NOTICE_CHANNEL=
   fi
   # What's new (lib/whats-new-seen.ts): every other suite runs on a day long after every entry, so nothing in
-  # lib/whats-new.ts shows and adding an entry never changes them; the whats-new suites pin days around the seeded entries.
-  # The days come from the newest entry's date, so a new entry never breaks them.
-  wn_day() { node -e "const t=require('fs').readFileSync(process.argv[1],'utf8');const d=[...t.matchAll(/date: '(\d{4}-\d{2}-\d{2})'/g)].map(m=>m[1]).sort().pop();const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+Number(process.argv[2]));console.log(x.toISOString().slice(0,10))" "$ROOT/lib/whats-new.ts" "$1"; }
+  # lib/whats-new.ts shows and adding an entry never changes them; the whats-new suites pin days around the entries dated up to WN_BASE.
+  # The days are fixed, not the newest entry's date: entries span more than NEW_DAYS now, and tests/e2e/whats-new.mjs reads which entries
+  # are live on the pinned day from lib/whats-new.ts, so an entry dated after WN_BASE never changes them.
+  WN_BASE=2026-11-22
+  wn_day() { node -e "const x=new Date(process.argv[1]+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+Number(process.argv[2]));console.log(x.toISOString().slice(0,10))" "$WN_BASE" "$1"; }
   case "$1" in
-    # The newest entry's day: every entry is live and still new.
+    # WN_BASE: every entry dated up to it is live and still new.
     whatsnew) export E2E_WHATS_NEW_TODAY="$(wn_day 0)" ;;
-    # 14 days after the newest entry, so nothing is new any more.
+    # 14 days after WN_BASE, so nothing is new any more.
     whatsnewlate) export E2E_WHATS_NEW_TODAY="$(wn_day 14)" ;;
     *) export E2E_WHATS_NEW_TODAY=2099-01-01 ;;
   esac

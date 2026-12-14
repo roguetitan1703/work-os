@@ -3,9 +3,9 @@ import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken,
 import { reserveAgent } from '@/lib/mcp/policy';
 import { applyAck, deliverFor, sessionRow, wakeWaiting, wakesLeft } from '@/lib/data/deliver';
 import { idleNudge } from '@/lib/data/nudges';
-import { presenceState } from '@/lib/data/presence-state';
+import { state as sessionStates } from '@/lib/session/state';
 import { touchPresence } from '@/lib/data/presence';
-import { waitFor } from '@/lib/live';
+import { pollStart, waitFor } from '@/lib/live';
 
 // The idle session's long poll (docs/flows/agent-system.md section 11; plan note 6dfdb98f4f). The Work OS hook that Claude Code
 // keeps running after a turn ends (worker/hook-wait.mjs, asyncRewake) asks here; an answer of `wake` makes it exit 2 with the
@@ -74,39 +74,47 @@ export async function POST(req: Request): Promise<Response> {
     const key = `${s.userId}:${sid}`;
     const end = Date.now() + WAIT_MS;
     let batched = false;
-    for (;;) {
-      const row = await sessionRow(s, sid, projectId);
-      if (!row) return reply(404, { error: 'not found' });
-      // A session waiting here is alive: its row is refreshed once a minute, so a quiet idle session is not taken for a gone one (lib/data/presence-state.ts).
-      await touchPresence(s, row);
-      const seenNow = Date.now(); // the touch above wrote this (or the row was fresher): it is alive
-      // A row the hook has not reported on yet (no activity) is idle: the call-based rules of the roster would call it working.
-      const st = row.activity || row.endedAt ? presenceState({ lastSeen: new Date(Math.max(row.lastSeen.getTime(), seenNow)), activity: row.activity, endedAt: row.endedAt }, { now: Date.now() }) : { state: 'on' as const, why: undefined };
-      // Mid-turn (working, or stopped at a permission prompt) or gone: the hook stops waiting and delivery inside the turn has it.
-      if (st.state === 'working' || st.state === 'off' || (st.state === 'waiting' && st.why === 'prompt')) return ok({ busy: true });
-      if ((await wakesLeft(sid)) > 0 && (await wakeWaiting(s, sid, projectId))) {
-        // What came together goes out together: look again after a short pause, then hand it all over once.
-        if (!batched && end - Date.now() >= 8_000) {
-          batched = true;
-          await sleep(WAKE_BATCH_MS);
-          continue;
+    // A poll is open from here to the answer: state() reads it (lib/session/state.ts), so a row with no activity is idle, and a message to it wakes it now.
+    const endPoll = pollStart(s.orgId, key, projectId);
+    // The hook has gone (its call timed out or was cut): the poll ends with the request, not when the loop next looks.
+    req.signal.addEventListener('abort', endPoll, { once: true });
+    try {
+      for (;;) {
+        const row = await sessionRow(s, sid, projectId);
+        if (!row) return reply(404, { error: 'not found' });
+        // A session waiting here is alive: its row is refreshed once a minute, so a quiet idle session is not taken for a gone one (lib/data/presence-state.ts).
+        await touchPresence(s, row);
+        const seenNow = Date.now(); // the touch above wrote this (or the row was fresher): it is alive
+        // The owner judges the row with the evidence of its computer; a row with no activity and an open poll (this one) is idle.
+        const st = (await sessionStates(s, [{ ...row, lastSeen: new Date(Math.max(row.lastSeen.getTime(), seenNow)) }], { now: Date.now() })).get(row._id)!;
+        // Mid-turn (working, or stopped at a permission prompt) or gone: the hook stops waiting and delivery inside the turn has it.
+        if (st.state === 'working' || st.state === 'off' || (st.state === 'waiting' && st.why === 'prompt')) return ok({ busy: true });
+        if ((await wakesLeft(sid)) > 0 && (await wakeWaiting(s, sid, projectId))) {
+          // What came together goes out together: look again after a short pause, then hand it all over once.
+          if (!batched && end - Date.now() >= 8_000) {
+            batched = true;
+            await sleep(WAKE_BATCH_MS);
+            continue;
+          }
+          // The hook has gone (its call timed out): nothing is offered to nobody.
+          if (req.signal.aborted) return ok({ again: true });
+          const r = await deliverFor(s, sid, projectId, 'wake');
+          if (r.delivery) return ok({ wake: true, text: r.delivery.text, ack: [...r.delivery.ids, ...r.delivery.needs] });
         }
-        // The hook has gone (its call timed out): nothing is offered to nobody.
-        if (req.signal.aborted) return ok({ again: true });
-        const r = await deliverFor(s, sid, projectId, 'wake');
-        if (r.delivery) return ok({ wake: true, text: r.delivery.text, ack: [...r.delivery.ids, ...r.delivery.needs] });
+        // Nothing to deliver: an idle main session with work Work OS can see (a Next line that waits on nobody) is nudged (lib/data/nudges.ts).
+        if (!batched && !req.signal.aborted) {
+          const nudge = await idleNudge(s, { ...row, lastSeen: new Date(Math.max(row.lastSeen.getTime(), seenNow)) }, projectId);
+          if (nudge) return ok({ wake: true, text: nudge, ack: [] });
+        }
+        const left = end - Date.now();
+        if (left <= 0) return ok({ again: true });
+        const how = await waitFor(s.orgId, key, left);
+        if (how === 'bumped') return ok({ again: true });
+        // Too many waiters (this person's or all): not held; the hook waits at least this long before asking again.
+        if (how === 'refused') return ok({ again: true, retryAfter: 60 }, { 'Retry-After': '60' });
       }
-      // Nothing to deliver: an idle main session with work Work OS can see (a Next line that waits on nobody) is nudged (lib/data/nudges.ts).
-      if (!batched && !req.signal.aborted) {
-        const nudge = await idleNudge(s, { ...row, lastSeen: new Date(Math.max(row.lastSeen.getTime(), seenNow)) }, projectId);
-        if (nudge) return ok({ wake: true, text: nudge, ack: [] });
-      }
-      const left = end - Date.now();
-      if (left <= 0) return ok({ again: true });
-      const how = await waitFor(s.orgId, key, left);
-      if (how === 'bumped') return ok({ again: true });
-      // Too many waiters (this person's or all): not held; the hook waits at least this long before asking again.
-      if (how === 'refused') return ok({ again: true, retryAfter: 60 }, { 'Retry-After': '60' });
+    } finally {
+      endPoll();
     }
   } catch (err) {
     console.error('[agent/wait]', err instanceof Error ? err.name : 'error'); // the name only: never a credential or body

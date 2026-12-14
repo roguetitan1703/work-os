@@ -19,7 +19,9 @@ try {
     await p.goto(B + '/whats-new'); await settle(p);
     // Every entry in lib/whats-new.ts except the two whose feature is not set up here (Mail and the report intake).
     const all = (fs.readFileSync(new URL('../../lib/whats-new.ts', import.meta.url), 'utf8').match(/^\s+date: '\d{4}-\d{2}-\d{2}',$/gm) || []).length;
-    check("whats-new: still lists every entry", (await p.locator('[data-whats-new-entry]').count()) === all - 2);
+    // ...and only those dated on or before the pinned day: an entry dated later is not live yet.
+    const later = (fs.readFileSync(new URL('../../lib/whats-new.ts', import.meta.url), 'utf8').match(/^\s+date: '\d{4}-\d{2}-\d{2}',$/gm) || []).filter(l => /\d{4}-\d{2}-\d{2}/.exec(l)[0] > process.env.E2E_WHATS_NEW_TODAY).length;
+    check("whats-new: still lists every entry", (await p.locator('[data-whats-new-entry]').count()) === all - 2 - later);
     check('whats-new: none marked "New"', (await p.locator('[data-new-badge]').count()) === 0);
     await ctx.close();
   }
