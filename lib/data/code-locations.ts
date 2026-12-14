@@ -8,6 +8,7 @@
 // decides; it only ranks the suggestions (`remoteMatches`, `codeCandidates`).
 
 import { InputError } from './errors';
+import { cleanMachine, codeLocationKey, normalizePath } from './machine-match';
 
 /** `by`: the person whose link made a path location (start_work link with path and machine). Two people can have a computer of the same name and the same path, so a location with `by` matches only its person; none (made in the app, old data) = anyone. */
 export type CodeLocation = { remote?: string; path?: string; subdir?: string; branch?: string; host?: string; machine?: string; by?: string };
@@ -63,14 +64,7 @@ export function cloneSpec(loc: Pick<CodeLocation, 'remote' | 'host'>): string | 
   return loc.host && HOST.test(loc.host) && loc.host !== 'github.com' ? `https://${loc.host}/${loc.remote}` : loc.remote;
 }
 
-/** Folder path for comparison: forward slashes, no trailing slash, lowercase (Windows paths are case-insensitive). */
-export function normalizePath(input: string | null | undefined): string | null {
-  const s = (input ?? '').trim().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/+$/, '');
-  if (!s) return null;
-  // Windows paths (D:/…, or WSL/Git Bash forms /mnt/d/…, /d/…) are case-insensitive.
-  const windows = /^[a-z]:/i.test(s) || (input ?? '').includes('\\') || /^\/mnt\/[a-z](\/|$)/i.test(s) || /^\/[a-z](\/|$)/i.test(s);
-  return windows ? s.toLowerCase() : s;
-}
+export { normalizePath };
 
 /** Path relative to the repo root: forward slashes, no leading ./ or slashes, lowercase. "" = the root. */
 export function normalizeSubdir(input: string | null | undefined): string {
@@ -125,7 +119,7 @@ export function cleanCodeLocations(input: CodeLocation[] | null | undefined): Co
       if (br.length > 200 || /\s/.test(br)) throw new InputError(`Bad branch "${l.branch}"`);
       loc.branch = br;
     }
-    const k = JSON.stringify([loc.remote, loc.path && normalizePath(loc.path), loc.subdir, loc.branch, loc.host, loc.machine, loc.by]);
+    const k = codeLocationKey(loc);
     if (!seen.has(k)) {
       seen.add(k);
       out.push(loc);
@@ -134,10 +128,7 @@ export function cleanCodeLocations(input: CodeLocation[] | null | undefined): Co
   return out;
 }
 
-/** A computer's name as the hook sends it, for comparing: lowercase, anything but a-z 0-9 . _ - becomes a dash, at most 40. */
-export function cleanMachine(input: string | null | undefined): string {
-  return (input ?? '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-}
+export { cleanMachine };
 
 export function within(child: string, parent: string): boolean {
   return child === parent || child.startsWith(parent + '/');
