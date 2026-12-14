@@ -48,7 +48,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: 'computer-name-not-hostname',
     date: '2026-12-15',
     title: "Sessions show the computer's Work OS name, not its hostname",
-    line: "Once a PC's worker has started a session, sessions started by key and names typed for that PC show the name you gave it in Work OS, and a folder marked Not Work OS or linked to a project works under either name. Older rows wait for a later step.",
+    line: "Once a PC's worker has started a session, that PC shows the name you gave it in Work OS under every hostname it reported, and a folder marked Not Work OS or linked to a project works under any of the PC's names.",
     where: 'Claude › Setup › Computers',
     href: '/claude',
   },

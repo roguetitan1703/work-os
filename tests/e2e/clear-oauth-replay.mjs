@@ -348,11 +348,13 @@ try {
   const LEASE = /^l-[a-z2-9]{10}$/;
   const slotDoc = async M => col('slots').findOne({ machine: M });
   for (const [who, tok, M] of [['OAuth', oauth, 'slot-pc-oauth'], ['key', MCP, 'slot-pc-key']]) {
-    const caller = t => rpc(tok, 'slot', t, OLD_HOOK);
+    // The OAuth code client is a subagent of S: no hook header and no machine, the pre-tool hook's `parent` (S's record gives the computer). The key caller has no record: an old hook copy types the machine.
+    const caller = t => (who === 'OAuth' ? rpc(tok, 'slot', { ...t, machine: undefined, parent: S }) : rpc(tok, 'slot', t, OLD_HOOK));
+    const SK = who === 'OAuth' ? dev.id : `u:${U}:${M}`;
     const kf0 = await koauth();
     const acq = (extra = {}) => caller({ machine: M, action: 'acquire', kind: 'heavy', ...extra });
     const rel = (extra = {}) => caller({ machine: M, action: 'release', kind: 'heavy', ...extra });
-    const nomach = await caller({ action: 'acquire', kind: 'heavy' });
+    const nomach = await rpc(tok, 'slot', { action: 'acquire', kind: 'heavy' }, who === 'OAuth' ? {} : OLD_HOOK);
     check(`f(${who}) no machine and no session: No computer is known`, nomach.isError && /No computer is known/.test(nomach.text), nomach.text.slice(0, 160));
     const A = await acq();
     check(`f(${who}) A acquires with a lease and the keep-this-lease note`, A.json?.acquired === true && LEASE.test(A.json?.lease ?? '') && /Keep this lease/.test(A.json?.note ?? ''), A.text.slice(0, 300));
@@ -365,12 +367,12 @@ try {
     const r0 = await rel();
     check(`f(${who}) release with no lease: released false and the by-lease note, held 2`, !r0.isError && r0.json?.released === false && /releases by lease/.test(r0.json?.note ?? '') && r0.json?.held === 2, r0.text.slice(0, 300));
     const rB = await rel({ lease: Bq.json?.lease });
-    check(`f(${who}) release with B's lease: released, held 1; A's hold stays`, rB.json?.released === true && rB.json?.held === 1 && !!(await slotDoc(`u:${U}:${M}`))?.holds?.some(h => h.h.endsWith(`:lease:${A.json?.lease}`)), rB.text.slice(0, 300));
+    check(`f(${who}) release with B's lease: released, held 1; A's hold stays`, rB.json?.released === true && rB.json?.held === 1 && !!(await slotDoc(SK))?.holds?.some(h => h.h.endsWith(`:lease:${A.json?.lease}`)), rB.text.slice(0, 300));
     const rX = await rel({ lease: 'l-aaaaaaaaaa' });
     check(`f(${who}) release with a made-up lease: released false`, rX.json?.released === false, rX.text.slice(0, 200));
     const made = 'l-zzzzzzzzzz';
     const Am = await acq({ lease: made });
-    check(`f(${who}) acquire with a made-up lease answers another lease, held 2, none stores the made-up one`, Am.json?.acquired === true && Am.json?.lease !== made && Am.json?.held === 2 && !(await slotDoc(`u:${U}:${M}`))?.holds?.some(h => h.h.includes(made)), Am.text.slice(0, 300));
+    check(`f(${who}) acquire with a made-up lease answers another lease, held 2, none stores the made-up one`, Am.json?.acquired === true && Am.json?.lease !== made && Am.json?.held === 2 && !(await slotDoc(SK))?.holds?.some(h => h.h.includes(made)), Am.text.slice(0, 300));
     const rAm = await rel({ lease: Am.json?.lease });
     check(`f(${who}) release the answered lease: released, held 1`, rAm.json?.released === true && rAm.json?.held === 1, rAm.text.slice(0, 200));
     check(`f(${who}) holders show 'no session', never a lease; no k: row`, [A, Bq, Cq, Br, Am].every(x => (x.json?.holders ?? []).every(h => h.session === 'no session')) && (await koauth()) === kf0);

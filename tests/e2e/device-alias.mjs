@@ -55,6 +55,11 @@ try {
   check('a device named with a space is found by its cleaned name', sp.json?.acquired === true && sp.json?.machine === pc3.id, sp.text.slice(0, 200));
   await mcpH(MCP, 'slot', { machine: 'spaced-name', action: 'release', kind: 'heavy', lease: sp.json?.lease }, OLD);
 
+  // a folder marked not Work OS under the device's id (a worker or an older call named the computer by its id) is quiet for a call by the host (machineNames includes the id)
+  const qid = await mcpH(MCP, 'start_work', { path: 'C:/alias/quiet-by-id', machine: pc3.id, not_work_os: true }, OLD);
+  const qhost = await mcpH(MCP, 'start_work', { path: 'C:/alias/quiet-by-id/sub', machine: 'spacedhost' }, OLD);
+  check('a folder marked not Work OS under the device id is quiet for the host name', !qid.isError && qhost.json?.unmatched === true && qhost.json?.quiet === true, qhost.text.slice(0, 200));
+
   // at most 10 hosts per device, the newest kept
   for (let i = 0; i < 12; i++) await post('/api/agent/start', pc.key, { machine: `Host-${i}`, ccSession: randomUUID(), source: 'startup', path: 'C:/alias/none' });
   const hosts = (await rawDb.collection('devices').findOne({ _id: pc.id })).hosts ?? [];

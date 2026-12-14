@@ -196,7 +196,9 @@
       "owners": [
         "worker/config.mjs",
         "worker/setup.mjs",
-        "worker/claude-account.mjs"
+        "worker/claude-account.mjs",
+        "lib/session/start-args.ts",
+        "lib/session/choose-facts.ts"
       ],
       "target": [],
       "scan": [
@@ -213,6 +215,24 @@
         {
           "name": "account read without the session",
           "re": "\\breadAccount\\("
+        }
+      ]
+    },
+    "typed-fact-reads": {
+      "question": "Does a tool handler read a typed machine, model or account?",
+      "owners": [
+        "lib/session/start-args.ts",
+        "lib/session/choose-facts.ts"
+      ],
+      "target": [],
+      "scan": [
+        "lib/mcp"
+      ],
+      "how": "A handler takes the machine, model and account from factsOf (lib/session/start-args.ts, Groundwork S5), never from its own arguments.",
+      "patterns": [
+        {
+          "name": "typed fact read",
+          "re": "\\ba\\.(machine|model|account)\\b"
         }
       ]
     },
@@ -287,6 +307,9 @@
     "typed-facts": {
       "lib/mcp/server.ts": 6,
       "lib/types.ts": 1
+    },
+    "typed-fact-reads": {
+      "lib/mcp/server.ts": 8
     }
   }
 }

@@ -6,7 +6,7 @@ export type InstructionsFor = { name: string; modes: string[]; /** The organizat
 
 /** start_work / get_project when no project owns the folder (H13: the folder decides; a remote only ranks the candidates). */
 export const UNMATCHED_HINT =
-  'This folder is unfiled: no project owns it. A remote never decides the project; candidates with why "same remote" only suggest. Ask your person once which project the folder is for. Then start_work { project, path, machine, link: true } files it (with folder: the folder id the hook printed, on a computer with the worker); for a new project call add_project first. If it is not Work OS: start_work { path, machine, not_work_os: true }.';
+  'This folder is unfiled: no project owns it. A remote never decides the project; candidates with why "same remote" only suggest. Ask your person once which project the folder is for. Then start_work { project, path, link: true } files it on the computer of your session (with folder: the folder id the hook printed, on a computer with the worker); for a new project call add_project first. If it is not Work OS: start_work { path, not_work_os: true }.';
 
 export const STATE_COPY = 'WORK-STATE.md is a copy of the State, written by the Work OS hook';
 /** Phrases that may contain "WORK-STATE" in agent-facing text (tests/words-check.mjs removes these, then fails on any left). */

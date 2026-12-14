@@ -397,7 +397,7 @@ const codeShape = z
       path: z.string().optional().describe('Absolute folder path, for code that is not in a git remote'),
       subdir: z.string().optional().describe('Folder inside the repo (relative to its root) that belongs to this project'),
       branch: z.string().optional().describe('Branch that belongs to this project, e.g. a worktree branch'),
-      machine: z.string().max(40).optional().describe('With a path: the computer it is on (the name start_work got); none = any computer'),
+      machine: z.string().max(40).optional().describe('With a path: the computer it is on, the Work OS name of one of your computers (Claude › Setup › Computers) or a hostname one of them reported; none = any computer'),
     }),
   )
   .max(20)
@@ -1404,8 +1404,8 @@ export function createMcpServer(ctx: Ctx): McpServer {
         slot: z.string().max(20).optional().describe('For a builder: your slot name, e.g. "A", "B" or "S"'),
         folder: z.string().max(40).optional().describe('The folder id the hook printed (a computer with the Work OS worker); with link it files that folder under project'),
         pick_up: z.string().max(40).optional().describe('The id of a handover note to take over (the pickUp line end_work gave): shows it and moves the Needs, unread messages and held lines of the session that wrote it to you. Never read_note it'),
-        link: z.boolean().optional().describe('With project: your person said the folder belongs to it; files it (folder, or path and machine) so later sessions there check in'),
-        not_work_os: z.boolean().optional().describe('With path and machine: your person said this folder is not Work OS; sessions in it (and below) stay quiet. Undo in Claude › Setup › Computers'),
+        link: z.boolean().optional().describe('With project: your person said the folder belongs to it; files it (folder, or path, on the computer of your session) so later sessions there check in'),
+        not_work_os: z.boolean().optional().describe('With path: your person said this folder is not Work OS; sessions in it (and below) stay quiet. Undo in Claude › Setup › Computers'),
       },
       annotations: { destructiveHint: false, idempotentHint: true },
     },
@@ -1431,11 +1431,14 @@ export function createMcpServer(ctx: Ctx): McpServer {
       // What sessionNote tells the model: the hook injects the id (this call's header says it, else the record's start protocol) or the model passes it.
       const injects = rcx.hook !== undefined ? rcx.hook >= HOOK_INJECTS : !!rec && startedByInjector(rec);
       const mach = rec ? rec.host : facts.machine || undefined;
+      // ccIds: a call from the hook says this server matches Claude Code's own session id, so the pre-tool hook injects it (also when no project answers).
+      const hookIds = rcx.hook !== undefined ? { ccIds: true as const } : {};
       if (a.not_work_os) {
         if (rec && !rec.host) throw new InputError(NO_HOST);
-        if (!a.path || !mach) throw new InputError('not_work_os needs path and machine (as the hook printed them)');
+        if (!mach) throw new InputError(NO_COMPUTER);
+        if (!a.path) throw new InputError('not_work_os needs path (as the hook printed it)');
         await addQuietFolder(s, mach, a.path);
-        return { quiet: true, message: `Marked not Work OS: sessions in ${a.path} on ${mach} stay quiet. Your person can undo it in Work OS (Claude › Setup › Computers, Not Work OS folders). No project was started.` };
+        return { ...hookIds, quiet: true, message: `Marked not Work OS: sessions in ${a.path} on ${mach} stay quiet. Your person can undo it in Work OS (Claude › Setup › Computers, Not Work OS folders). No project was started.` };
       }
       let key = a.project?.trim();
       let filed: { how: string } | undefined;
@@ -1451,7 +1454,8 @@ export function createMcpServer(ctx: Ctx): McpServer {
           filed = { how: 'folder' };
         } else {
           if (rec && !rec.host) throw new InputError(NO_HOST);
-          if (!a.path || !mach) throw new InputError('link needs folder (the id the hook printed) or path and machine');
+          if (!mach) throw new InputError(NO_COMPUTER);
+          if (!a.path) throw new InputError('link needs folder (the id the hook printed) or path');
           filed = { how: (await projects.addPathLocation(s, p.id, a.path, mach)) ? 'path' : 'path (it was already filed here)' };
         }
         key = p.id;
@@ -1462,6 +1466,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
         const m = await projects.findProjectByCode(s, { remote: a.remote, path: a.path, subdir: a.subdir, branch: a.branch, machine: mach });
         if (!m.matched) {
           return {
+            ...hookIds,
             unmatched: true,
             candidates: m.candidates,
             ...(a.folder ? await onThisPc(a.folder) : {}),
@@ -1553,10 +1558,11 @@ export function createMcpServer(ctx: Ctx): McpServer {
     handler(async a => {
       const ident = identOf('slot', [a]);
       const rec = requestContext().identity ?? (a.parent ? await identityOf(s, a.parent) : null);
-      const name = (await factsOf(s, ident, a, { record: rec, want: ['machine'] })).machine;
+      // A subagent whose parent has no record (an old key-path copy) takes the computer from the parent's presence row.
+      const name = (await factsOf(s, !rec && a.parent ? { ...ident, session: a.parent } : ident, a, { record: rec, want: ['machine'] })).machine;
       if (!name) throw new InputError(NO_COMPUTER);
       const mach = await resolveMachine(s, name);
-      if (mach.ambiguous) throw new InputError(`More than one of your computers has reported the name "${name}". Pass the computer's Work OS name (Claude › Setup › Computers) as machine.`);
+      if (mach.ambiguous) throw new InputError(`More than one of your computers has reported the name "${name}": give one of them its own name in Claude › Setup › Computers, then try again.`);
       const key = machineKey(s.userId, mach);
       const noSession = !ident.session;
       if (a.action === 'release') {

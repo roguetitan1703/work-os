@@ -11,7 +11,6 @@
 //                 WORK_OS_URL (default: the worker config's baseUrl). The only way for a PC without the worker, and
 //                 the fallback on a PC with one when the worker gives no brief (folder not linked, key refused, no
 //                 network). That session has no token, so it sends no state events.
-import { hostName } from './config.mjs';
 import { identityKey, identityOf } from './hook-identity.mjs';
 import { MAX_BRIEF, SESSION_TOKEN_RE, agentStart, cut, deps, folderCandidates, whereOf, readProc, frameInbox, git, keepProc, mcpCall, pruneOld, quickProcess, renewToken, postAgent, quietPath, readKept, readMarker, updateMarker, keepToken, withinDeadline, repoFacts, run, sizeOf, statusHash, str, unfiledText, workerHome, writeMarker } from './hook-lib.mjs';
 
@@ -45,7 +44,7 @@ function unfiledAnswer(sid, input, cwd, remote, folders, candidates, silent = fa
     return null;
   }
   if (sid) writeMarker(sid, { ...(transcriptOf(input) ? { transcript: transcriptOf(input), ident: identityKey(identityOf(transcriptOf(input))) } : {}), status: statusHash(cwd), offset: sizeOf(input.transcript_path), stopped: true, unfiled: true, folder, path: cwd, ...(reports ? { hadToken: true } : {}), ...(oldServer ? { oldServer: true } : {}), ...(ccIds ? { ccIds: true } : {}), ...(session ? { wos: session } : {}), ...presence });
-  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: unfiledText({ path: cwd, remote, folder, machine: hostName(), candidates, worker: !!workerHome(), session }) } };
+  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: unfiledText({ path: cwd, remote, folder, candidates, worker: !!workerHome(), session }) } };
 }
 
 /** The transcript path of a hook input, or ''. */
@@ -112,7 +111,7 @@ async function startBrief(input) {
     else if (!r) return null;
   } else if (a?.unfiled) unfiled = {};
   else return null;
-  if (unfiled) return unfiledAnswer(sid, input, cwd, remote, folders, unfiled.candidates, false, !!a?.oldServer, a?.session, !!a?.ccIds);
+  if (unfiled) return unfiledAnswer(sid, input, cwd, remote, folders, unfiled.candidates, false, !!a?.oldServer, a?.session, !!(a?.ccIds || r?.ccIds));
   if (!r || r.unmatched || !r.project) return null;
   if (sid) briefMarker(sid, input, cwd, old, r, reports, a?.brief ? a.dispatched : undefined, a?.brief ? a : {});
   return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: formatBrief(r, { delivers: reports }) } };
@@ -285,7 +284,7 @@ export async function startCheck(cwd) {
     if (!hasKey) return { ...no(why, tried ? 'worker' : null), ...(unfiled ? { unfiled, ...(folders[0] ? { folder: folders[0] } : {}) } : {}) };
     const fail = {};
     const text = await mcpCall('start_work', run.project ? { ...where, project: run.project } : where, fail);
-    if (!text && fail.network) return no(`network: ${fail.network}`);
+    if (!text && fail.network) return no(`${why ? why + '; and ' : ''}network: ${fail.network}`);
     if (!text) return no(`${why ? why + '; and ' : ''}WORK_OS_KEY did not get a brief (key refused or not valid, or no network)`, 'key');
     let r; try { r = JSON.parse(text); } catch { return no('start_work answered something unreadable', 'key'); }
     return r?.project ? { ok: true, via: 'key', project: r.project.name } : { ...no('this folder is not filed in Work OS: no project owns it', 'key'), unfiled: r?.quiet ? 'quiet' : 'unfiled' };

@@ -33,5 +33,5 @@ export async function machineNames(s: Scope, machine: string | null | undefined)
   if (!m) return [];
   const { device } = pickDevice(await liveDevices(s), m, s.userId);
   if (!device) return [m];
-  return [...new Set([m, cleanMachine(device.name), ...(device.hosts ?? []).map(cleanMachine)].filter(Boolean))];
+  return [...new Set([m, cleanMachine(device._id), cleanMachine(device.name), ...(device.hosts ?? []).map(cleanMachine)].filter(Boolean))];
 }

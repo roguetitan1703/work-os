@@ -265,7 +265,7 @@ test('the key path (no worker): an unmatched answer prints the unfiled text with
     const out = text(await repoHook.main('session-start', JSON.stringify({ session_id: 'k1', cwd: path.join(app, 'src'), transcript_path: transcript })));
     assert.match(out, /not filed in Work OS/);
     assert.match(out, /Suggestions: Alpha \(same remote\), Beta\./);
-    assert.ok(/start_work \{ project: "<name>", path: ".*", machine: ".*", link: true \}/.test(out), 'no folder id on a PC without the worker: path and machine');
+    assert.ok(/start_work \{ project: "<name>", path: ".*", link: true \}/.test(out) && !/machine/.test(out), 'no folder id on a PC without the worker: path only, the computer is the session\'s');
     assert.equal(marker('k1').unfiled, true);
     mode = 'keyquiet';
     assert.equal(await repoHook.main('session-start', JSON.stringify({ session_id: 'k2', cwd: path.join(app, 'src'), transcript_path: transcript })), '');
@@ -311,7 +311,7 @@ test('the prompt hook: a folder the worker has no id for gets a reminder that na
   assert.match(still, /Claude › Setup › Computers/);
   assert.ok(!/link: true/.test(still));
   assert.equal(lib.unfiledReminder('idApp001', true).includes('folder: "idApp001"'), true, 'with a folder id the reminder still names the folder call');
-  assert.equal(lib.unfiledReminder(null, false).includes('path, machine'), true, 'without the worker (cloud) a path link is still offered');
+  assert.equal(lib.unfiledReminder(null, false).includes('path, link'), true, 'without the worker (cloud) a path link is still offered');
 });
 
 test('unfiledText: without the worker a folder with no id still offers the path link; with the worker it does not', () => {

@@ -50,5 +50,7 @@ export async function factsOf(s: Scope, ident: Ident, typed: FactFields = {}, op
   const open = (opts.want ?? ['machine', 'model', 'account']).some(k => !first[k]);
   if (!open) return first;
   const row = await presentRow(s, ident);
-  return chooseFacts({ ...src, row: row ? { machine: row.machine, model: row.model, account: row.account } : null });
+  // Only a row a hook wrote (it has the hook protocol or the device's name) holds facts: a typed value stored before S5 on any other row is not read back.
+  const hooked = !!row && (row.hook !== undefined || !!row.machineName);
+  return chooseFacts({ ...src, row: row && hooked ? { machine: row.machine, model: row.model, account: row.account } : null });
 }
