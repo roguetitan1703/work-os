@@ -16,7 +16,7 @@ fs.mkdirSync(SP, { recursive: true });
 // The entry the phone card's Try it taps: the third (the card shows three); its page is the entry's href in lib/whats-new.ts.
 const TRY = () => ALL[2];
 const TRY_PATH = () => new RegExp(`id: '${TRY()}',[^}]*?href: '([^']+)'`).exec(fs.readFileSync(new URL('../../lib/whats-new.ts', import.meta.url), 'utf8'))?.[1];
-const TRY_ONLY = () => TRY_PATH()?.split('?')[0]; // the href may carry a query (/review?view=activity); the URL's pathname has none
+const TRY_AT = u => u.pathname + u.search; // the href may carry a query (/review?view=activity): compare it whole, so a link on the wrong tab fails
 const settle = (p, ms = 700) => p.waitForTimeout(ms);
 const seenOf = async () => (await rawDb.collection('settings').findOne({ _id: `profile:${ME.userId}` }))?.whatsNewSeen ?? [];
 const resetSeen = () => rawDb.collection('settings').updateOne({ _id: `profile:${ME.userId}` }, { $unset: { whatsNewSeen: '' } });
@@ -71,8 +71,8 @@ try {
       // Try it marks that one seen and goes there
       // (the second entry: its card is one of the three on the phone)
       await card.locator(`[data-whats-new-try="${TRY()}"]`).tap();
-      await p.waitForURL(u => u.pathname === TRY_ONLY(), { timeout: 10000 });
-      check(`Try it: opens where the feature lives (${TRY_PATH()})`, new URL(p.url()).pathname === TRY_ONLY());
+      await p.waitForURL(u => TRY_AT(u) === TRY_PATH(), { timeout: 10000 });
+      check(`Try it: opens where the feature lives (${TRY_PATH()})`, TRY_AT(new URL(p.url())) === TRY_PATH());
       check('Try it: marks only that entry seen', JSON.stringify(await seenOf()) === JSON.stringify([TRY()]), JSON.stringify(await seenOf()));
       await p.goto(B + '/today'); await settle(p);
       const ids2 = await p.locator('[data-section="whats-new"]:visible [data-whats-new]').evaluateAll(els => els.map(e => e.getAttribute('data-whats-new')));

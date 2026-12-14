@@ -2,7 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { cache } from 'react';
 import type { Document } from 'mongodb';
-import { signalSessions } from '../live';
+import { askerIsOff, handAnswer } from './deliver';
 import { requestContext } from '../request-context';
 import type { HandInResult } from '../types';
 import { inTransaction, nextSeq, type DeclutterNeed, type NeedDoc, type TaskDoc, type NeedKind, type NeedOption, type NeedStatus, type NeedWord } from '../db';
@@ -532,38 +532,8 @@ export async function answerNeed(s: Scope, id: string, answer: { option: string;
     if (fresh) Object.assign(answered, { order: fresh.order });
   }
   // The session that asked is usually waiting on exactly this: tell it, if it sits idle waiting for a message (lib/data/deliver.ts).
-  if (answered.from.session && 'userId' in answered.from.actor) {
-    const to = await handToHolder(s.orgId, answered).catch(() => null);
-    signalSessions(s.orgId, [`${answered.from.actor.userId}:${to ?? answered.from.session}`]);
-  }
+  if (answered.from.session && 'userId' in answered.from.actor) await handAnswer(s.orgId, answered).catch(() => undefined);
   return answered;
-}
-
-/** The asking session is off (no presence row on the project, or it reads off). */
-async function askerIsOff(c: Collections, projectId: string, userId: string, session: string, now: number): Promise<boolean> {
-  const rows = await c.presence.find({ projectId, userId, session }).limit(5).toArray();
-  return rows.every(r => presenceState(r, { now }).state === 'off');
-}
-
-/**
- * A Need answered while the session that asked it is off: if the project's Now holder is a session of the same person that is on
- * (never a dispatched run), the answer goes to that session once (deliver.ts reads `handedTo`). Returns that session id, else null.
- * Same person only; a Need whose pick_up already moved it names the new asker, which is on, so it never comes here.
- */
-async function handToHolder(orgId: string, n: Need): Promise<string | null> {
-  const fromSession = n.from.session;
-  if (!fromSession || !('userId' in n.from.actor) || !n.from.actor.userId) return null;
-  const userId: string = n.from.actor.userId;
-  const c = await orgWide(orgId);
-  const now = Date.now();
-  if (!(await askerIsOff(c, n.projectId, userId, fromSession, now))) return null;
-  const st = await c.states.findOne({ _id: n.projectId }, { projection: { now: 1 } });
-  const key = st?.now?.hold?.key;
-  if (!key || !key.startsWith(`${userId}:`)) return null;
-  const holder = await c.presence.findOne({ projectId: n.projectId, userId, key: key.slice(userId.length + 1) });
-  if (!holder || holder.dispatched || !holder.session || holder.session === n.from.session || presenceState(holder, { now }).state === 'off') return null;
-  const r = await c.needs.updateOne({ _id: n.id, status: 'answered', handedTo: { $exists: false }, briefedAt: { $exists: false } }, { $set: { handedTo: holder.session } });
-  return r.modifiedCount ? holder.session : null;
 }
 
 const LATE_ANSWER_DAYS = 14;
@@ -582,7 +552,7 @@ export async function takeOffAskerNeeds(s: Scope, projectId: string, me: { sessi
     .limit(30)
     .toArray();
   const off: NeedDoc[] = [];
-  for (const d of docs) if (await askerIsOff(c, projectId, s.userId, d.from.session!, now)) off.push(d);
+  for (const d of docs) if (await askerIsOff(s.orgId, projectId, s.userId, d.from.session!, now)) off.push(d);
   const take = off.slice(0, 5);
   if (!take.length) return { lines: [], more: 0 };
   const { timezoneOf } = await import('../profile');
@@ -792,7 +762,7 @@ export async function withdrawNeed(s: Scope, id: string, by: Withdrawer = 'app')
     if (cur && !mine && by !== 'app' && cur.status === 'open' && cur.from.word !== 'person' && cur.kind !== 'review' && cur.from.word === by.word && by.session && cur.from.session && cur.from.session !== by.session && (!cur.from.keyId || cur.from.keyId === by.keyId) && !by.dispatched) {
       const o = await orgWide(s.orgId);
       const mineRows = await o.presence.find({ userId: s.userId, session: by.session }).limit(5).toArray();
-      if (!mineRows.some(r => r.dispatched) && (await askerIsOff(o, cur.projectId, s.userId, cur.from.session, Date.now()))) mine = true;
+      if (!mineRows.some(r => r.dispatched) && (await askerIsOff(s.orgId, cur.projectId, s.userId, cur.from.session, Date.now()))) mine = true;
     }
     if (!cur || !mine) throw new NotFoundError('That Need does not exist, or you did not ask it.');
     if (cur.status === 'answered') throw new InputError(await answeredText(s, cur));

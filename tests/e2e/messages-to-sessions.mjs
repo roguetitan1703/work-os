@@ -117,7 +117,7 @@ try {
   const self = await mcpH(kA, 'send_message', { to: ME.userId, project: 'M2S Project', kind: 'fyi', body: 'x' });
   check('a message cannot go to yourself as a person', self.isError, self.text.slice(0, 160));
 
-  // Migration step 1 (M0): the note never promises a wake; an ended row's note says it gets it at its next turn if it is still open
+  // Migration step 1 (M0): the note never promises a wake; an ended row's note says it gets it when it starts again
   await ev(tok, { event: 'stop' });
   for (const min of [20, 60, 90, 180]) {
     const then = new Date(Date.now() - min * 60_000);
@@ -127,7 +127,7 @@ try {
   }
   await ev(tok, { event: 'end' });
   const nEnd = await must(kA, 'send_message', { to: sid, kind: 'request', body: 'note check ended', session: pSid });
-  check('the note for an ended row never says "wakes it" and says it gets it "if it is still open"', !/wakes it/.test(nEnd.target ?? '') && /if it is still open/.test(nEnd.target ?? ''), String(nEnd.target).slice(0, 240));
+  check('the note for an ended row never says "wakes it" and says it gets it when it starts again', !/wakes it/.test(nEnd.target ?? '') && /off, it ended; it gets this when it starts again/.test(nEnd.target ?? ''), String(nEnd.target).slice(0, 240));
 } catch (e) {
   check('messages-to-sessions (error)', false, e?.stack || String(e));
 }
