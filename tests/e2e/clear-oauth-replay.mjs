@@ -239,8 +239,8 @@ try {
   const mb5 = await oauthCall(chat, 'ask', { project: P, kind: 'question', ask: 'clr-b2 question?', session: S });
   const m6 = await col('messages').findOne({ _id: mail6.json?.id });
   check('b2 a chat typing S (placed on P) does not mark S\'s messages seen', !!m6 && !(m6.seenBy ?? []).includes(`${U}:${S}`) && !/clr-b2-mail/.test(mb2.text), `${mb1.text.slice(0, 100)} ${mb2.text.slice(0, 100)} ${JSON.stringify(m6?.seenBy)}`);
-  const kDoing = await col('presence').find({ userId: U, _id: { $regex: ':k:oauth_' }, 'doing.ref': b2ref }).toArray();
-  check('b2 the chat\'s set_doing landed on the chat\'s own k: row (no session of its own), not on S', !mb3.isError && kDoing.length === 1 && !kDoing[0].session && !(await col('presence').findOne({ session: S, 'doing.ref': b2ref })), `${mb3.text.slice(0, 120)} ${JSON.stringify(kDoing.map(r => [r._id, r.session]))}`);
+  const kDoing = await col('presence').find({ userId: U, _id: { $regex: ':k:oauth_' }, 'doing.taskId': (await col('tasks').findOne({ title: 'clr-b2-task' }))?._id }).toArray();
+  check('b2 the chat\'s set_doing landed on the chat\'s own k: row (no session of its own), not on S', !mb3.isError && kDoing.length === 1 && !kDoing[0].session && !(await col('presence').findOne({ session: S, 'doing.taskId': (await col('tasks').findOne({ title: 'clr-b2-task' }))?._id })), `${mb3.text.slice(0, 120)} ${JSON.stringify(kDoing.map(r => [r._id, r.session]))}`);
   const needB = await col('needs').findOne({ ask: 'clr-b2 question?' });
   check('b2 ...nor writes on S\'s rows: S\'s row is unchanged, no doing, no new row of S, no Need asked as S', JSON.stringify(await col('presence').findOne({ _id: `${U}:s:${S}:${pidP}` })) === rowSb && (await col('presence').countDocuments({ session: S })) === idsB && !mb4.json?.session?.startsWith?.(S) && mb4.json?.session !== S && (!needB || needB.from?.session !== S), `${mb3.text.slice(0, 100)} | ${mb4.text.slice(0, 120)} | ${JSON.stringify(needB?.from)}`);
 
@@ -263,15 +263,16 @@ try {
   check('r ...and its Claude Code id still names it', !rNew2.isError && rNew2.json?.session === SN, rNew2.text.slice(0, 160));
 
   // r2. the brief's sessionNote follows the session's hook protocol: a hook below 7 injects nothing, so its model is told to pass the id; protocol 7 passes nothing
+  const wk7 = await rpc(MCP, 'start_work', { project: P, session: uid() }, { 'x-work-os-hook': '7' });
   const wk6 = await rpc(MCP, 'start_work', { project: P, session: uid() }, { 'x-work-os-hook': '6' });
   check('r2 a protocol 6 start\'s brief.sessionNote says to pass the session id', !wk6.isError && /Pass this session id as session/.test(wk6.json?.sessionNote ?? '') && !/pass nothing/.test(wk6.json?.sessionNote ?? ''), (wk6.json?.sessionNote ?? wk6.text).slice(0, 200));
-  check('r2 a protocol 7 start\'s brief.sessionNote says the hook puts the id into every call', /hook puts your session id/.test(wk.json?.sessionNote ?? ''), (wk.json?.sessionNote ?? wk.text).slice(0, 200));
+  check('r2 a protocol 7 start\'s brief.sessionNote says the hook puts the id into every call', /hook puts your session id/.test(wk7.json?.sessionNote ?? ''), (wk7.json?.sessionNote ?? wk7.text).slice(0, 200));
   check('r2 the model\'s own start_work (no header) is told by its record\'s start protocol: 6 pass the id, 7 pass nothing', /Pass this session id as session/.test(rOld.json?.sessionNote ?? '') && /hook puts your session id/.test(rNew2.json?.sessionNote ?? ''), `${(rOld.json?.sessionNote ?? rOld.text).slice(0, 100)} | ${(rNew2.json?.sessionNote ?? rNew2.text).slice(0, 100)}`);
 
   // r3. an old hook on the key path (protocol 5: it sends no session, the server makes an id with no record) plus the OAuth MCP entry: the model types that id over OAuth and it is that session
   const wk5 = await rpc(MCP, 'start_work', { project: P }, { 'x-work-os-hook': '5' });
   const U5 = wk5.json?.session;
-  const d5 = await oauthCall(oauth, 'set_doing', { task: tref, session: U5 });
+  const d5 = await oauthCall(oauth, 'set_doing', { task: (await must(MCP, 'add_task', { title: 'clr-r3-task', project: P })).created?.ref, session: U5 });
   const row5 = U5 ? await col('presence').findOne({ userId: U, session: U5, doing: { $exists: true } }) : null;
   check('r3 an old key-path hook start (no record) + its id typed over OAuth: accepted as that session (the doing is on its row, not No session id)', !!U5 && !d5.isError && !/No session id/.test(d5.text) && !!row5, `${U5} ${d5.text.slice(0, 160)}`);
 
