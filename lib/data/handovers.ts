@@ -5,7 +5,8 @@ import type { Actor } from '../types';
 import { isMember } from '../people';
 import { InputError } from './errors';
 import { writeNote } from './notes';
-import { moveSession, type MoveResult } from './pickup';
+import type { MoveResult } from './pickup';
+import { move as moveHoldings } from '../session/holdings';
 
 // A handover (docs/flows/agent-system.md 5.5, built in H5): the note a session leaves for the next one when it stops
 // (end_work). A project note with the `handover` field; one per (project, title, writer), rewritten whole each time. It
@@ -87,7 +88,7 @@ async function pickUpWork(s: Scope, projectId: string, by: string, from: string,
   try {
     const c = await scoped(s);
     const [a, b] = await Promise.all([c.presence.findOne({ projectId, userId: by, key: from }), c.presence.findOne({ projectId, userId: s.userId, key: to })]);
-    if (a && b) await moveSession(s, projectId, a, b, Date.now(), { handoverAt });
+    if (a && b) await moveHoldings(s, projectId, a, b, { why: 'pickup', handoverAt });
   } catch {
     // the handover is still shown; the sweep hands the work on later
   }
@@ -162,7 +163,7 @@ export async function pickUpHandover(s: Scope, projectId: string, noteId: string
   if (h.session) {
     const [a, b] = await Promise.all([c.presence.findOne({ projectId, userId: h.by, key: h.session }), c.presence.findOne({ projectId, userId: s.userId, key: o.me })]);
     // The hold limit counts from when the writer wrote it (handover.at), never from updatedAt, which every edit and the pick-up line move.
-    if (a && b) move = await moveSession(s, projectId, a, b, Date.now(), { handoverAt: h.at ?? d.createdAt });
+    if (a && b) move = await moveHoldings(s, projectId, a, b, { why: 'pickup', handoverAt: h.at ?? d.createdAt });
   }
   if (!again && move && !move.moved && move.reason === 'busy') {
     // The writer is still working: leave the handover unclaimed so a later pick-up can move its work.
@@ -204,13 +205,6 @@ export async function archivePickedUp(s: Scope, projectId: string, me: string, k
     out.push(d._id);
   }
   return out;
-}
-
-/** Open Needs this session asked on the project (what end_work lists as left over; it withdraws none). */
-export async function openNeedsOf(s: Scope, projectId: string, row: { session?: string; agent: string }): Promise<{ ref: number; to: string; kind: string; ask: string }[]> {
-  const q = { status: 'open' as const, projectId, 'from.actor.userId': s.userId, ...(row.session ? { 'from.session': row.session } : { 'from.session': { $exists: false }, 'from.actor.agent': row.agent }) };
-  const docs = await (await scoped(s)).needs.find(q as never, { projection: { ref: 1, to: 1, kind: 1, ask: 1 } }).sort({ createdAt: 1 }).limit(10).toArray();
-  return docs.map(d => ({ ref: d.ref, to: d.to, kind: d.kind, ask: d.ask }));
 }
 
 /** The feed row of an ended session: the friction line (and the handover id) on the project's State. */

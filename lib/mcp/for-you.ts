@@ -6,7 +6,7 @@ import { frameLine, unreadAddressed, unreadFor, unreadLine, type MessageOut } fr
 import { memberNames } from '../people';
 import { answeredNeedsSince, newNeedsForMe } from '../data/needs';
 import { ordersChangesFor } from '../data/orders';
-import { holdsOf } from '../data/nudges';
+import { holdsOf } from '../session/holdings';
 import { stateOfProject } from '../data/states';
 import type { ToolName } from './docs';
 

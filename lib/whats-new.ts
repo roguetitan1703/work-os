@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'holdings-lapse',
+    date: '2026-12-15',
+    title: 'A gone session no longer holds Now',
+    line: 'When the session holding Now has been off for 30 minutes, the project header says it is gone and Now is free to take; a message to the project still reaches it and tells the sender nobody is on it.',
+    where: 'A project page, the header above the State',
+    href: '/projects',
+  },
+  {
     id: 'computer-name-not-hostname',
     date: '2026-12-15',
     title: "Sessions show the computer's Work OS name, not its hostname",

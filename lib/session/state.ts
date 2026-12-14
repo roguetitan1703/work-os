@@ -81,6 +81,9 @@ export async function state(org: string | Scope, rows: PresenceDoc[], o: { now?:
   return out;
 }
 
+/** A row last seen before this may be gone (the 30 minute window lives here only): a query prefilter for the sweep; state() says who is gone. */
+export const goneCutoff = (now: number): Date => new Date(now - GONE_MIN * 60_000);
+
 /**
  * The rows that match `filter` and may be alive (seen in the last 24 hours), with their state, those that are not off. Only this
  * module holds the 30 minute window. `filter` is a query on the presence collection; this calls no key-type test itself.
