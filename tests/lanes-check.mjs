@@ -69,6 +69,7 @@ check('Now held text', nowHeldText({ label: 'Builder A', person: 'Om', state: 'w
 check('Line held text', lineHeldText({ id: 'ab12', text: 'Ship it', label: 'Builder A', state: 'working', ref: 12, nowHolder: 'Lead' }) ===
   'Next line ab12 "Ship it" is held by "Builder A" (working, on #12). Nothing was written. That session, the Now holder "Lead" or a person in the app can finish or edit it; add_next a new line, or send_message "Builder A".');
 check('Line held text: long text cut, no ref', lineHeldText({ id: 'x', text: 'y'.repeat(100), label: 'B', state: 'idle' }).includes(`"${'y'.repeat(60)}…"`) && !lineHeldText({ id: 'x', text: 'y', label: 'B', state: 'idle' }).includes(', on #'));
+check('Line held text: a gone Now holder says to take Now once that session is not working', lineHeldText({ id: 'x', text: 'y', label: 'B', state: 'working', nowGone: 'Lead' }).includes('take it with set_now once that session is not working'));
 check('Dispatched text', dispatchedText({ label: 'Worker', state: 'working', ref: 12 }) ===
   'A dispatched run never sets Now (held by "Worker", working). log_progress on #12, hand_in when done, or add_next.');
 

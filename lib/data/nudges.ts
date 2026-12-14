@@ -29,7 +29,8 @@ export async function freeLines(s: Scope, state: Pick<StateDoc, 'next'>, row: Pi
   const cands = state.next.filter(l => !l.waitsOn);
   if (!cands.length || !row.projectId) return [];
   // Who holds a line is the owner's answer (lib/session/holdings.ts), judged with the worker's evidence; it loads only the rows the holds name.
-  const hs = await holders(s, row.projectId, { next: state.next, later: [] });
+  // Only the holds matter here, so the lines go without their task ref (holders would read tasks and doers for it).
+  const hs = await holders(s, row.projectId, { next: state.next.filter(l => l.hold).map(({ ref: _ref, ...l }) => l), later: [] });
   const free = cands.filter(l => {
     if (!l.hold) return true;
     const h = hs.line({ hold: l.hold }).holder;

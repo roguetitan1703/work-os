@@ -93,7 +93,7 @@ export function nowHeldText(h: { label: string; person: string; state: string; a
 export function lineHeldText(l: { id: string; text: string; label: string; state: string; ref?: number; nowHolder?: string; nowGone?: string }): string {
   const text = l.text.length > 60 ? `${l.text.slice(0, 60)}…` : l.text;
   const on = l.ref != null ? `, on #${l.ref}` : '';
-  if (l.nowGone) return `Next line ${l.id} "${text}" is held by "${l.label}" (${l.state}${on}). Nothing was written. That session or a person in the app can finish or edit it. Now is free to take (its holder "${l.nowGone}" is gone): take it with set_now to edit the line, or add_next a new line, or send_message "${l.label}".`;
+  if (l.nowGone) return `Next line ${l.id} "${text}" is held by "${l.label}" (${l.state}${on}). Nothing was written. That session or a person in the app can finish or edit it. Now is free to take (its holder "${l.nowGone}" is gone): take it with set_now once that session is not working, then edit the line, or add_next a new line, or send_message "${l.label}".`;
   const holder = l.nowHolder ? `the Now holder "${l.nowHolder}"` : 'the Now holder';
   return `Next line ${l.id} "${text}" is held by "${l.label}" (${l.state}${on}). Nothing was written. That session, ${holder} or a person in the app can finish or edit it; add_next a new line, or send_message "${l.label}".`;
 }

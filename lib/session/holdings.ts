@@ -57,6 +57,8 @@ export type Holders = {
   now: NowHolder | null;
   /** The session that holds a line while in force (the task's doer, else the stored hold, not gone), with the rows that count for the line. */
   line(l: Pick<StateLine, 'ref' | 'hold'>): { holder: HeldRow | null; rows: HeldRow[]; busy: boolean };
+  /** The same answers with more lines loaded (a Parked line is not in next or later: its task's doer and its hold are read now). */
+  with(extra: StateLine[]): Promise<Holders>;
 };
 
 /**
@@ -69,7 +71,8 @@ export async function holders(s: Scope, projectId: string, doc: { now?: StateDoc
   const nowHold = doc?.now?.hold;
   const keys = new Set<string>([...(nowHold ? [nowHold.key] : []), ...lines.flatMap(l => (l.hold ? [l.hold.key] : []))]);
   const refs = [...new Set(lines.flatMap(l => (l.ref != null ? [l.ref] : [])))];
-  if (!keys.size && !refs.length) return { now: null, line: () => ({ holder: null, rows: [], busy: false }) };
+  const withMore = (extra: StateLine[]) => holders(s, projectId, doc ? { now: doc.now, next: [...doc.next, ...extra], later: doc.later } : { next: extra, later: [] }, o);
+  if (!keys.size && !refs.length) return { now: null, line: () => ({ holder: null, rows: [], busy: false }), with: withMore };
   const c = await scoped(s);
   const [heldDocs, taskDocs] = await Promise.all([
     keys.size ? c.presence.find({ projectId, $or: [...keys].map(splitKey) } as never).sort({ lastSeen: -1 }).limit(300).toArray() : Promise.resolve([] as PresenceDoc[]),
@@ -101,6 +104,7 @@ export async function holders(s: Scope, projectId: string, doc: { now?: StateDoc
     : null;
   return {
     now: nowOut,
+    with: withMore,
     line: l => {
       const mine = rows.filter(r => (l.ref != null && r.ref === l.ref) || (l.hold && byKey.get(l.hold.key)?._id === r._id));
       const holder = lineHolder(l, mine, r => r.ref);

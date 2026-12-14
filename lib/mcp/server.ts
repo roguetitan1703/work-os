@@ -1851,10 +1851,8 @@ export function createMcpServer(ctx: Ctx): McpServer {
       ws = ws.slice(0, 30);
       // Which row is its project's lead session (the one send_message {project} with no to reaches; hooks review, addendum A).
       const leads = new Set<string>();
-      for (const pid of [...new Set(ws.map(w => w.project?.id).filter((x): x is string => !!x))].slice(0, 15)) {
-        const lead = await messageData.leadOf(s, { _id: pid }).catch(() => null);
-        if (lead) leads.add(lead.row.userId === s.userId ? lead.row._id : opaqueId(lead.row._id));
-      }
+      const found = await Promise.all([...new Set(ws.map(w => w.project?.id).filter((x): x is string => !!x))].slice(0, 15).map(pid => messageData.leadOf(s, { _id: pid }).catch(() => null)));
+      for (const lead of found) if (lead) leads.add(lead.row.userId === s.userId ? lead.row._id : opaqueId(lead.row._id));
       const now = Date.now();
       return {
         sessions: ws.map(w => ({
