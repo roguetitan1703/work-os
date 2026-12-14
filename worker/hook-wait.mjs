@@ -83,6 +83,10 @@ export async function wait(input, g = gate('wait', input)) {
       if (stop.signal.aborted || gone()) return null; // it ended while the poll was open: a wake that still came is not printed
       if (sent && r?.status === 200) updateMarker(sid, (k) => { const left = Array.isArray(k.ack) ? k.ack.filter((id) => !sent.includes(id)) : []; if (left.length) k.ack = left; else delete k.ack; return k; });
       if (!holds(sid, lock)) return null;
+      if (r?.status === 401) { // another hook process of this session may have renewed already: use its token first
+        const kept = readKept(sid);
+        if (kept && kept !== token) { token = kept; continue; }
+      }
       if (r?.status === 401 && !renewed) { // the token ran out while the wait was open: renew and ask again (a 200 resets this, so a second expiry renews again)
         const t2 = await renewToken(sid);
         if (t2) { renewed = true; token = t2; continue; }
