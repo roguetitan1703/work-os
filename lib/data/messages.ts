@@ -184,11 +184,13 @@ export async function sendMessage(
   const toLabel = target.kind === 'session' ? target.rows[0].label || target.rows[0].ai : target.kind === 'reply' ? target.toLabel : undefined;
   // The wake chain: an agent's word carries the chain of the turn it was sent in plus one (docs/flows/agent-system.md 16.12); a person's, the app's and chat's word start at 0.
   let chain = 0;
+  let noSession = !from.session;
   if (from.word === 'agent' && from.session) {
     // The highest chain across every row of this session (it may have a row on another project): a row with chain 0 cannot hide a higher one.
     const rows = await c.presence.find({ userId: s.userId, session: from.session }, { projection: { turnChain: 1 } }).limit(20).toArray();
     // No row at all: the turn cannot be shown, so this word counts as the end of the chain and never wakes.
     chain = rows.length ? Math.min(9, Math.max(0, ...rows.map(r => (r.turnChain ?? -1) + 1))) : WAKE_CHAIN_MAX;
+    if (!rows.length) noSession = true; // the same word as a message from no session: nothing shows which turn it was sent in
   } else if (from.word === 'agent' && o.via !== 'discord-issue') chain = WAKE_CHAIN_MAX; // names no session: the same (a Discord issue starts a chain)
   const doc: MessageDoc = {
     _id,
@@ -221,14 +223,15 @@ export async function sendMessage(
   await c.messages.insertOne(doc);
   // The feed says a message came, never what it says (the body stays with its reader): placed like the message.
   const actor = from.actor ?? (from.word === 'person' ? userActor(s.userId) : agentActor('claude', s.userId));
-  await logChange(c, doc, actor, 'message_sent', { subject: { kind: 'message', id: _id, title: input.kind }, ...(project ? { projectId: project._id } : {}), at: doc.at });
-  const sending: Sending = { kind: input.kind, direct: toSids.length > 0, chain, ...(!from.session && chain >= WAKE_CHAIN_MAX ? { noSession: true } : {}), ...(o.wakes ? { wakes: true } : {}) };
+  // The message is stored: a failure writing the feed row must not turn it into an error (a retry would send it twice).
+  await logChange(c, doc, actor, 'message_sent', { subject: { kind: 'message', id: _id, title: input.kind }, ...(project ? { projectId: project._id } : {}), at: doc.at }).catch(err => console.error('[send_message] feed', err instanceof Error ? err.name : 'error'));
+  const sending: Sending = { kind: input.kind, direct: toSids.length > 0, chain, ...(noSession && chain >= WAKE_CHAIN_MAX ? { noSession: true } : {}), ...(o.wakes ? { wakes: true } : {}) };
   let note: string;
   // The rows the message goes to (a reply: the sessions it goes back to, whoever owns them), by key; labels only.
   const rows = target.kind === 'session' ? target.rows : (await c.presence.find({ projectId: project?._id ?? null, $or: toSids.map(k => { const i = k.indexOf(':'); return { userId: k.slice(0, i), key: k.slice(i + 1) }; }) }).sort({ lastSeen: -1 }).limit(200).toArray()).filter(r => toSids.includes(rowKey(r)));
   // send (lib/data/deliver.ts) signals an idle session waiting for a message (no data in it; it reads through its own door) and words the note; every kind may wake it, within the wake caps.
   // The message is stored: a failure reading the state must not turn it into an error (a retry would send it twice).
-  const sent = await send(s, sending, rows, toSids).catch(() => [...new Set(rows.map(r => r.label || r.ai))].slice(0, 5).map(n => `${n}: state unknown`).join('; '));
+  const sent = await send(s, sending, rows, toSids).catch(err => { console.error('[send_message] state', err instanceof Error ? err.name : 'error'); return [...new Set(rows.map(r => r.label || r.ai))].slice(0, 5).map(n => `${n}: state unknown`).join('; '); });
   note = rows.length ? sent : 'that session is gone; it gets this if it starts again';
   const n = new Set(rows.map(rowKey)).size;
   if (target.kind === 'session' && n > 1) note = `reaches ${n} sessions: ${note}`;
