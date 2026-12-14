@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 369. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 370. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -124,7 +124,8 @@ Copy of the Work OS state, version 369. WORK-STATE.md is a copy of the State, wr
 - e2e hook-identity fails 2: lib start-args.ts:26 drops the start_work label when the row's labelSource is title.
 - Identity data point (OmSync, m_32afb21b4a07, 22 Nov): one terminal session became 4 list_sessions rows: hook row before the folder was filed, hook row after (machine Victus vs Victus-Knight), and two start_work lanes (Personal, then OmSync) on one address. The SessionStart hook suggested machine 'Victus' while the worker knows 'Victus-Knight'; the first lane can't be closed without a State in Personal. Om: one session = one identity, no PC name asked. Feeds the no-sid fix / Groundwork.
 - Missed wake, cause found (prod read 22 Nov): m_32afb21b4a07 was stored with chain 2, so it could never wake anyone. OmSync sent it through its MCP connector, whose presence row has no Claude Code session; with from.session empty, messages.ts:243 gives it the end-of-chain value. Any session whose connector row isn't linked to its hook row can't wake anyone. Same fix as the identity bug (one session = one identity), in Groundwork.
+- Groundwork step 0 (14 Dec): builder B stopped before building: the plans lack a 'Plan review: build' line (builder.md:10), though Om's 22 Nov Decisions closed plan rounds. Adding the line waits on Om's approval; no merge happened yet.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:e8812e1610b9266e5b43dd87556b2184fdfa94ac -->
+<!-- work-os-copy sha1:2e4b8679662922ff3634830c12fb4c6c136b326b -->
