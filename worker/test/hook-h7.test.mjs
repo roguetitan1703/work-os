@@ -258,6 +258,17 @@ test('wait: a wake exits 2 with the text on stderr, records wokeAt, and takes th
   assert.ok(!fs.readdirSync(path.join(home, 'hooks', 'sessions')).some((f) => f.endsWith('.wait')), 'the lock is gone');
 });
 
+test('wait: a wake adds its ids to the ones already waiting to be acknowledged, it does not replace them', async () => {
+  reset();
+  setMarker(SID, { presence: { state: 'idle', at: Date.now(), postedAt: Date.now() } });
+  onWait = () => setMarker(SID, { ack: ['m_1'] }); // a prompt or tool hook printed m_1 while the wait call was open: not sent yet
+  waitAnswers.push({ status: 200, body: { wake: true, text: framed, ack: ['m_2'] } });
+  const p = run('wait', SID);
+  for (let i = 0; i < 600 && lib.run.exitCode !== 2; i++) await new Promise((r) => setTimeout(r, 25)); // until the wake is printed, however slow the machine is
+  await p;
+  assert.deepEqual(marker(SID).ack, ['m_1', 'm_2'], 'm_1 is still to be acknowledged');
+});
+
 test('wait: a wake keeps the ids to acknowledge; the next poll sends them; retryAfter makes it wait that long before asking again', async () => {
   reset();
   setMarker(SID, { presence: { state: 'idle', at: Date.now(), postedAt: Date.now() } });
