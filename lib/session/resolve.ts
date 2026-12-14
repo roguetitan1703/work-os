@@ -8,8 +8,11 @@ import { noIdAnswer } from './no-id';
 
 // Which session a Claude Code call over OAuth belongs to. Claude Code reaches Work OS over OAuth, which carries no session id; the Work OS
 // hook (worker/hook-pre-tool.mjs sessionInput) puts the session's own id into every Work OS call, so the server never guesses. Rules:
-//   given id   Claude Code's client, or a static key that is not a dispatched run: the session record it names (identityOf), or, from
-//              Claude Code's client only, an unlinked row of that id; any other unknown id counts as no id. Any other caller keeps its id as before.
+//   given id   Claude Code's client, or a static key that is not a dispatched run: the session record it names, but only by one of the record's
+//              Claude Code session ids (what the hook injects, worker/hook-pre-tool.mjs sessionInput): that call is the session's own and may move it.
+//              A record id (the one the hook prints, so a model can type it) never names the record: from Claude Code's client it counts as no id, from
+//              a static key it keeps its id as before and writes its own row; neither moves or closes a session record. From Claude Code's client
+//              only, an unlinked row of that id (how: 'unlinked'); any other unknown id counts as no id. Any other caller keeps its id as before.
 //   no id      a static key, another OAuth app or a dispatched run: as before. A claude.ai chat: its connector's session.
 //              Claude Code's client: start_work gets a row of its own that is never Working (unlinked); any other tool has no session (noKey):
 //              no row, no for-you line, no Now hold, and the tools addressed to a session refuse.
@@ -18,7 +21,7 @@ import { noIdAnswer } from './no-id';
 export type Resolved = {
   sid?: string;
   how: 'given' | 'unlinked' | 'chat' | 'none';
-  /** The session record, when the session is one the Work OS hook started (a Claude Code call, or a static key naming one). */
+  /** The session record, when the call is that session's own: it gave one of the record's Claude Code session ids (the hook's injection). Only such a call moves the session. */
   identity?: AgentIdentityDoc;
   /** Claude Code over OAuth with no session id: no session, no row, no hold. */
   noKey?: true;
@@ -47,12 +50,13 @@ export async function resolveCallerSession(s: Scope, caller: Pick<Caller, 'agent
   if (given) {
     if (code || (!oauth && !caller.dispatched)) {
       const identity = await identityOf(s, given);
-      if (identity) return { sid: identity._id, how: 'given', identity };
+      if (identity?.ccSessions.includes(given)) return { sid: identity._id, how: 'given', identity };
+      if (identity && !code) return { sid: given, how: 'given' }; // a typed record id from a static key: its own row as before, never the record
     }
     if (!code) return { sid: given, how: 'given' }; // a static key with no record, a dispatched run, another OAuth app, a chat: as before
     // Claude Code's client, no record: accepted only when it names an unlinked row, so a later start_work on it stays unlinked. Any other row is never adopted.
     const seen = await (await scoped(s)).presence.findOne({ userId: s.userId, session: given, unlinked: true, lastSeen: { $gt: new Date(Date.now() - SEEN_MS) } }, { projection: { _id: 1 } });
-    if (seen) return { sid: given, how: 'given' };
+    if (seen) return { sid: given, how: 'unlinked' };
     // otherwise: as no id
   }
   return noIdAnswer({ oauth, code, dispatched: !!caller.dispatched, chat: caller.agent === 'claude' }, toolName);

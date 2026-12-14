@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { verifyDeviceKey, DEVICE_KEY_PREFIX } from '@/lib/devices';
 import { simulatedStampsAllowed } from '@/lib/cron-at';
-import { placeSession, placementOf } from '@/lib/session/placement';
+import { keepsPlacement, placeSession, placementOf } from '@/lib/session/placement';
 import { hookStart } from '@/lib/session/start-args';
 import { AGENT_TOKEN_PREFIX, createAgentSession, dispatchedOfToken, dispatchedSession, findIdentity, identityById, projectFolderIds, projectRemotes, touchIdentity } from '@/lib/agent-sessions';
 import { normalizeRemote } from '@/lib/data/code-locations';
@@ -203,9 +203,13 @@ export async function POST(req: Request): Promise<Response> {
       };
 
       // The folder decides (case 1); with no folder of a project here the session stays on the project it has (case 2) or is unfiled (case 3).
-      const found = await lookup(s, b, device.id);
+      // Option A (Decision 22 Nov): the folder decides only when a session enters a folder. A start of an existing session record in the folder it already
+      // worked in (compaction, /clear, resume) is not entering one: a readable placement stands even when the folder is linked to another project (start_work
+      // may have placed the session elsewhere; an older hook cannot say it is elsewhere, so it gets the folder's project as before). A new session, or one whose working folder changed, takes the folder's project.
+      let found = await lookup(s, b, device.id);
       let projectId: string | null = found;
       let elsewhere = false;
+      if (found && identity && (hook ?? 1) >= 5 && (await keepsPlacement(s, identity, found, folderKeyOf(device.id, b.path)))) found = null;
       if (!found && identity?.projectId) {
         projectId = await placementOf(s, identity); // null when the person can no longer read it: it then starts with no project
         elsewhere = !!projectId;

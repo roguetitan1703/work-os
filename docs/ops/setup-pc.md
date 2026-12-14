@@ -27,6 +27,8 @@ never touches `~/.claude.json`. If the hook install fails, setup says why and st
 `node "<worker folder>/worker.mjs" hooks install`; the worker folder is `%LOCALAPPDATA%\WorkOS\worker` on Windows and
 `~/.work-os/worker` on macOS (from the repo: `worker/`), and setup's last line prints the full path.
 
+**Rollout of the session id (22 Nov).** The installed hook copy must update, and each live Claude Code session must restart (/clear is not enough), before the hook puts the session's own id into Work OS calls. Until then a Claude Code OAuth call with no id gets "No session id" from `set_doing`, `send_message`, `ask` and `end_work`, and a no-id `start_work` makes an unlinked row. Check `hooks status` for the version, then restart the sessions. Deploy note: `docs/ops/hosting.md` needs nothing extra; tell people to restart their sessions after a deploy of this change.
+
 **Updates come by themselves.** You run the command once per PC. From then on the worker updates itself: at start
 and every 6 hours it asks Work OS for the latest release and installs it only if it is newer and signed with the Work
 OS release key that its own code lists (the private key is on Om's PC, never on the server), then restarts on the new

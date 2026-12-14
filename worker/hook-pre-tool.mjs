@@ -170,8 +170,11 @@ export function sessionInput(input) {
       if (workOsToolOf(input.tool_name) === 'slot' && typeof wos === 'string' && wos && ti.parent !== wos) { out.parent = wos; changed = true; }
       return changed ? out : null;
     }
-    if (typeof wos !== 'string' || !wos || ti.session === wos) return null;
-    return { ...ti, session: wos };
+    // The id injected is Claude Code's own session id (the one the hook reported at start), not the record id the model is shown: the server
+    // moves a session only for an id it matches to the record's ccSessions, so a record id typed by a model never moves another session.
+    const own = typeof input.session_id === 'string' ? input.session_id : '';
+    if (typeof wos !== 'string' || !wos || !own || ti.session === own) return null;
+    return { ...ti, session: own };
   } catch { return null; }
 }
 

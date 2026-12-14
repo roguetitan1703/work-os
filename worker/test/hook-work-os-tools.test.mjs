@@ -1,5 +1,5 @@
 // The Work OS tool list, the Work OS server test, and the hook that puts the session's own id into every Work OS call (no-session-id fix):
-// Claude Code over OAuth carries no session id, so the PreToolUse hook writes the marker's `wos` into the call's `session` (updatedInput).
+// Claude Code over OAuth carries no session id, so the PreToolUse hook writes the session's own Claude Code id (when the marker has a `wos`) into the call's `session` (updatedInput).
 // A subagent has no session: its typed one is blanked, its start_work is refused, and its slot call gets `parent`. No server.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -64,12 +64,12 @@ test('readUserServer reads the user-scope server of that name; dispatch-run othe
   assert.deepEqual(otherServers('https://w.example', home), { tools: { command: 'x' } });
 });
 
-test('injection: a main session Work OS call gets session = the marker wos, with or without a typed other session', () => {
+test('injection: a main session Work OS call gets session = its own Claude Code id (the marker has a wos), with or without a typed other session', () => {
   mk('s1');
-  assert.deepEqual(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12 })), { task: 12, session: 'wos-id-1' });
-  assert.deepEqual(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12, session: 'other' })), { task: 12, session: 'wos-id-1' });
-  assert.equal(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12, session: 'wos-id-1' })), null, 'already right');
-  assert.deepEqual(pre.sessionInput(call('mcp__0f1e2d3c__slot', { action: 'release' }, { mcp_server: { name: 'work-os' } })), { action: 'release', session: 'wos-id-1' });
+  assert.deepEqual(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12 })), { task: 12, session: 's1' });
+  assert.deepEqual(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12, session: 'other' })), { task: 12, session: 's1' });
+  assert.equal(pre.sessionInput(call('mcp__work-os__set_doing', { task: 12, session: 's1' })), null, 'already right');
+  assert.deepEqual(pre.sessionInput(call('mcp__0f1e2d3c__slot', { action: 'release' }, { mcp_server: { name: 'work-os' } })), { action: 'release', session: 's1' });
 });
 
 test('no injection: a foreign server, a dispatched call, no wos, a non-Work-OS tool, a user server named tools with no url', () => {
@@ -99,7 +99,7 @@ test('a subagent slot call gets parent = wos (a typed parent is overwritten, ses
   assert.deepEqual(pre.sessionInput(call('mcp__work-os__slot', { action: 'acquire' }, a)), { action: 'acquire', parent: 'wos-id-1' });
   assert.deepEqual(pre.sessionInput(call('mcp__work-os__slot', { action: 'acquire', parent: 'evil', session: 'x' }, a)), { action: 'acquire', parent: 'wos-id-1', session: '' });
   assert.equal(pre.sessionInput(call('mcp__work-os__get_state', { project: 'x', session: 'q' }, a))?.parent, undefined, 'a non-slot call gets no parent');
-  assert.deepEqual(pre.sessionInput(call('mcp__work-os__slot', { action: 'acquire' })), { action: 'acquire', session: 'wos-id-1' });
+  assert.deepEqual(pre.sessionInput(call('mcp__work-os__slot', { action: 'acquire' })), { action: 'acquire', session: 's1' });
 });
 
 test('a subagent start_work on Work OS is denied, but not on a foreign server; State writes and Orders denies still win', async () => {
@@ -113,7 +113,7 @@ test('a subagent start_work on Work OS is denied, but not on a foreign server; S
 test('timeoutAnswer: a main Work OS call returns the updatedInput; a subagent start_work returns the deny', () => {
   mk('s1');
   const r = pre.timeoutAnswer(JSON.stringify(call('mcp__work-os__set_doing', { task: 1 })));
-  assert.deepEqual(upd(r), { task: 1, session: 'wos-id-1' });
+  assert.deepEqual(upd(r), { task: 1, session: 's1' });
   assert.ok(denied(pre.timeoutAnswer(JSON.stringify(call('mcp__work-os__start_work', {}, { agent_id: 'ag1' })))));
 });
 
@@ -123,7 +123,7 @@ test('preTool of a Work OS call carries updatedInput alone; a due context warnin
   fs.writeFileSync(f, rec(152_000) + '\n');
   mk('s1', { ctxWarn: 150, status: 'waiting' });
   const r = await pre.preTool({ ...call('mcp__work-os__set_doing', { task: 1 }), transcript_path: f });
-  assert.deepEqual(upd(r), { task: 1, session: 'wos-id-1' });
+  assert.deepEqual(upd(r), { task: 1, session: 's1' });
   assert.equal(r.hookSpecificOutput.additionalContext, undefined);
   assert.equal(lib.readMarker('s1').ctxSteps, undefined, 'no step recorded');
   const r2 = await pre.preTool({ ...call('Read', { file_path: 'x' }), transcript_path: f });

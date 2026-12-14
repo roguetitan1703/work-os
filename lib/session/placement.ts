@@ -15,6 +15,19 @@ export async function placementOf(s: Scope, rec: { projectId: string | null }): 
   return p ? rec.projectId : null;
 }
 
+/**
+ * A hook start of an existing session record, in the folder the session already worked in, is not entering a folder: its readable placement
+ * stands although the folder is linked to another project (start_work may have placed it elsewhere; Option A, Decision 22 Nov). A new session
+ * or a changed working folder takes the folder's project. `fk` is the folder's key (folderKeyOf); with none, or with no folder key kept on any
+ * row of the session, nothing says the folder changed.
+ */
+export async function keepsPlacement(s: Scope, rec: { _id: string; projectId: string | null }, foundId: string, fk: string | null): Promise<boolean> {
+  if (!rec.projectId || rec.projectId === foundId || !(await placementOf(s, rec))) return false;
+  if (!fk) return true;
+  const rows = await (await scoped(s)).presence.find({ userId: s.userId, session: rec._id, folderKey: { $exists: true } }, { projection: { folderKey: 1 } }).toArray();
+  return rows.length === 0 || rows.some(r => r.folderKey === fk);
+}
+
 // Placing a hook session on a project: the one sequence both entrances use, the hook's start route (app/api/agent/start/route.ts) and
 // start_work over OAuth for a session the resolver found (lib/session/resolve.ts, lib/mcp/server.ts). Answers "which row is this session
 // on now": the session record says the project, its rows on another project, another computer or under an older id close, `run` builds

@@ -133,7 +133,9 @@ try {
     check('B3: each message printed exactly once', ids.every(id => framed(id) === 1), JSON.stringify(ids.map(framed)));
     const unread = [];
     for (const id of ids) if (!(await seenOf(id)).includes(me)) unread.push(id);
-    check('B4: all 7 read once the last prompt acked', unread.length === 0 || (prompt('last'), (await Promise.all(ids.map(seenOf))).every(x => x.includes(me))), unread.join(', '));
+    if (unread.length) prompt('last');
+    check('B4: all 7 read once the last prompt acked', (await Promise.all(ids.map(seenOf))).every(x => x.includes(me)), unread.join(', '));
+    await invariant('B, last');
   });
 
   // D. plainStart: the token file is gone and the marker says the server cannot renew: the prompt falls back to a plain start.
@@ -185,7 +187,7 @@ try {
   // F. The model's own start_work shows what it marks.
   await safe('check F', async () => {
     const f = await send('REPLAY-F for S');
-    const r = await oauthCall('start_work', { project: P, session: sSid });
+    const r = await oauthCall('start_work', { project: P, session: S }); // the hook puts the Claude Code session id in, not the record id (lib/session/resolve.ts)
     check('F1: the answer has the text and the message is read', /REPLAY-F/.test(r.text) && (await seenOf(f)).includes(me), r.text.slice(0, 200));
   });
 } finally {

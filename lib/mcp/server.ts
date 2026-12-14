@@ -54,7 +54,7 @@ import { identityOf, resolveCallerSession } from '../session/resolve';
 import { scoped } from '../scope';
 import { dispatchedOfToken } from '../agent-sessions';
 import { hookStart, startArgsFor } from '../session/start-args';
-import { placeSession, placementOf } from '../session/placement';
+import { placeSession } from '../session/placement';
 import { addDays, currentTz, isDateStr, resolveDate, resolvePastDate, startOfDay, todayStr, weekday } from '../dates';
 import { ModeSchema, PrioritySchema, ProjectStatusSchema, RATINGS, RESULT_KINDS, RecurrenceSchema, StatusSchema, VisibilitySchema, type Task, type TaskPatch } from '../types';
 
@@ -114,10 +114,7 @@ const LATER_IN_BRIEF = 5;
 
 /** Claude Code over OAuth with no session id (requestContext().noKey): the tools addressed to a session refuse. Not states.ts's NO_SESSION, which is about Now. */
 const NO_SESSION_ID = 'No session id: pass session, the id the Work OS hook printed (Session id: …), or call start_work first. A subagent has no session of its own: put what you found in your final message instead.';
-/** start_work's two refusals about a session that is already on a project, and about a record with no known computer. */
-const alreadyOn = (onName: string, filedName: string) => (onName === filedName
-  ? `Filed: this folder is now on ${filedName}. This session is already on ${onName}; nothing else changed.`
-  : `Filed: this folder is now on ${filedName}. This session stays on ${onName} and moves at its next start (/clear, resume or compaction); nothing else changed.`);
+/** start_work's refusal for a record with no known computer. */
 const NO_HOST = "Work OS does not know this session's computer yet: restart this session (/clear) once so the hook reports it, then try again. Nothing was filed.";
 /** The slot's notes for a call with no session: a lease. */
 const KEEP_LEASE = 'Keep this lease: pass it as lease with action acquire to renew, and with action release to give the slot back.';
@@ -1419,13 +1416,11 @@ export function createMcpServer(ctx: Ctx): McpServer {
       }
       let key = a.project?.trim();
       let filed: { how: string } | undefined;
-      let filedName = '';
       if (a.link) {
         // Your person said which project the folder is for (H13): file it, then start. The same key could already read and write that project.
         if (!key) throw new InputError('link needs project: the project your person named');
         const p = await projects.getProject(s, key);
         if (!p) throw new NotFoundError(`Project "${key.slice(0, 120)}" not found`);
-        filedName = p.name;
         if (a.folder) {
           const own = await ownFolderById(s, a.folder);
           if (rec && own.deviceId !== rec.deviceId) throw new InputError("That folder is on another computer than this session's. Use a folder of this computer, or path.");
@@ -1437,13 +1432,6 @@ export function createMcpServer(ctx: Ctx): McpServer {
           filed = { how: (await projects.addPathLocation(s, p.id, a.path, mach)) ? 'path' : 'path (it was already filed here)' };
         }
         key = p.id;
-        // A session already on a project is not moved: the folder (or path) is filed, and the session moves at its next start.
-        const onId = rec ? await placementOf(s, rec) : null; // a project its person can no longer read is not one it is on
-        if (rec && onId) {
-          const on = await projects.getProject(s, onId);
-          const onName = on?.name ?? 'its project';
-          return { filed, alreadyOn: onName, message: alreadyOn(onName, filedName) };
-        }
       }
       let matchedBy: { how: string; location: unknown } | undefined;
       if (!key) {
@@ -1484,10 +1472,9 @@ export function createMcpServer(ctx: Ctx): McpServer {
           pid = target;
           args = { ...args, ccSession: rec.ccSessions.at(-1), hook: prev?.hook ?? 5, viaHook: false };
         }
-      } else if (rcx.unlinked || (caller.codeClient && rcx.sidHow === 'given')) {
-        // Claude Code over OAuth that no hook session matched (a new row, or a later start_work on that row by its id): a row of its own that says nothing it cannot know.
-        const m = await resolveMachine(s, a.machine);
-        args = { ...a, machine: m.machineName ? a.machine : '', model: undefined, account: undefined, unlinked: true };
+      } else if (rcx.unlinked) {
+        // Claude Code over OAuth that no hook session matched (a new row, or a later start_work on that row by its id; resolve.ts says which): a row of its own that says nothing it cannot know: never a typed computer, model or account.
+        args = { ...a, machine: '', model: undefined, account: undefined, unlinked: true };
       }
       const build = () => startWorkBrief(bctx, key, sid, { ...args, hook: placed ? args.hook : hook, viaHook: placed ? false : hook !== undefined }, matchedBy);
       // A found hook session is placed as the hook's own start does (lib/session/placement.ts), not by a second copy of the steps.
