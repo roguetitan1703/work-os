@@ -1,9 +1,9 @@
-Copy of the Work OS state, version 348. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 369. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
 ## Now
-- Make Work OS feel like your team at work, not a task app: the six-step redesign from the UI review (note c475deb871): UI library, navigation, sessions first, Needs and Today, one Spotlight search, tasks. R9 is live (20 Nov). H16 measuring until about 3 Dec, then H17.
+- Groundwork: Fable's plan v7.1 (docs/plans/groundwork.md), built step by step until S10 (resumed 14 Dec).
 
 ## Next
 1. Use steps 1-3 for a week on cutroom and Work OS, then step 4 (Assign to anyone, Continue, lid-open resume; design in docs/flows/step-4.md, four questions wait on Om). — waits on a week of use (H16, about 3 Dec)
@@ -23,6 +23,9 @@ Copy of the Work OS state, version 348. WORK-STATE.md is a copy of the State, wr
 15. Fable's coding process (audit 5e073d193f, page Coding Process Fix): process half in place on dev, split over 5 places with no index page; builder.md:10 and :20 disagree with the Orders; code half M0, M2 to M6 missing, M1 is the no-sid fix on builder-b. Proposed order: fix builder.md, one index page, M0 three small fixes, then M2 to M6. — waits on Om: go on the proposed order
 16. Fable's migration (audit 5e073d193f), step 1 = M0 three fixes + M1 (builder-b no-sid work rebased) with the 7 projectOnDevice checks routed through the Placement owner, not a new helper; resolveTo ignores ended rows. Thinker writing the plan; then fresh review, replay, build, diff review, merge. — waits on thinker writing migration step 1 plan
 17. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
+18. Groundwork step 0 + 1 (14 Dec): builder B builds the step-1 fix (check-3, docs/plans/groundwork-step-1-fix.md) on builder-b; then diff review, merge step 1 + P1 (builder-s fe09c4d) into dev, push dev. Then S1-S10 of docs/plans/groundwork.md, release after S3, S7, S10. (docs/plans/groundwork-step-1-fix.md), merge step 1 and P1, then S1-S10 of docs/plans/groundwork.md. — waits on Om
+19. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
+20. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -113,7 +116,15 @@ Copy of the Work OS state, version 348. WORK-STATE.md is a copy of the State, wr
 - Tooling plan lead step L5 (the cloud-hook task) still to do
 - The 4 Discord screenshots for #335, #346 (2) and #347 are saved in D:/Work/Delpat/builds/tmp/discord-media (Discord CDN links expire 23 Nov); attach them to their tasks when stored files ship, then delete the folder.
 - write_note silently cuts the body at a '<' (design b6c6455ea7 stored 9934 of 15989 chars, cut at '<title>'); it should store the text as written or refuse.
+- Notes: a task link typed inside a table cell is stored as a link, not a mention (linkToMentions only walks array content, not table rows). Found in the P1 notes fix review, 22 Nov.
+- Flaky worker tests under load: worker/test/hook-context.test.mjs "warns once per step" (failed in 2 of 5 npm run check runs on builder-s, 22 Nov) and hook-h7.test.mjs "wait:" (1 of 5); both pass alone. Timing-based (Date.now, setTimeout).
+- Notes save check: a code block indented 4 or more spaces inside a nested list keeps its language word in the check, so a note ending in such a block, whose code has no word of 3 or more letters, is refused. Rare; allow any indent after a list marker (P1 review, fe09c4d).
+- e2e flow-hooks crashes: hookBase ignores WORK_OS_URL in the test env, so the spawned hook calls work.delpat.in (same on dev; found building migration step 1).
+- e2e activity-all fails 1: the send_message rule from 6489dae needs the person to have had a session this week; the test sets none up.
+- e2e hook-identity fails 2: lib start-args.ts:26 drops the start_work label when the row's labelSource is title.
+- Identity data point (OmSync, m_32afb21b4a07, 22 Nov): one terminal session became 4 list_sessions rows: hook row before the folder was filed, hook row after (machine Victus vs Victus-Knight), and two start_work lanes (Personal, then OmSync) on one address. The SessionStart hook suggested machine 'Victus' while the worker knows 'Victus-Knight'; the first lane can't be closed without a State in Personal. Om: one session = one identity, no PC name asked. Feeds the no-sid fix / Groundwork.
+- Missed wake, cause found (prod read 22 Nov): m_32afb21b4a07 was stored with chain 2, so it could never wake anyone. OmSync sent it through its MCP connector, whose presence row has no Claude Code session; with from.session empty, messages.ts:243 gives it the end-of-chain value. Any session whose connector row isn't linked to its hook row can't wake anyone. Same fix as the identity bug (one session = one identity), in Groundwork.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:c3455200c2710dca6c507a5c72eec152f3574095 -->
+<!-- work-os-copy sha1:e8812e1610b9266e5b43dd87556b2184fdfa94ac -->
