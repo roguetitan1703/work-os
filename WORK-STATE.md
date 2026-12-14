@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 377. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 378. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -128,10 +128,10 @@ Copy of the Work OS state, version 377. WORK-STATE.md is a copy of the State, wr
 - A no-id start_work (old hook copy) makes a new unlinked row every call (lib/session/no-id.ts randomUUID): a session calling start_work after each compaction piles up idle rows. From the step 1 review, 14 Dec.
 - After step 0 and S3 both merge: worker/hook-wait.mjs:98 writes { ack: ids } instead of merging like keepAck (hook-lib.mjs:398), so the idle wait can drop a pending ack and an id is printed twice after 20 s (step 0 review Low 2, 14 Dec). Also set the step 0 What's new date to the master day.
 - Step 1 fixes (builder-b 0d9ca69, c1f2520, 15 Dec): the hook now injects Claude Code's own session id (ccSessions) instead of the record id; only those ids can move a session. In re-review. Incident: a temp worktree's node_modules junction removal emptied wos-b/node_modules (repaired with npm ci): builders must never git worktree remove --force a worktree with a junction.
-- Second node_modules wipe (15 Dec): the S1 builder put a node_modules junction in a temp worktree and `git worktree remove --force` followed it, emptying wos-s/node_modules (restored by robocopy). Twice now: builder.md must forbid junctions in temp worktrees (or remove the junction with rmdir first).
+- Second node_modules wipe (15 Dec): the S1 builder put a node_modules junction in a temp worktree and `git worktree remove --force` followed it, emptying wos-s/node_modules (restored by robocopy). Twice now: builder.md now forbids junctions in temp worktrees (dev fbf5ff9). in temp worktrees (or remove the junction with rmdir first).
 - 8 e2e suites fail on the S1 base without its change (15 Dec): flow-h12, hook-identity, flow-b4, flow-hooks, replay-no-sid (fixed by step 1), discord-v4, activity-all, whats-new. Check each on dev after the step 1 merge; fix or record why.
 - worker/test/hook-context.test.mjs 'warns once per step' and hook-user-prompt 'post gives up after 600 ms' fail now and then under npm run check (timing). Make them deterministic so the gate is quiet.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:2b2f9d18225a605a857ec5c38dace3fe694702ad -->
+<!-- work-os-copy sha1:d7a553e94694ac11ea4ac047585142658bd08752 -->
