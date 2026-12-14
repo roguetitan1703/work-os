@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 382. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 383. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -23,7 +23,7 @@ Copy of the Work OS state, version 382. WORK-STATE.md is a copy of the State, wr
 15. Fable's coding process (audit 5e073d193f, page Coding Process Fix): process half in place on dev, split over 5 places with no index page; builder.md:10 and :20 disagree with the Orders; code half M0, M2 to M6 missing, M1 is the no-sid fix on builder-b. Proposed order: fix builder.md, one index page, M0 three small fixes, then M2 to M6. — waits on Om: go on the proposed order
 16. Fable's migration (audit 5e073d193f), step 1 = M0 three fixes + M1 (builder-b no-sid work rebased) with the 7 projectOnDevice checks routed through the Placement owner, not a new helper; resolveTo ignores ended rows. Thinker writing the plan; then fresh review, replay, build, diff review, merge. — waits on thinker writing migration step 1 plan
 17. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
-18. Groundwork step 0 + 1 (14 Dec): builder B builds the step-1 fix (check-3, docs/plans/groundwork-step-1-fix.md) on builder-b; then review, merge step 1, push dev. P1 merged to dev ea2d30c (14 Dec). Parallel: S1 built, 6 review fixes, S3 merged to dev c3b8af4 (15 Dec; hook-h7+renew 49/0). Then S1-S10 of docs/plans/groundwork.md, release after S3, S7, S10. (docs/plans/groundwork-step-1-fix.md), merge step 1 and P1, then S1-S10 of docs/plans/groundwork.md. — waits on Om
+18. Groundwork step 0 + 1 (14 Dec): builder B builds the step-1 fix (check-3, docs/plans/groundwork-step-1-fix.md) on builder-b; then review, merge step 1, push dev. P1 merged to dev ea2d30c (14 Dec). S1 fixed (2c0d9e5), S3 merged to dev c3b8af4 (15 Dec; hook-h7+renew 49/0). Then S1-S10 of docs/plans/groundwork.md, release after S3, S7, S10. (docs/plans/groundwork-step-1-fix.md), merge step 1 and P1, then S1-S10 of docs/plans/groundwork.md. — waits on Om
 19. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
 20. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
 
@@ -132,7 +132,8 @@ Copy of the Work OS state, version 382. WORK-STATE.md is a copy of the State, wr
 - 8 e2e suites fail on the S1 base without its change (15 Dec): flow-h12, hook-identity, flow-b4, flow-hooks, replay-no-sid (fixed by step 1), discord-v4, activity-all, whats-new. Check each on dev after the step 1 merge; fix or record why.
 - worker/test/hook-context.test.mjs 'warns once per step' and hook-user-prompt 'post gives up after 600 ms' fail now and then under npm run check (timing). Make them deterministic so the gate is quiet.
 - Step 1 re-review fixes done on builder-b 2c9668f (15 Dec): 8 findings fixed, 11 suites pass, npm run check 561/0. Third review: change (key-path OAuth no session, 4 e2e broken, rollout order); builder B fixing per Decision v381.
+- S1 review fixes done on builder-s 2c0d9e5 (15 Dec, check 557/0). Rebase on dev after step 1 merges, then one review of the whole S1 diff. whats-new e2e was stale before S1 (43 of 54 ids); now reads lib/whats-new.ts on pinned days (WN_BASE 2026-11-22); gap: entries dated after the pin are never shown by the test.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:700d2807b6882dd57419346aa88099772f83605c -->
+<!-- work-os-copy sha1:88b450a16854a655b5e98c43ab88609d58d1d6d2 -->
