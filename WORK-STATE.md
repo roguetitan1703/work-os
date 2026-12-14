@@ -1,9 +1,9 @@
-Copy of the Work OS state, version 367. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 368. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
 ## Now
-- Make Work OS feel like your team at work, not a task app: the six-step redesign from the UI review (note c475deb871): UI library, navigation, sessions first, Needs and Today, one Spotlight search, tasks. R9 is live (20 Nov). H16 measuring until about 3 Dec, then H17.
+- Groundwork (Fable's audit 5e073d193f, plan v7.1 in docs/plans/groundwork.md): one owner per question, every reader on it. Order: step 0 check-3 fix (groundwork-step-1-fix.md), merge step 1 (builder-b) + P1 (builder-s), then S1-S10 serially; release after S3, S7 and S10. Resumed 14 Dec on Om's go; the lead directs, Sonnet builds, one diff review per merge.
 
 ## Next
 1. Use steps 1-3 for a week on cutroom and Work OS, then step 4 (Assign to anyone, Continue, lid-open resume; design in docs/flows/step-4.md, four questions wait on Om). — waits on a week of use (H16, about 3 Dec)
@@ -127,4 +127,4 @@ Copy of the Work OS state, version 367. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:557918ad30e03b5cf417e91ae5f57b66b32b68ab -->
+<!-- work-os-copy sha1:2762ef07d74dc578a0f8a151843faad0b82dd07f -->
