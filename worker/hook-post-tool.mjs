@@ -4,7 +4,7 @@
 // fetches the copy itself, for the marker's project only: POST /api/agent/state with the session token (also sends Where
 // after a save), or get_state copy:true with WORK_OS_KEY. Fails open: no token, no network or a refusal write nothing.
 import { createHash } from 'node:crypto';
-import os from 'node:os';
+import { hostName } from './config.mjs';
 import { answerOf, copyState, markSaved, stateMarkdown } from './hook-copy.mjs';
 import { git, mcpCall, postAgent, readKept, readMarker, repoFacts, updateMarker } from './hook-lib.mjs';
 
@@ -21,7 +21,7 @@ async function fetchCopy(input, cwd, project, saving) {
     } else {
       const token = readKept(sid);
       if (!token) return null;
-      const where = saving ? { machine: os.hostname().slice(0, 40), branch: git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).slice(0, 120), ...repoFacts(cwd) } : null;
+      const where = saving ? { machine: hostName(), branch: git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).slice(0, 120), ...repoFacts(cwd) } : null;
       const r = await postAgent('/api/agent/state', token, where ? { where } : {});
       md = r?.status === 200 ? r.b?.markdown : null;
     }

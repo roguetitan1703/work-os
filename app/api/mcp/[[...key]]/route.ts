@@ -11,7 +11,7 @@ import { RUN_KEY_PREFIX, verifyRunKey } from '@/lib/run-keys';
 import { timezoneOf } from '@/lib/profile';
 import { callerFromOAuthToken, OAUTH_ACCESS_PREFIX } from '@/lib/oauth';
 import { mcpResource } from '@/lib/oauth-config';
-import { hookHeader, repoHeader, runWithRequestContext, sessionHeader, type RequestContext } from '@/lib/request-context';
+import { factsHeaders, hookHeader, repoHeader, runWithRequestContext, sessionHeader, type RequestContext } from '@/lib/request-context';
 
 // MCP endpoint (Streamable HTTP, stateless). Signs in with OAuth (the MCP authorization flow: lib/oauth.ts, docs/ops/auth.md) or a
 // Work OS API key (lib/api-keys.ts, "Advanced: API keys"), sent in a header. A request without a valid token gets 401 and a
@@ -176,10 +176,12 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
       deliver?.(message, extra);
     };
   }
+  const hook = hookHeader(req.headers.get('x-work-os-hook'));
+  const facts = hook !== undefined ? factsHeaders(req.headers) : undefined; // the hook's own facts count only on a call that says it is the hook
   const rc: RequestContext =
     caller.agent === 'claude-code'
-      ? { userId: caller.userId, tz: caller.tz, session: sessionHeader(req.headers.get('x-work-os-session')), repo: repoHeader(req.headers.get('x-work-os-repo')), sid: sessionHeader(req.headers.get('x-work-os-session')), hook: hookHeader(req.headers.get('x-work-os-hook')), keyId: caller.keyId, ...(caller.dispatched ? { dispatched: { taskId: caller.dispatched.taskId, ref: caller.dispatched.ref } } : {}) }
-      : { userId: caller.userId, tz: caller.tz, sid: sessionHeader(req.headers.get('x-work-os-session')), hook: hookHeader(req.headers.get('x-work-os-hook')), keyId: caller.keyId };
+      ? { userId: caller.userId, tz: caller.tz, session: sessionHeader(req.headers.get('x-work-os-session')), repo: repoHeader(req.headers.get('x-work-os-repo')), sid: sessionHeader(req.headers.get('x-work-os-session')), hook, ...(hook !== undefined && facts ? { facts } : {}), keyId: caller.keyId, ...(caller.dispatched ? { dispatched: { taskId: caller.dispatched.taskId, ref: caller.dispatched.ref } } : {}) }
+      : { userId: caller.userId, tz: caller.tz, sid: sessionHeader(req.headers.get('x-work-os-session')), hook, ...(hook !== undefined && facts ? { facts } : {}), keyId: caller.keyId };
   let res: Response;
   try {
     res = await runWithRequestContext(rc, () => transport.handleRequest(req));

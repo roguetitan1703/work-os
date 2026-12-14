@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WORK_OS_TOOLS } from './hook-work-os-tools.mjs';
 import { fileURLToPath } from 'node:url';
-import { checkBaseUrl, loadConfig } from './config.mjs';
+import { checkBaseUrl, hostName, loadConfig } from './config.mjs';
 import { getToken } from './secret.mjs';
 import { identityKey, lstartTicks, transcriptMeta } from './hook-identity.mjs';
 import { sessionAccount } from './claude-account.mjs';
@@ -462,6 +462,20 @@ export const HOOK_PROTOCOL = 7;
 export const hookHeaders = () => ({ 'x-work-os-hook': String(HOOK_PROTOCOL) });
 
 /**
+ * The hook's own facts, as request headers of its MCP calls (not of its start): the computer's hostname, the model it passes (an argument the hook itself
+ * made from the transcript), and the Claude account label and id. Each value is percent-encoded (a header value must be Latin-1 and one line); an empty
+ * one is dropped. The server reads them only when the hook header is present (lib/request-context.ts), so a value a model typed in a tool argument is
+ * never a fact. No protocol bump: a server that does not know them ignores them.
+ */
+export function hookFactHeaders(args) {
+  const acct = sessionAccount();
+  const facts = { 'x-work-os-host': hostName(), 'x-work-os-model': typeof args?.model === 'string' ? args.model : '', 'x-work-os-account': acct?.label || '', 'x-work-os-account-id': acct?.id || '' };
+  const out = {};
+  for (const [k, v] of Object.entries(facts)) if (v) out[k] = encodeURIComponent(v);
+  return out;
+}
+
+/**
  * What git says about a folder, for Where: { head, dirty, worktrees }. head is the short commit, dirty whether the working
  * tree has changes, worktrees "path [branch]" for each (at most 20, 200 characters each). Empty parts are left out.
  */
@@ -499,12 +513,15 @@ export async function mcpCall(name, args) {
   const base = hookBase();
   const ms = withinDeadline(TIMEOUT_MS);
   if (ms < 300) return null;
-  const res = await fetch(base + '/api/mcp', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${key}`, ...hookHeaders() },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
-    signal: AbortSignal.timeout(ms),
-  });
+  let res;
+  try {
+    res = await fetch(base + '/api/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${key}`, ...hookHeaders(), ...hookFactHeaders(args) },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      signal: AbortSignal.timeout(ms),
+    });
+  } catch { return null; } // a bad header value or a network failure: the same answer
   if (!res.ok) return null;
   const t = await res.text();
   const line = t.split('\n').find((l) => l.startsWith('data:'));
@@ -624,7 +641,7 @@ export async function agentStart(body, kept, timeoutMs, { fresh = false } = {}) 
 export function whereOf(cwd) {
   const remote = git(cwd, ['remote', 'get-url', 'origin']);
   const branch = git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
-  return { remote, where: { ...(remote ? { remote } : {}), subdir: git(cwd, ['rev-parse', '--show-prefix']), branch, path: cwd, machine: os.hostname().slice(0, 40) } };
+  return { remote, where: { ...(remote ? { remote } : {}), subdir: git(cwd, ['rev-parse', '--show-prefix']), branch, path: cwd, machine: hostName() } };
 }
 
 /** An old server (it answered a renew with 400): a plain start for this session; keeps the new token. Returns the token or null. */

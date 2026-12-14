@@ -261,9 +261,6 @@
       "worker/launch.mjs": 2
     },
     "facts": {
-      "worker/hook-lib.mjs": 1,
-      "worker/hook-post-tool.mjs": 1,
-      "worker/hook-session-start.mjs": 1,
       "worker/usage.mjs": 1
     },
     "typed-facts": {

@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'computer-name-not-hostname',
+    date: '2026-12-15',
+    title: "Sessions show the computer's Work OS name, not its hostname",
+    line: "A session started on a PC is the same computer whether it says the PC's hostname or the name you gave it in Work OS: heavy slots share one pool, and a folder marked Not Work OS or linked to a project works under either name.",
+    where: 'Claude › Setup › Computers',
+    href: '/claude',
+  },
+  {
     id: 'one-answer-for-session-state',
     date: '2026-12-15',
     title: 'One answer to whether a session is alive',
