@@ -310,14 +310,14 @@ try {
   const recR = await col('agentIdentities').findOne({ _id: SR });
   const rpBefore = JSON.stringify(await col('presence').findOne({ _id: rowRP }));
   const rr = await oauthCall(oauth, 'start_work', { project: P, session: SR });
-  check('r7 setup: the protocol 7 start moved R to X and ended its P row (hook 6)', !!SR && recR?.projectId === pidX && recR?.startHook === 7 && !!(await col('presence').findOne({ _id: rowRP }))?.endedAt && (await col('presence').findOne({ _id: rowRP }))?.hook === 6, `${SR} ${JSON.stringify([recR?.projectId, recR?.startHook])} ${rpBefore.slice(0, 160)}`);
+  check('r7 setup: the protocol 7 start moved R to X and ended its P row (hook 6)', !!SR && recR?.projectId === pidX && recR?.startHook === 7 && !!JSON.parse(rpBefore)?.endedAt && JSON.parse(rpBefore)?.hook === 6, `${SR} ${JSON.stringify([recR?.projectId, recR?.startHook])} ${JSON.stringify([JSON.parse(rpBefore)?.endedAt, JSON.parse(rpBefore)?.hook])}`);
   check('r7 a typed record id of R (latest start protocol 7) over OAuth: no id, and R\'s ended P row stays unchanged', rr.json?.session !== SR && JSON.stringify(await col('presence').findOne({ _id: rowRP })) === rpBefore, `${rr.text.slice(0, 160)}`);
 
   // r8. an older hook's start of an existing record (unfiled answer) stamps its protocol too
   const CF = uid();
-  await hook('/api/agent/start', dev.key, { ...unfiledBody(CF, 'clrFoldA', 7023), folders: ['clrFoldA'] }, '7');
+  await hook('/api/agent/start', dev.key, { ...unfiledBody(CF, 'clrFoldN', 7023), folders: ['clrFoldN'] }, '7');
   const SF = (await col('agentIdentities').findOne({ ownerId: U, ccSessions: CF }))?._id;
-  const old2 = await hook('/api/agent/start', dev.key, { ...unfiledBody(CF, 'clrFoldA', 7023), folders: [] }, '2');
+  const old2 = await hook('/api/agent/start', dev.key, { ...unfiledBody(CF, 'clrFoldN', 7023), folders: ['clrFoldN'] }, '2');
   check('r8 a protocol 2 start of an existing record with no project stamps startHook 2', old2.status === 404 && (await col('agentIdentities').findOne({ _id: SF }))?.startHook === 2, `${old2.status} ${(await col('agentIdentities').findOne({ _id: SF }))?.startHook}`);
 
   // c. link + path with typed machine 'Victus' files the path under the record's host
