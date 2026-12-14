@@ -583,6 +583,15 @@ The code moves each project lazily on first touch, so the deploy is safe on its 
 3. **Move**: `node --experimental-strip-types --no-warnings scripts/migrate-state-lists.mjs --db <db>` (dry run: counts per project, and any `PROBLEM:` for a repeated or missing id, which must be fixed first), then the same with `--apply`, then a dry run that must say `0 project(s) to move`. Spot-check two projects with `get_state` and `list_decisions`. The script prints counts, never text.
 4. **Rollback**: redeploy the old build first (the old code reads the arrays), then run `--rollback` at once. It walks every State and gives each `parked` and `decisions` arrays (empty if need be), unsets the counts and deletes the rows, one transaction per project. Restore from the dump only if its output shows a failure.
 
+### Old rows get their computer's Work OS name (Groundwork S6, plan `docs/plans/groundwork.md`)
+
+Before the hook facts (S4) a session row, a State "where" key, a quiet folder and a code location named a computer by its hostname; now a computer has one Work OS name. `scripts/backfill-device-names.mjs` moves those old facts to the device's name. Run it on the box with the app's environment, after S4 is deployed (the lead runs it; the real run only with Om's yes):
+
+1. **Dry run** (the default, changes nothing): `node scripts/backfill-device-names.mjs --db <db> [--org <orgId>]`. It prints, per organization, counts only: records with a host, hosts added to devices, presence rows mapped and unmapped, where keys, quiet folders and code locations moved, ambiguous or unmapped (left).
+2. **Real run**, once the counts look right: the same with `--apply`. A second run finds nothing to do.
+
+Rules: the mapping comes only from the session records (`agentIdentities`: device id plus host), hosts lowercased; each record's host joins its device's `hosts` (at most 10); that record's presence rows whose machine equals the host get the device id and `machineName`, other rows are left. A where key, quiet folder or code location moves to the device name only when the host maps to exactly one of that person's devices (the newer `where` wins); a host two of their devices have is left. Slots are not rewritten. Test: `tests/e2e/backfill.mjs`.
+
 ## 9. Environment
 
 Names only; values live in `/etc/work-os/env` (root:workos, 0640) and nowhere else. Found with a grep of
