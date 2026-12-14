@@ -219,6 +219,8 @@ const ask = async (sid, extra = {}) => (await must(kA, 'ask', { project: 'H12 Pr
   // a private project of the member: its friction is not the owner's to see
   await must(kM, 'add_project', { name: 'H12 Member Secret', visibility: 'private' });
   for (let i = 0; i < 4; i++) await mcpH(kM, 'feedback', { project: 'H12 Member Secret', text: `secret friction ${i}`, tool: 'secret_tool', session: `h12-m${i}` }, { 'x-work-os-session': `h12-m${i}` });
+  // feedback rows are stamped with the real clock; the Monday block counts the week before the pinned Monday, so move them into it
+  await rawDb.collection('activity').updateMany({ type: 'feedback' }, { $set: { at: D('2026-11-19T10:00:00Z') } });
 
   const dry = await cron('&dry=1' + AT(MON));
   const text = (dry.preview ?? []).join(String.fromCharCode(10));
