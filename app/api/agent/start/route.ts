@@ -3,7 +3,7 @@ import { verifyDeviceKey, DEVICE_KEY_PREFIX } from '@/lib/devices';
 import { simulatedStampsAllowed } from '@/lib/cron-at';
 import { keepsPlacement, placeSession, placementOf, rememberFolder } from '@/lib/session/placement';
 import { hookStart } from '@/lib/session/start-args';
-import { AGENT_TOKEN_PREFIX, createAgentSession, dispatchedOfToken, dispatchedSession, findIdentity, identityById, projectFolderIds, projectRemotes, touchIdentity } from '@/lib/agent-sessions';
+import { AGENT_TOKEN_PREFIX, createAgentSession, stampStartHook, dispatchedOfToken, dispatchedSession, findIdentity, identityById, projectFolderIds, projectRemotes, touchIdentity } from '@/lib/agent-sessions';
 import { normalizeRemote } from '@/lib/data/code-locations';
 import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf as bearer, readCapped } from '@/lib/agent-auth';
 import { roleOf } from '@/lib/caller';
@@ -222,9 +222,18 @@ export async function POST(req: Request): Promise<Response> {
           if (r && !(await projectRemotes(s, device.id, projectId)).includes(r)) projectId = null;
         }
       }
-      if (!projectId) return (hook ?? 1) >= 3 ? noProjectStart() : unfiled(s, b);
+      if (!projectId) {
+        if ((hook ?? 1) < 3) {
+          if (identity) await stampStartHook(identity, hook ?? 1); // the answer is the 404, but the record learns which hook asked
+          return unfiled(s, b);
+        }
+        return noProjectStart();
+      }
       // Checked again with a token: the person may have lost access to the project since the session began.
-      if (!(await placementOf(s, { projectId }))) return unfiled(s, b);
+      if (!(await placementOf(s, { projectId }))) {
+        if (identity) await stampStartHook(identity, hook ?? 1);
+        return unfiled(s, b);
+      }
       let token: string | undefined;
       // H15: a session the task dispatcher started is marked whatever started it (the PC's own worker session row says so).
       let dispatched: { taskId: string; ref: number } | null = null;

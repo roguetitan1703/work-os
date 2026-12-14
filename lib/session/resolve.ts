@@ -66,20 +66,22 @@ export async function resolveCallerSession(s: Scope, caller: Pick<Caller, 'agent
   const code = isOauthCode(caller);
   const oauth = !!caller.keyId?.startsWith('oauth_');
   if (given) {
+    let hasRecord = false; // the id names a session record of this person: the row exceptions below are only for an id with no record
     if (code || !caller.dispatched) {
       const identity = await identityOf(s, given);
+      hasRecord = !!identity;
       const byCc = !!identity?.ccSessions.includes(given);
       if (identity && byCc && (code || !oauth)) return { sid: identity._id, how: 'given', identity };
       if (identity && !byCc) {
         // The rollout: a session started by a hook older than the one that injects keeps the old rule for Claude Code's client (a typed record id is accepted).
         if (code && !startedByInjector(identity)) return { sid: identity._id, how: 'given', identity };
-        // Otherwise a record id is no id for any caller: a model typed it, so it never reaches that session's rows.
-        if (!code) return noIdAnswer({ oauth, code, dispatched: !!caller.dispatched, chat: caller.agent === 'claude' }, toolName);
+        // Otherwise a record id is no id for any caller: a model typed it, so it never reaches that session's rows, nor an older row of it.
+        return noIdAnswer({ oauth, code, dispatched: !!caller.dispatched, chat: caller.agent === 'claude' }, toolName);
       }
     }
     if (!code) return { sid: given, how: 'given', ...(!oauth && !caller.dispatched && requestContext().hook !== undefined && CC_ID_RE.test(given) ? { hookKeyStart: true as const } : {}) }; // a static key with no record, a dispatched run, another OAuth app, a chat: as before
     // The rollout, key path: an older hook (below the injecting one) sends no session id on a static key, so the server made one with no record; the model types it over OAuth. It names the row that hook start wrote.
-    const old = await (await scoped(s)).presence.findOne({ userId: s.userId, session: given, hook: { $lt: HOOK_INJECTS, $gte: 2 }, unlinked: { $ne: true }, lastSeen: { $gt: new Date(Date.now() - SEEN_MS) } }, { projection: { _id: 1 } });
+    const old = hasRecord ? null : await (await scoped(s)).presence.findOne({ userId: s.userId, session: given, hook: { $lt: HOOK_INJECTS, $gte: 2 }, unlinked: { $ne: true }, lastSeen: { $gt: new Date(Date.now() - SEEN_MS) } }, { projection: { _id: 1 } });
     if (old) return { sid: given, how: 'given' };
     // Claude Code's client, no record: accepted only when it names an unlinked row, so a later start_work on it stays unlinked. Any other row is never adopted.
     const seen = await (await scoped(s)).presence.findOne({ userId: s.userId, session: given, unlinked: true, lastSeen: { $gt: new Date(Date.now() - SEEN_MS) } }, { projection: { _id: 1 } });

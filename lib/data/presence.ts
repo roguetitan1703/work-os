@@ -126,7 +126,7 @@ const NONE_MS = 15_000;
 const noneKey = (i: Ident) => `${i.userId}|${i.session ?? ''}|${i.keyId ?? ''}`;
 
 /** Registers (or refreshes) the session as present on a project. Called by start_work. */
-export type RosterReport = { hook?: number; model?: string; account?: string; parent?: string; slot?: string; machineName?: string; branch?: string; tool?: string };
+export type RosterReport = { hook?: number; /** The hook value came from a label ("Claude Code"), not the header: it never lowers a stored protocol. */ hookFromLabel?: boolean; model?: string; account?: string; parent?: string; slot?: string; machineName?: string; branch?: string; tool?: string };
 const clip = (v: string | undefined, n: number) => (v ?? '').trim().slice(0, n);
 
 export type LabelSource = NonNullable<PresenceDoc['labelSource']>;
@@ -161,7 +161,7 @@ export async function registerPresence(s: Scope, i: Ident, project: ProjectDoc |
   // One machine name per PC (Identity step 3): a row the hook made carries the device itself (machine = device id, machineName = its name).
   // A later start_work from the agent that names the PC any other way (its hostname in another case, a nickname) must not replace that:
   // the plain name is ignored while the row has a device. A call that resolves to a device (same or another) still wins.
-  const ex = await c.presence.findOne({ _id }, { projection: { machineName: 1, label: 1, labelSource: 1, dispatched: 1, ccSession: 1 } });
+  const ex = await c.presence.findOne({ _id }, { projection: { machineName: 1, label: 1, labelSource: 1, dispatched: 1, ccSession: 1, hook: 1 } });
   const keepDevice = !!(o.machine && !o.machineName) && !!ex?.machineName;
   const lp = o.label ? labelPatch(ex ? { ...ex, dispatched: ex.dispatched ?? o.dispatched } : o.dispatched ? { label: '', dispatched: o.dispatched } : null, o.label, o.labelSource ?? (o.dispatched ? 'forced' : 'label')) : null;
   // A hook session's row (it has a Claude Code session id) keeps who it is when a later start_work from the same session reaches the server
@@ -185,7 +185,8 @@ export async function registerPresence(s: Scope, i: Ident, project: ProjectDoc |
         ...(keepWho ? {} : { ai: (i.keyName || i.agent).slice(0, 80), agent: i.agent }),
         ...(o.unlinked ? { unlinked: true } : {}),
         // The hook protocol: only when this call says (an old hook's row stays 1 until a new hook starts it again).
-        ...(o.hook ? { hook: o.hook } : {}),
+        // A label-derived hook (a model's start_work labelled "Claude Code") never lowers a protocol the header gave the row.
+        ...(o.hook && !(o.hookFromLabel && (ex?.hook ?? 0) > 1) ? { hook: o.hook } : {}),
         // The roster: only what this call reports (a later start_work without a model keeps the earlier one).
         ...(clip(o.model, 60) ? { model: clip(o.model, 60) } : {}),
         ...(clip(o.account, 80) ? { account: clip(o.account, 80) } : {}),

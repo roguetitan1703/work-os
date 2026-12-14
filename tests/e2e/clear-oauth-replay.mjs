@@ -277,9 +277,9 @@ try {
   check('r3 an old key-path hook start (no record) + its id typed over OAuth: accepted as that session (the doing is on its row, not No session id)', !!U5 && !d5.isError && !/No session id/.test(d5.text) && !!row5, `${U5} ${d5.text.slice(0, 160)}`);
 
   // r3b. a model's start_work labelled "Claude Code" never lowers that row's stored hook protocol (the exception stays on)
-  await oauthCall(oauth, 'start_work', { project: P, session: U5, label: 'Claude Code' });
+  const sw5 = await oauthCall(oauth, 'start_work', { project: P, session: U5, label: 'Claude Code' });
   const d5b = await oauthCall(oauth, 'set_doing', { task: (await must(MCP, 'add_task', { title: 'clr-r3b-task', project: P })).created?.ref, session: U5 });
-  check('r3b a model start_work labelled "Claude Code" keeps the old key-path row\'s hook (5): its id is still accepted', (await col('presence').findOne({ userId: U, session: U5 }))?.hook === 5 && !d5b.isError && !/No session id/.test(d5b.text), `${d5b.text.slice(0, 120)} ${(await col('presence').findOne({ userId: U, session: U5 }))?.hook}`);
+  check('r3b a model start_work labelled "Claude Code" keeps the old key-path row\'s hook (5): its id is still accepted', (await col('presence').findOne({ userId: U, session: U5 }))?.hook === 5 && !d5b.isError && !/No session id/.test(d5b.text), `${sw5.text.slice(0, 80)} | ${d5b.text.slice(0, 80)} ${(await col('presence').findOne({ userId: U, session: U5 }))?.hook}`);
 
   // r4. a model cannot bring the old rule back: a protocol 7 session, then the model's own start_work with label "Claude Code", then a typed record id from the non-injecting client: still no id
   await oauthCall(oauth, 'start_work', { project: P, session: CN, label: 'Claude Code' });

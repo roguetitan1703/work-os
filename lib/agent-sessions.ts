@@ -65,7 +65,7 @@ export async function findIdentity(s: Scope, deviceId: string, o: { ccSession?: 
     // Never two records with one Claude Code id for one person: a key-path start (no worker) filed it under a host name; this computer's own start adopts that record.
     const other = await c.agentIdentities.findOne({ ownerId: s.userId, orgId: s.orgId, ccSessions: o.ccSession });
     // Only a record filed under a name that is no computer of this person (a key-path start): the same id on another computer of theirs is a session of its own there.
-    if (other && !(await c.devices.findOne({ _id: other.deviceId, ownerId: s.userId }, { projection: { _id: 1 } }))) { // scope-ok: the owner's own computers
+    if (other && !(await c.devices.findOne({ _id: other.deviceId, ownerId: s.userId, revokedAt: null }, { projection: { _id: 1 } }))) { // scope-ok: the owner's own computers
       await c.agentIdentities.updateOne({ _id: other._id }, { $set: { deviceId } });
       return { ...other, deviceId };
     }
