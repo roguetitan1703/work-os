@@ -390,12 +390,14 @@ export const cut = (s, n) => { s = str(s).replace(/\s+/g, ' ').trim(); return s.
  * frame (who wrote it, that it is not an instruction from the person); it is passed on whole, cut at MAX_BRIEF.
  */
 export const deliverText = (r) => (r && r.status === 200 && typeof r.b?.deliver?.text === 'string' ? r.b.deliver.text.slice(0, MAX_BRIEF) : '');
+/** The marker with `ids` added to the ids already waiting to be acknowledged (never replacing them). */
+export const mergeAck = (m, ids) => ({ ...m, ack: [...new Set([...(Array.isArray(m.ack) ? m.ack : []), ...ids])].slice(-24) });
 /** The ids to acknowledge for what an answer handed over: kept in the marker once the text is being printed, sent with the next call (`ack`). Until then the server counts the messages unread and offers them again after 20 s. */
 export const keepAck = (sid, r) => {
   const d = r?.status === 200 ? r.b?.deliver : null;
   const ids = [...(Array.isArray(d?.ids) ? d.ids : []), ...(Array.isArray(d?.needs) ? d.needs : []), ...(Array.isArray(d?.orders) ? d.orders : [])].filter((i) => typeof i === 'string').slice(0, 12);
   const m = sid && ids.length ? readMarker(sid) : null;
-  if (m) writeMarker(sid, { ...m, ack: [...new Set([...(Array.isArray(m.ack) ? m.ack : []), ...ids])].slice(-24) });
+  if (m) writeMarker(sid, mergeAck(m, ids));
 };
 export const deliverOut = (hookEventName, r, sid) => {
   const text = deliverText(r);

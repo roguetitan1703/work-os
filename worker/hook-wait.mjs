@@ -13,7 +13,7 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EVENTS, HERE, MAX_BRIEF, extendToken, postAgent, readKept, readMarker, renewToken, run, updateMarker } from './hook-lib.mjs';
+import { EVENTS, HERE, MAX_BRIEF, extendToken, mergeAck, postAgent, readKept, readMarker, renewToken, run, updateMarker } from './hook-lib.mjs';
 import { gate, parent } from './hook-gate.mjs';
 
 export { parent }; // what tests replace
@@ -99,7 +99,7 @@ export async function wait(input, g = gate('wait', input)) {
           const p = readMarker(sid)?.presence;
           if (p?.state === 'working' && (p.at || 0) >= pollAt) return null; // a turn began while the call was open: the text was handed over and is in the inbox
           const ids = Array.isArray(r.b.ack) ? r.b.ack.filter((i) => typeof i === 'string').slice(0, 12) : [];
-          updateMarker(sid, (m) => ({ ...m, wokeAt: clock.now(), ...(ids.length ? { ack: ids } : {}) }));
+          updateMarker(sid, (m) => ({ ...(ids.length ? mergeAck(m, ids) : m), wokeAt: clock.now() }));
           run.stderr = r.b.text.slice(0, MAX_BRIEF);
           run.exitCode = 2;
           return null;
