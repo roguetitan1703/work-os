@@ -24,7 +24,7 @@ try {
   const dev = await rawDb.collection('devices').findOne({ _id: pc.id });
   check('the device keeps the host lowercased', Array.isArray(dev.hosts) && dev.hosts.includes('victus'), JSON.stringify(dev.hosts));
   await post('/api/agent/start', pc.key, { machine: 'VICTUS', ccSession: randomUUID(), source: 'startup', path: 'C:/alias/none' });
-  check('the same host is not pushed twice', (await rawDb.collection('devices').findOne({ _id: pc.id })).hosts.filter(h => h === 'victus').length === 1);
+  check('the same host is not pushed twice', ((await rawDb.collection('devices').findOne({ _id: pc.id })).hosts ?? []).filter(h => h === 'victus').length === 1);
 
   // pool A: a slot by the hook session (its record's device); pool B: a slot by the old row's machine name VICTUS (a chat, no session)
   const codeKey = await mkKey({ agent: 'claude-code' });
@@ -48,7 +48,7 @@ try {
 
   // at most 10 hosts per device, the newest kept
   for (let i = 0; i < 12; i++) await post('/api/agent/start', pc.key, { machine: `Host-${i}`, ccSession: randomUUID(), source: 'startup', path: 'C:/alias/none' });
-  const hosts = (await rawDb.collection('devices').findOne({ _id: pc.id })).hosts;
+  const hosts = (await rawDb.collection('devices').findOne({ _id: pc.id })).hosts ?? [];
   check('a device keeps at most 10 hosts, all lowercase, the newest last', hosts.length === 10 && hosts.at(-1) === 'host-11' && hosts.every(h => h === h.toLowerCase()), JSON.stringify(hosts));
 } catch (e) {
   check('device-alias ran to the end', false, String(e?.stack || e));
