@@ -47,7 +47,7 @@ export type StateResult = {
   since: Date;
   /** Only for off. */
   offBy?: OffBy;
-  /** Off, and the newest of lastSeen, activity.at and endedAt is GONE_MIN old or older (goneFor30, moved here from pickup.ts). */
+  /** Off, and the newest of lastSeen, activity.at and endedAt is GONE_MIN old or older (goneFor30 in lib/data/pickup.ts, copied here; pickup.ts's copy goes in S7). */
   gone: boolean;
 };
 

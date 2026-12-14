@@ -1,13 +1,16 @@
 import 'server-only';
 import { randomBytes } from 'node:crypto';
 import type { MessageDoc, NeedDoc, PresenceDoc } from '../db';
+import { signalSessions } from '../live';
 import { AGENT_PER_HOUR, agentUsed, reserveAgent } from '../mcp/policy';
 import { memberNames } from '../people';
 import { timezoneOf } from '../profile';
-import { scoped, type Scope } from '../scope';
+import { orgWide, scoped, type Scope } from '../scope';
+import { state } from '../session/state';
 import { addressed, frameBody, frameDeliveries, frameLine, markSeenFor, NO_APPROVAL, unreadFor, type Reader } from './messages';
 import { markOrdersDelivered, ordersChangesFor, ordersFor, shortFormForSubagent, type OrdersChange } from './orders';
-import { hookRowId } from './presence';
+import { hookRowId, sessionKey } from './presence';
+import type { Need } from './needs';
 import { sweepGone } from './pickup';
 
 // Messages pushed into a Claude Code session (docs/flows/agent-system.md 5.6 and 16.12; plan note 6dfdb98f4f). The hook asks
@@ -255,4 +258,83 @@ export async function startTurn(s: Scope, sid: string, projectId: string | null,
   const c = await scoped(s);
   const filter = woke ? { _id: hookRowId(s.userId, sid, projectId), userId: s.userId, $nor: [{ wokeAt: { $gt: new Date(Date.now() - 60_000) } }] } : { _id: hookRowId(s.userId, sid, projectId), userId: s.userId };
   await c.presence.updateOne(filter as never, { $set: { turnChain: -1 } });
+}
+
+/** What the message is, for the note on how it reaches a session: its kind, whether it names a session, its chain (WAKE_CHAIN_MAX or more never wakes anyone). */
+export type Sending = { kind: MessageDoc['kind']; direct: boolean; chain: number; wakes?: boolean };
+
+const ago = (ms: number) => {
+  const m = Math.max(0, Math.round(ms / 60_000));
+  if (m < 60) return `${m} min`;
+  if (m < 48 * 60) return `${Math.round(m / 60)} h`;
+  return `${Math.round(m / 1440)} days`;
+};
+
+/**
+ * Sends a message on to its targets: signals them (an idle session waiting for a message hears there may be one; no data in the signal) and
+ * answers the sender's note, one part per session, from the one owner of state (lib/session/state.ts): its state, whether it is reachable and
+ * whether this message would wake it (wakesLeft, WAKE_CHAIN_MAX). `toSids` are the keys to signal; `rows` are the sessions the note is about.
+ * "woken now" is said only while a wait for the session is open (reachable "now").
+ */
+export async function send(s: Scope, msg: Sending, rows: PresenceDoc[], toSids: readonly string[] = []): Promise<string> {
+  if (toSids.length) signalSessions(s.orgId, toSids);
+  const now = Date.now();
+  const who = new Map<string, PresenceDoc>();
+  for (const r of rows) if (!who.has(r.label || r.ai)) who.set(r.label || r.ai, r);
+  const picked = [...who.entries()].slice(0, 5);
+  const sts = await state(s.orgId, picked.map(([, r]) => r), { now });
+  const out: string[] = [];
+  for (const [name, r] of picked) {
+    const st = sts.get(r._id);
+    if (!st) { out.push(`${name}: state unknown`); continue; }
+    const age = now - st.since.getTime();
+    const offText = `${name}: off, last active ${ago(age)} ago; it gets this at its next turn if it is still open, else when it starts`;
+    // A row with no hook (a chat, the API): present now, or off.
+    if (!(r.activity && r.session)) { out.push(st.state === 'off' ? offText : `${name}: present now (active ${ago(age)} ago)`); continue; }
+    if (st.state === 'off') { out.push(st.offBy === 'silent' ? offText : `${name}: off, it ended; it gets this when it starts again`); continue; }
+    if (st.state === 'working') { out.push(`${name}: working; it gets this after its next step`); continue; }
+    if (st.state === 'waiting' && st.why === 'prompt') { out.push(`${name}: waiting at a prompt; it gets this when it carries on`); continue; }
+    let reason: string | null = null;
+    if (!msg.direct) reason = 'a message to the project does not wake';
+    else if (msg.chain >= WAKE_CHAIN_MAX) reason = 'it follows a wake by another agent';
+    else if (r.session && (await wakesLeft(r.session).catch(() => 1)) <= 0) {
+      // Kept as the sender has always read it (flow-h7 pins this text): the wakes are used up, the message waits for the next turn.
+      out.push(`${name}: idle and woken ${AGENT_PER_HOUR.wake} times this hour; it gets this on its next turn`);
+      continue;
+    } else if (st.reachable !== 'now') reason = 'no wait open';
+    out.push(reason ? `${name}: idle; it reads it at its next turn (${reason})` : `${name}: idle; woken now`);
+  }
+  return out.join('; ');
+}
+
+/** The asking session is off: every row of it on the project is not reachable, judged with worker evidence (state()). No row at all is off. */
+export async function askerIsOff(orgId: string, projectId: string, userId: string, session: string, now: number = Date.now()): Promise<boolean> {
+  const askers = await (await orgWide(orgId)).presence.find({ projectId, userId, session }).limit(5).toArray();
+  const sts = await state(orgId, askers, { now });
+  return askers.every(r => sts.get(r._id)?.reachable === 'no');
+}
+
+/**
+ * An answered Need whose asking session is off: hand it to the project's Now holder (once; `handedTo`), and signal the session that gets it.
+ * The asker is off when every row of it on the project is not reachable (judged with state(), worker evidence included): an asker that is alive
+ * keeps its answer, with or without a wait open. The holder must be of the same person, in force (not gone), not off, not dispatched and not the asker.
+ */
+export async function handAnswer(orgId: string, n: Need): Promise<void> {
+  if (!n.from.session || !('userId' in n.from.actor) || !n.from.actor.userId) return;
+  const userId: string = n.from.actor.userId;
+  const c = await orgWide(orgId);
+  const now = Date.now();
+  const to = await (async (): Promise<string | null> => {
+    if (!(await askerIsOff(orgId, n.projectId, userId, n.from.session!, now))) return null;
+    const st = await c.states.findOne({ _id: n.projectId }, { projection: { now: 1 } });
+    const key = st?.now?.hold?.key;
+    if (!key || !key.startsWith(`${userId}:`)) return null;
+    const holder = await c.presence.findOne({ projectId: n.projectId, userId, key: key.slice(userId.length + 1) });
+    if (!holder || holder.dispatched || !holder.session || holder.session === n.from.session) return null;
+    const hs = (await state(orgId, [holder], { now })).get(holder._id);
+    if (!hs || hs.state === 'off' || hs.gone) return null;
+    const r = await c.needs.updateOne({ _id: n.id, status: 'answered', handedTo: { $exists: false }, briefedAt: { $exists: false } }, { $set: { handedTo: holder.session } });
+    return r.modifiedCount ? holder.session : null;
+  })().catch(() => null);
+  signalSessions(orgId, [sessionKey({ userId, agent: 'claude-code', session: to ?? n.from.session })]);
 }
