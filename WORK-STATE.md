@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 379. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 380. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -131,7 +131,8 @@ Copy of the Work OS state, version 379. WORK-STATE.md is a copy of the State, wr
 - Second node_modules wipe (15 Dec): the S1 builder put a node_modules junction in a temp worktree and `git worktree remove --force` followed it, emptying wos-s/node_modules (restored by robocopy). Twice now: builder.md now forbids junctions in temp worktrees (dev fbf5ff9). in temp worktrees (or remove the junction with rmdir first).
 - 8 e2e suites fail on the S1 base without its change (15 Dec): flow-h12, hook-identity, flow-b4, flow-hooks, replay-no-sid (fixed by step 1), discord-v4, activity-all, whats-new. Check each on dev after the step 1 merge; fix or record why.
 - worker/test/hook-context.test.mjs 'warns once per step' and hook-user-prompt 'post gives up after 600 ms' fail now and then under npm run check (timing). Make them deterministic so the gate is quiet.
+- Step 1 re-review fixes done on builder-b 2c9668f (15 Dec): 8 findings fixed, 11 suites pass, npm run check 561/0. Fresh review of c1f2520..2c9668f running; then merge builder-b and builder-a into dev.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:3571fadbd4ac28e5293b0a32aedb5cdefddc904d -->
+<!-- work-os-copy sha1:591f70158c90b40564d212696f08e69022eeda3b -->
