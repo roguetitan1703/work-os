@@ -109,7 +109,10 @@ try {
   await setRow(R.sid, { activity: { state: 'idle', at: ago(90) }, lastSeen: ago(60) });
   await daemonList([item(R.cc, true)]);
   check('R2: setup: the same row reads idle in the roster (the process runs)', (await rosterState(R.sid)) === 'idle');
-  const r2 = (await must(MCP, 'send_message', { project: P, kind: 'fyi', body: 'to an open idle session', to: 'r2-idle' })).target;
+  // Sent as a session of its own (a message from a key with no session is an agent's word at chain 2, which never wakes anyone).
+  const cc2 = await mkKey({ agent: 'claude-code', name: 'R2 sender' });
+  await must(cc2, 'start_work', { project: P, session: 'r2-sender' }, { 'X-Work-OS-Session': 'r2-sender' });
+  const r2 = (await must(cc2, 'send_message', { to: 'r2-idle', project: P, kind: 'fyi', body: 'to an open idle session', session: 'r2-sender' }, { 'X-Work-OS-Session': 'r2-sender' })).target;
   check('R2: a message to an open idle session (90 min, process running) says it reads it at its next turn, no wait open', /idle; it reads it at its next turn/.test(r2) && /no wait open/.test(r2) && !/: off/.test(r2), r2);
 
   // G2, guard (Groundwork S2, review finding 1): an answered Need stays with a live asker. Two askers, each with a live sibling that holds Now:
