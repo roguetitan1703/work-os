@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'facts-from-the-hook',
+    date: '2026-12-15',
+    title: 'Sessions show facts from the hook, not typed ones',
+    line: "The computer, model and account a session shows come from the Work OS hook; a name an agent types for them is ignored, so a session no longer appears under a made-up computer or account.",
+    where: 'Claude › Sessions',
+    href: '/claude',
+  },
+  {
     id: 'computer-name-not-hostname',
     date: '2026-12-15',
     title: "Sessions show the computer's Work OS name, not its hostname",

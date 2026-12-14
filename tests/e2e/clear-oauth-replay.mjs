@@ -26,6 +26,8 @@ const U = ME.userId;
 const uid = () => crypto.randomUUID();
 const b64u = b => Buffer.from(b).toString('base64url');
 let rid = 0;
+// Groundwork S5: a typed machine counts only on a call that carries the hook header; the slot calls that type one here are an old hook copy's (protocol 5).
+const OLD_HOOK = { 'x-work-os-hook': '5' };
 
 // ---- the OAuth client (as Claude Code runs it: a loopback address) ----
 const post = (path, body, json = true) =>
@@ -346,12 +348,12 @@ try {
   const LEASE = /^l-[a-z2-9]{10}$/;
   const slotDoc = async M => col('slots').findOne({ machine: M });
   for (const [who, tok, M] of [['OAuth', oauth, 'slot-pc-oauth'], ['key', MCP, 'slot-pc-key']]) {
-    const caller = t => rpc(tok, 'slot', t);
+    const caller = t => rpc(tok, 'slot', t, OLD_HOOK);
     const kf0 = await koauth();
     const acq = (extra = {}) => caller({ machine: M, action: 'acquire', kind: 'heavy', ...extra });
     const rel = (extra = {}) => caller({ machine: M, action: 'release', kind: 'heavy', ...extra });
     const nomach = await caller({ action: 'acquire', kind: 'heavy' });
-    check(`f(${who}) no machine and no session: Say which computer`, nomach.isError && /Say which computer/.test(nomach.text), nomach.text.slice(0, 160));
+    check(`f(${who}) no machine and no session: No computer is known`, nomach.isError && /No computer is known/.test(nomach.text), nomach.text.slice(0, 160));
     const A = await acq();
     check(`f(${who}) A acquires with a lease and the keep-this-lease note`, A.json?.acquired === true && LEASE.test(A.json?.lease ?? '') && /Keep this lease/.test(A.json?.note ?? ''), A.text.slice(0, 300));
     const Bq = await acq();
@@ -377,12 +379,12 @@ try {
   }
   // a hold from before the deploy: the key's own k:<keyId> hold, released with no lease
   const ML = 'slot-pc-legacy';
-  const L0 = await rpc(MCP, 'slot', { machine: ML, action: 'acquire', kind: 'heavy' });
-  await rpc(MCP, 'slot', { machine: ML, action: 'release', kind: 'heavy', lease: L0.json?.lease });
+  const L0 = await rpc(MCP, 'slot', { machine: ML, action: 'acquire', kind: 'heavy' }, OLD_HOOK);
+  await rpc(MCP, 'slot', { machine: ML, action: 'release', kind: 'heavy', lease: L0.json?.lease }, OLD_HOOK);
   const kr = await rpc(MCP, 'start_work', { project: P });
   const keyId = (await col('presence').findOne({ session: kr.json?.session }))?.keyId;
   await col('slots').updateOne({ machine: `u:${U}:${ML}` }, { $push: { holds: { h: `${U}:k:${keyId}`, session: `k:${keyId}`, userId: U, until: new Date(Date.now() + 30 * 60_000) } } });
-  const rL = await rpc(MCP, 'slot', { machine: ML, action: 'release', kind: 'heavy' });
+  const rL = await rpc(MCP, 'slot', { machine: ML, action: 'release', kind: 'heavy' }, OLD_HOOK);
   check('f(legacy) a hold from before the deploy is released with no lease', !!keyId && rL.json?.released === true && rL.json?.held === 0, `${keyId} ${rL.text.slice(0, 200)}`);
 
   // f2. the computer of a subagent's slot (parent)
@@ -394,11 +396,11 @@ try {
   check('f2 parent S with a typed machine: the record wins, the device document holds it', f2.json?.acquired === true && f2.json?.machine === dev.id && (await heldIn(dev.id)) >= 1, f2.text.slice(0, 300));
   await rpc(oauth, 'slot', { parent: S, action: 'release', kind: 'heavy', lease: f2.json?.lease });
   const f3 = await rpc(oauth, 'slot', { parent: 'clr-no-such-rec', action: 'acquire', kind: 'heavy' });
-  check('f2 an unknown parent: Say which computer', f3.isError && /Say which computer/.test(f3.text), f3.text.slice(0, 200));
+  check('f2 an unknown parent: No computer is known', f3.isError && /No computer is known/.test(f3.text), f3.text.slice(0, 200));
   await col('agentIdentities').insertMany([{ _id: 'clr-other-rec', ownerId: 'someone-else', deviceId: dev.id, orgId: ME.orgId, ccSessions: [] }, { _id: 'clr-org-rec', ownerId: U, orgId: 'clr-other-org', deviceId: dev.id, ccSessions: [] }]);
   const f4 = await rpc(oauth, 'slot', { parent: 'clr-other-rec', action: 'acquire', kind: 'heavy' });
   const f5 = await rpc(oauth, 'slot', { parent: 'clr-org-rec', action: 'acquire', kind: 'heavy' });
-  check('f2 another person\'s record, and the person\'s own record in another organization, give no computer', f4.isError && /Say which computer/.test(f4.text) && f5.isError && /Say which computer/.test(f5.text), `${f4.text.slice(0, 120)} | ${f5.text.slice(0, 120)}`);
+  check('f2 another person\'s record, and the person\'s own record in another organization, give no computer', f4.isError && /No computer is known/.test(f4.text) && f5.isError && /No computer is known/.test(f5.text), `${f4.text.slice(0, 120)} | ${f5.text.slice(0, 120)}`);
   const f6 = await rpc(oauth, 'slot', { session: C1, machine: 'Victus', action: 'acquire', kind: 'heavy' });
   check('f2 session S with machine Victus: held under S in the device document', f6.json?.acquired === true && (f6.json?.holders ?? []).some(h => h.session === S) && !(await col('slots').findOne({ machine: `u:${U}:victus` })), f6.text.slice(0, 300));
   await rpc(oauth, 'slot', { session: C1, machine: 'Victus', action: 'release', kind: 'heavy' });
@@ -423,7 +425,7 @@ try {
   const dh = await rpc(MCP, 'set_doing', { task: tref });
   check('h set_doing with no session: not registered as present, R\'s doing unchanged', dh.isError && /not registered as present/i.test(dh.text) && JSON.stringify(await col('presence').findOne({ _id: `${U}:s:${R}:${pidP}` })) === rowR0, dh.text.slice(0, 200));
   const sh = await rpc(MCP, 'slot', { action: 'acquire', kind: 'heavy' });
-  check('h slot with no machine: Say which computer', sh.isError && /Say which computer/.test(sh.text), sh.text.slice(0, 160));
+  check('h slot with no machine: No computer is known', sh.isError && /No computer is known/.test(sh.text), sh.text.slice(0, 160));
   const wh = await rpc(MCP, 'start_work', { project: P });
   const X = wh.json?.session;
   const dh2 = await rpc(MCP, 'set_doing', { task: tref });

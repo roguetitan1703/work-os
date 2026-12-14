@@ -53,7 +53,8 @@ import { noteFeedback, noteRefusal, recentRefusals, withHint, type RefusalKind }
 import { HOOK_INJECTS, identityOf, resolveCallerSession, startedByInjector } from '../session/resolve';
 import { scoped } from '../scope';
 import { dispatchedOfToken, insertIdentity, stampStartHook } from '../agent-sessions';
-import { hookStart, startArgsFor } from '../session/start-args';
+import { factsOf, hookStart, startArgsFor } from '../session/start-args';
+import { keyShaped } from '../fact-headers';
 import { placeSession } from '../session/placement';
 import { addDays, currentTz, isDateStr, resolveDate, resolvePastDate, startOfDay, todayStr, weekday } from '../dates';
 import { ModeSchema, PrioritySchema, ProjectStatusSchema, RATINGS, RESULT_KINDS, RecurrenceSchema, StatusSchema, VisibilitySchema, type Task, type TaskPatch } from '../types';
@@ -404,6 +405,9 @@ const codeShape = z
   .optional()
   .describe("Where the project's code lives. Replaces the whole list; [] or null clears it");
 
+/** What slot answers when no fact tells which computer the session is on (a typed machine is not a fact). */
+const NO_COMPUTER = 'No computer is known for this session: start it with the Work OS hook.';
+
 // Every session on a project with no State is told to make it now, not to ask first (Om, 19 Nov: AKAR's sessions kept
 // working with status only in a hand-kept file, and a transfer saved nothing).
 const NO_STATE = 'no State yet. Make it now, before other work, without asking your person: if the repo has a state file (root or docs/), move any History, log or changelog section as is to docs/history.md, then call import_state with the text of the repo\'s WORK-STATE.md (make it true today first); with no such file, call save_state with set_now (the goal of the work), add_next for each next step and add_later for the rest. Check with get_state. From then on ' + STATE_COPY + ' at the repo root: git rm any docs/ copy in the same commit as docs/history.md.';
@@ -537,7 +541,7 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
   const names = await memberNames(s.orgId);
   const label = await labeller(ctx);
   const by = await byOf(ctx);
-  if (a.account && (/@|^\s*(sk-|wkr_|wos_|ghp_|xox)/i.test(a.account) || /[A-Za-z0-9_-]{32,}/.test(a.account))) throw new InputError('account is a short label: not an email, a key or a token');
+  if (a.account && keyShaped(a.account)) throw new InputError('account is a short label: not an email, a key or a token');
   const mach = await resolveMachine(s, a.machine);
   // H15: a session the dispatcher started keeps its forced label and mark when it calls start_work itself (the session's own row says so).
   // A call with a run key (lib/run-keys.ts) is a dispatched run whatever it names, so its session is marked too.
@@ -1309,7 +1313,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
         subdir: z.string().optional().describe('Your working folder relative to the repo root (git rev-parse --show-prefix)'),
         branch: z.string().optional().describe('Current git branch'),
         path: z.string().optional().describe('Absolute path of your working folder'),
-        machine: z.string().max(40).optional().describe('A short name for this computer (with path: only a folder written for this computer matches)'),
+        machine: z.string().max(40).optional().describe('Set by the Work OS hook; a value you type is ignored (Work OS knows which computer you are on)'),
         depth: z.enum(['project', 'tasks', 'full']).optional().describe('Default tasks'),
         include_closed: z.boolean().optional().describe('Also Done/Dropped tasks'),
         activity_per_task: z.number().int().min(1).max(30).optional().describe('depth full: history entries per task (default 5)'),
@@ -1321,7 +1325,8 @@ export function createMcpServer(ctx: Ctx): McpServer {
       let matchedBy: { how: string; location: unknown } | undefined;
       if (!projectKey) {
         if (!a.remote && !a.path) throw new InputError('Give project (name or id), or remote (+ subdir, branch) or path to find it from your repo');
-        const m = await projects.findProjectByCode(s, { remote: a.remote, path: a.path, subdir: a.subdir, branch: a.branch, machine: a.machine });
+        const mach = a.path ? (await factsOf(s, identOf('get_project', [a]), a, { want: ['machine'] })).machine : '';
+        const m = await projects.findProjectByCode(s, { remote: a.remote, path: a.path, subdir: a.subdir, branch: a.branch, machine: mach });
         if (!m.matched) {
           return {
             unmatched: true,
@@ -1391,10 +1396,10 @@ export function createMcpServer(ctx: Ctx): McpServer {
         subdir: z.string().optional().describe('Your working folder relative to the repo root (git rev-parse --show-prefix)'),
         branch: z.string().optional().describe('Current git branch'),
         path: z.string().optional().describe('Absolute path of your working folder'),
-        machine: z.string().max(40).optional().describe('A short name for this computer (ignored when the Work OS hook started the session: it knows)'),
+        machine: z.string().max(40).optional().describe('Set by the Work OS hook; a value you type is ignored (Work OS knows which computer you are on)'),
         label: z.string().max(120).optional().describe('Who you are, e.g. "cutroom prime, Opus, main"'),
-        model: z.string().max(60).optional().describe('The model you run on, e.g. "Opus 4.7" (the roster shows it; ignored when the Work OS hook started the session)'),
-        account: z.string().max(80).optional().describe('A label for the account you run under (the roster shows it; never a key or email). Ignored when the Work OS hook started the session: it knows'),
+        model: z.string().max(60).optional().describe('Set by the Work OS hook; a value you type is ignored'),
+        account: z.string().max(80).optional().describe('Set by the Work OS hook; a value you type is ignored'),
         parent: z.string().max(64).optional().describe('For a builder: the session id of the orchestrator that started you (the roster shows you under it)'),
         slot: z.string().max(20).optional().describe('For a builder: your slot name, e.g. "A", "B" or "S"'),
         folder: z.string().max(40).optional().describe('The folder id the hook printed (a computer with the Work OS worker); with link it files that folder under project'),
@@ -1408,13 +1413,15 @@ export function createMcpServer(ctx: Ctx): McpServer {
       // A call that is a session Work OS knows (its record: lib/session/resolve.ts) works on that session's own computer, never a typed name.
       const rcx = requestContext();
       let rec = rcx.identity ?? null;
+      // The computer, model and account of this call come from factsOf (the record, the hook's headers, the hook's arguments, the session's own row), never from what a model typed.
+      const facts = await factsOf(s, identOf('start_work', [a]), a);
       // The hook's start by a static key (a PC with no worker: WORK_OS_KEY; the header says it is the hook, and its id is Claude Code's own): the session gets its record the
       // way the device path makes it (insertIdentity), with ccSessions [id], so a later call over OAuth with the same id is this session (docs/ops/setup-pc.md section 5).
       // (made first, so a start in a folder no project owns has its record too)
       let keyStart = false;
       if (!rec && rcx.hookKeyStart && rcx.sid) {
-        const dev0 = await resolveMachine(s, a.machine);
-        rec = await insertIdentity(s, dev0.machine, null, { id: randomUUID().replaceAll('-', ''), ccSession: rcx.sid, host: a.machine?.trim().slice(0, 40) || undefined, startHook: rcx.hook });
+        const dev0 = await resolveMachine(s, facts.machine);
+        rec = await insertIdentity(s, dev0.machine, null, { id: randomUUID().replaceAll('-', ''), ccSession: rcx.sid, host: facts.machine.slice(0, 40) || undefined, startHook: rcx.hook });
         keyStart = true;
       } else if (rec && rcx.hook !== undefined && rec.startHook !== rcx.hook) {
         // The start protocol is the header's, never a model's word (lib/session/resolve.ts startedByInjector).
@@ -1423,7 +1430,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
       }
       // What sessionNote tells the model: the hook injects the id (this call's header says it, else the record's start protocol) or the model passes it.
       const injects = rcx.hook !== undefined ? rcx.hook >= HOOK_INJECTS : !!rec && startedByInjector(rec);
-      const mach = rec ? rec.host : a.machine;
+      const mach = rec ? rec.host : facts.machine || undefined;
       if (a.not_work_os) {
         if (rec && !rec.host) throw new InputError(NO_HOST);
         if (!a.path || !mach) throw new InputError('not_work_os needs path and machine (as the hook printed them)');
@@ -1477,7 +1484,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
       let pid = key;
       if (rec) {
         // A static key's own start has no hook row yet: what the hook sent in the call is the session's (model, account); an existing record has its hook row.
-        const prev: Pick<PresenceDoc, 'model' | 'account' | 'tool' | 'hook' | 'label' | 'labelSource'> | null = keyStart ? { model: a.model, account: a.account, label: '' } : await (await scoped(s)).presence.findOne({ userId: s.userId, session: sid }, { sort: { lastSeen: -1 }, projection: { model: 1, account: 1, tool: 1, hook: 1, label: 1, labelSource: 1 } });
+        const prev: Pick<PresenceDoc, 'model' | 'account' | 'tool' | 'hook' | 'label' | 'labelSource'> | null = keyStart ? { model: facts.model, account: facts.account, label: '' } : await (await scoped(s)).presence.findOne({ userId: s.userId, session: sid }, { sort: { lastSeen: -1 }, projection: { model: 1, account: 1, tool: 1, hook: 1, label: 1, labelSource: 1 } });
         const dev = await resolveMachine(s, rec.deviceId);
         args = startArgsFor(a, rec, prev, caller);
         bctx = { ...ctx, caller: hookStart(s, dev.machineName ?? 'this computer') };
@@ -1492,6 +1499,8 @@ export function createMcpServer(ctx: Ctx): McpServer {
       } else if (rcx.unlinked) {
         // Claude Code over OAuth that no hook session matched (a new row, or a later start_work on that row by its id; resolve.ts says which): a row of its own that says nothing it cannot know: never a typed computer, model or account.
         args = { ...a, machine: '', model: undefined, account: undefined, unlinked: true };
+      } else {
+        args = { ...a, machine: facts.machine, model: facts.model, account: facts.account };
       }
       const build = () => startWorkBrief(bctx, key, sid, { ...args, hook: placed ? args.hook : hook, viaHook: placed ? false : hook !== undefined, injects, hookFromLabel: rcx.hook === undefined && hook !== undefined }, matchedBy);
       // A found hook session is placed as the hook's own start does (lib/session/placement.ts), not by a second copy of the steps.
@@ -1532,7 +1541,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
     'slot',
     {
       inputSchema: {
-        machine: z.string().max(40).optional().describe('This computer, as you named it in start_work (default: the machine of your present session)'),
+        machine: z.string().max(40).optional().describe('Set by the Work OS hook; a value you type is ignored. The slot is the computer of your present session'),
         kind: z.literal('heavy').optional().describe('Only "heavy" exists: builds, test runs, browsers'),
         action: z.enum(['acquire', 'release']),
         wait_seconds: z.number().int().min(0).max(MAX_WAIT_S).optional().describe('On acquire: wait up to this long for a free slot (default 0: answer at once with retryAfterSeconds)'),
@@ -1544,9 +1553,8 @@ export function createMcpServer(ctx: Ctx): McpServer {
     handler(async a => {
       const ident = identOf('slot', [a]);
       const rec = requestContext().identity ?? (a.parent ? await identityOf(s, a.parent) : null);
-      let name = rec?.deviceId ?? a.machine?.trim();
-      if (!name) name = (await presentRow(s, ident))?.machine || '';
-      if (!name) throw new InputError('Say which computer: pass machine (as in start_work), or call start_work first');
+      const name = (await factsOf(s, ident, a, { record: rec, want: ['machine'] })).machine;
+      if (!name) throw new InputError(NO_COMPUTER);
       const mach = await resolveMachine(s, name);
       if (mach.ambiguous) throw new InputError(`More than one of your computers has reported the name "${name}". Pass the computer's Work OS name (Claude › Setup › Computers) as machine.`);
       const key = machineKey(s.userId, mach);

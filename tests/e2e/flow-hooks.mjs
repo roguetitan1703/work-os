@@ -93,7 +93,7 @@ try {
   check('H13 hook: the unfiled text names the link call with path and machine (no worker here) and not_work_os', /link: true/.test(c1text) && /not_work_os: true/.test(c1text) && c1text.length < 900, c1text);
   const c1q = hook('session-start', { session_id: 'h13a2', transcript_path: transcript, cwd: clone });
   check('H13 hook: the same folder under the (real) temp folder stays quiet', c1q.status === 0 && c1q.stdout === '', c1q.stdout);
-  await must(MCP, 'start_work', { project: NAME, path: clone, machine, link: true, label: 'h13 test' });
+  await must(MCP, 'start_work', { project: NAME, path: clone, machine, link: true, label: 'h13 test' }, { 'x-work-os-hook': '5' }); // Groundwork S5: a typed machine counts only on a call with the hook header (an old hook copy)
   const c2 = hook('session-start', { session_id: 'h13b', transcript_path: transcript, cwd: clone }, envOut);
   check('H13 hook: after start_work link the next session in that folder gets the brief', c2.status === 0 && ctxOf(c2).includes('Hooked brief line'), c2.stdout.slice(0, 200));
   const deep = path.join(clone, 'sub', 'dir');
@@ -102,7 +102,7 @@ try {
   check('H13 hook: a subfolder of a filed folder is the same project', c3.status === 0 && ctxOf(c3).includes('Hooked brief line'), c3.stdout.slice(0, 200));
   const scratch = mkRepo('scratch', 'https://github.com/acme/scratch-thing.git');
   const c4 = hook('session-start', { session_id: 'h13d', transcript_path: transcript, cwd: scratch }, envOut);
-  await must(MCP, 'start_work', { path: scratch, machine, not_work_os: true });
+  await must(MCP, 'start_work', { path: scratch, machine, not_work_os: true }, { 'x-work-os-hook': '5' });
   const c5 = hook('session-start', { session_id: 'h13e', transcript_path: transcript, cwd: scratch }, envOut);
   check('H13 hook: an unknown folder asks; once the person says not Work OS the next session prints nothing', /not filed in Work OS/.test(ctxOf(c4)) && c5.status === 0 && c5.stdout === '', `${c4.stdout.slice(0, 100)} | ${c5.stdout}`);
   const plainDir = path.join(tmp, 'plain-dir');
