@@ -17,12 +17,33 @@ import { placeIn } from './projects';
 export const PRESENT_MIN = 30;
 const REFRESH_MS = 60_000;
 
-export type Ident = { userId: string; agent: string; keyId?: string; keyName?: string; session?: string };
+export type Ident = { userId: string; agent: string; keyId?: string; keyName?: string; codeClient?: boolean; session?: string; /** In memory only: the verified caller is a dispatched run's own key (lib/mcp/server.ts identOf); presentRow then keeps that run's session rows. */ dispatched?: boolean };
+
+/** Claude Code's own OAuth client (lib/session/code-client.ts isClaudeCodeClient; other OAuth apps are agent 'claude-code' too but keep their key row). Its calls are never one connector row per key: lib/session/resolve.ts finds the hook session, else it has no row. A claude.ai chat (agent 'claude') is its connector's session. */
+export const isOauthCode = (i: Pick<Ident, 'agent' | 'keyId' | 'codeClient'>) => !!i.codeClient && !!i.keyId?.startsWith('oauth_') && i.agent === 'claude-code';
 
 /** The key of a session in messages (src, seenBy, toSids): the person's id and the session id, else the key id. The person's id always comes from the verified caller. */
 export const sessionKey = (i: Ident) => `${i.userId}:${i.session ?? i.keyId ?? i.agent}`;
 /** The same key, from a presence row. */
 export const rowKey = (r: Pick<PresenceDoc, 'userId' | 'key'>) => `${r.userId}:${r.key}`;
+
+/**
+ * The current rows of a list of presence rows: per session key (rowKey) the open ones (no endedAt); a key with no open row keeps only its
+ * newest. The one answer to "the session's current row(s)": a session that was placed (an unfiled row ended, a project row opened) is
+ * on its open row, never on the ended one. Input order is kept.
+ */
+export function currentRows<T extends Pick<PresenceDoc, 'userId' | 'key' | 'endedAt' | 'lastSeen'>>(rows: T[]): T[] {
+  const open = new Set<string>();
+  for (const r of rows) if (!r.endedAt) open.add(rowKey(r));
+  const newest = new Map<string, T>();
+  for (const r of rows) {
+    const k = rowKey(r);
+    if (open.has(k)) continue;
+    const n = newest.get(k);
+    if (!n || r.lastSeen.getTime() > n.lastSeen.getTime()) newest.set(k, r);
+  }
+  return rows.filter(r => (open.has(rowKey(r)) ? !r.endedAt : newest.get(rowKey(r)) === r));
+}
 
 /**
  * Which presence rows a to_session names: an exact session id (only among the caller's own rows), else an exact label
@@ -81,8 +102,8 @@ async function followMoved(c: Awaited<ReturnType<typeof scoped>>, userId: string
  */
 export async function readerRow(s: Scope, i: Ident): Promise<PresenceDoc | null> {
   const c = await scoped(s);
-  if (i.session) return followMoved(c, i.userId, await c.presence.findOne({ userId: i.userId, session: i.session }, { sort: { lastSeen: -1 } }));
-  if (i.keyId) return c.presence.findOne({ userId: i.userId, keyId: i.keyId, session: { $exists: false } }, { sort: { lastSeen: -1 } });
+  if (i.session) return followMoved(c, i.userId, currentRows(await c.presence.find({ userId: i.userId, session: i.session }).sort({ lastSeen: -1 }).limit(20).toArray())[0] ?? null);
+  if (i.keyId && !isOauthCode(i)) return c.presence.findOne({ userId: i.userId, keyId: i.keyId, session: { $exists: false } }, { sort: { lastSeen: -1 } });
   return null;
 }
 
@@ -105,7 +126,7 @@ const NONE_MS = 15_000;
 const noneKey = (i: Ident) => `${i.userId}|${i.session ?? ''}|${i.keyId ?? ''}`;
 
 /** Registers (or refreshes) the session as present on a project. Called by start_work. */
-export type RosterReport = { hook?: number; model?: string; account?: string; parent?: string; slot?: string; machineName?: string; branch?: string; tool?: string };
+export type RosterReport = { hook?: number; /** The hook value came from a label ("Claude Code"), not the header: it never lowers a stored protocol. */ hookFromLabel?: boolean; model?: string; account?: string; parent?: string; slot?: string; machineName?: string; branch?: string; tool?: string };
 const clip = (v: string | undefined, n: number) => (v ?? '').trim().slice(0, n);
 
 export type LabelSource = NonNullable<PresenceDoc['labelSource']>;
@@ -133,16 +154,20 @@ export function labelPatch(ex: Pick<PresenceDoc, 'label' | 'labelSource' | 'disp
 }
 
 /** `fresh`: this call made the row (a new session), not a re-call of one that was there (after compaction, or a later start_work). */
-export async function registerPresence(s: Scope, i: Ident, project: ProjectDoc | null, o: { machine?: string; label?: string; /** Where `label` comes from (default: start_work's own label). */ labelSource?: LabelSource; /** Claude Code's own session UUID (the hook's start only). */ ccSession?: string; /** The state this start puts the session in (the hook's start only: on, or working after a compaction). */ activity?: 'on' | 'working'; /** A fresh start (startup, clear, compact, a pick-up), not a resume: the session counts as active from now (presence-state.ts lastActive). */ active?: boolean; /** H15: the task the dispatcher started it for. */ dispatched?: { taskId: string; ref: number } } & RosterReport): Promise<PresenceDoc & { fresh: boolean }> {
+export async function registerPresence(s: Scope, i: Ident, project: ProjectDoc | null, o: { /** Work OS could not tell which hook session this OAuth Claude Code call is (lib/session/resolve.ts): its own row, never Working. */ unlinked?: boolean; machine?: string; label?: string; /** Where `label` comes from (default: start_work's own label). */ labelSource?: LabelSource; /** Claude Code's own session UUID (the hook's start only). */ ccSession?: string; /** The state this start puts the session in (the hook's start only: on, or working after a compaction). */ activity?: 'on' | 'working'; /** A fresh start (startup, clear, compact, a pick-up), not a resume: the session counts as active from now (presence-state.ts lastActive). */ active?: boolean; /** H15: the task the dispatcher started it for. */ dispatched?: { taskId: string; ref: number } } & RosterReport): Promise<PresenceDoc & { fresh: boolean }> {
   const c = await scoped(s);
   const now = new Date();
   const _id = rowId(i, project?._id ?? null);
   // One machine name per PC (Identity step 3): a row the hook made carries the device itself (machine = device id, machineName = its name).
   // A later start_work from the agent that names the PC any other way (its hostname in another case, a nickname) must not replace that:
   // the plain name is ignored while the row has a device. A call that resolves to a device (same or another) still wins.
-  const ex = await c.presence.findOne({ _id }, { projection: { machineName: 1, label: 1, labelSource: 1, dispatched: 1 } });
+  const ex = await c.presence.findOne({ _id }, { projection: { machineName: 1, label: 1, labelSource: 1, dispatched: 1, ccSession: 1, hook: 1 } });
   const keepDevice = !!(o.machine && !o.machineName) && !!ex?.machineName;
   const lp = o.label ? labelPatch(ex ? { ...ex, dispatched: ex.dispatched ?? o.dispatched } : o.dispatched ? { label: '', dispatched: o.dispatched } : null, o.label, o.labelSource ?? (o.dispatched ? 'forced' : 'label')) : null;
+  // A hook session's row (it has a Claude Code session id) keeps who it is when a later start_work from the same session reaches the server
+  // as another client (Claude Code over OAuth, after the hook made the row): ai, agent and keyId stay the hook's.
+  const keepWho = !!ex?.ccSession && !o.ccSession;
+  const noKeyId = keepWho || !!o.ccSession || !!o.unlinked; // the one rule for keyId: a hook row (ccSession now or before) or an unlinked row never stores the caller's key
   const tool = (TOOLS as readonly string[]).includes(o.tool ?? '') ? (o.tool as (typeof TOOLS)[number]) : undefined;
   const up = await c.presence.updateOne(
     { _id },
@@ -152,15 +177,16 @@ export async function registerPresence(s: Scope, i: Ident, project: ProjectDoc |
         userId: s.userId,
         key: i.session ?? i.keyId ?? i.agent,
         ...(i.session ? { session: i.session } : {}),
-        ...(i.keyId ? { keyId: i.keyId } : {}),
+        ...(i.keyId && !noKeyId ? { keyId: i.keyId } : {}),
         // A later start_work without a label keeps the earlier one (label addressing depends on it); which write wins is labelPatch's.
         ...(lp ?? {}),
         ...(tool ? { tool } : {}),
         ...(keepDevice ? {} : { machine: (o.machine ?? '').slice(0, 40) }),
-        ai: (i.keyName || i.agent).slice(0, 80),
-        agent: i.agent,
+        ...(keepWho ? {} : { ai: (i.keyName || i.agent).slice(0, 80), agent: i.agent }),
+        ...(o.unlinked ? { unlinked: true } : {}),
         // The hook protocol: only when this call says (an old hook's row stays 1 until a new hook starts it again).
-        ...(o.hook ? { hook: o.hook } : {}),
+        // A label-derived hook (a model's start_work labelled "Claude Code") never lowers a protocol the header gave the row.
+        ...(o.hook && !(o.hookFromLabel && (ex?.hook ?? 0) > 1) ? { hook: o.hook } : {}),
         // The roster: only what this call reports (a later start_work without a model keeps the earlier one).
         ...(clip(o.model, 60) ? { model: clip(o.model, 60) } : {}),
         ...(clip(o.account, 80) ? { account: clip(o.account, 80) } : {}),
@@ -218,15 +244,16 @@ export async function rowFor(s: Scope, i: Ident, projectId: string): Promise<Pre
   return (await scoped(s)).presence.findOne({ _id: rowId(i, projectId), userId: i.userId });
 }
 
-/** The present row of this caller (by session id, else the most recent one of their key), or null. */
+/** The present row of this caller: by session id; with none, the newest row of their key that has no session id (a dispatched run's rows are that run's own), or null. */
 export async function presentRow(s: Scope, i: Ident): Promise<PresenceDoc | null> {
   const nk = noneKey(i);
   const seen = none.get(nk);
   if (seen && Date.now() - seen < NONE_MS) return null;
   const c = await scoped(s);
   let row: PresenceDoc | null = null;
-  if (i.session) row = await c.presence.findOne({ userId: i.userId, session: i.session }, { sort: { lastSeen: -1 } });
-  if (!row && i.keyId) row = await c.presence.findOne({ userId: i.userId, keyId: i.keyId, lastSeen: { $gt: new Date(Date.now() - PRESENT_MIN * 60_000) } }, { sort: { lastSeen: -1 } });
+  if (i.session) row = currentRows(await c.presence.find({ userId: i.userId, session: i.session }).sort({ lastSeen: -1 }).limit(20).toArray())[0] ?? null;
+  // The connector's own row, for a claude.ai chat (it passes no id). Claude Code over OAuth has none: it is its hook session or nothing.
+  if (!row && i.keyId && !isOauthCode(i)) row = await c.presence.findOne({ userId: i.userId, keyId: i.keyId, ...(i.dispatched ? {} : { session: { $exists: false } }), lastSeen: { $gt: new Date(Date.now() - PRESENT_MIN * 60_000) } }, { sort: { lastSeen: -1 } });
   if (!row) {
     if (none.size > 2000) none.clear();
     none.set(nk, Date.now());

@@ -23,9 +23,10 @@ try {
   await rawDb.collection('workerFolders').insertOne({ _id: `${pc.id}:fold1`, deviceId: pc.id, folderId: 'fold1', name: 'C:/code/f1', git: true, remote: 'acme/ident-one', projectId: ONE, linkedAt: new Date(), seenAt: new Date(), missing: false, orgId: ME.orgId, ownerId: ME.userId });
   const base = { folders: ['fold1'], remote: 'https://github.com/acme/ident-one.git', branch: 'main', path: 'C:/code/f1' };
   const start = async extra => {
-    const r = await call('/api/agent/start', pc.key, { ...base, ccSession: randomUUID(), source: 'startup', ...extra });
+    const body = { ...base, ccSession: randomUUID(), source: 'startup', ...extra };
+    const r = await call('/api/agent/start', pc.key, body);
     if (r.status !== 200) throw new Error(`start ${r.status} ${r.text.slice(0, 200)}`);
-    return { token: r.json.token, sid: r.json.brief.session };
+    return { token: r.json.token, sid: r.json.brief.session, cc: body.ccSession }; // cc: the Claude Code id the hook injects into a static key's call
   };
   const row = sid => rawDb.collection('presence').findOne({ _id: `${ME.userId}:s:${sid}:${ONE}` });
   const ev = (S, event, identity) => call('/api/agent/event', S.token, { event, ...(identity ? { identity } : {}) });
@@ -79,14 +80,18 @@ try {
 
   // start_work (the agent's own label) and the rename: the last written wins
   const agent = await mkKey({ agent: 'claude-code', name: 'ident agent' });
-  const sw = await mcpH(agent, 'start_work', { project: P, label: 'agent chose this' }, { 'X-Work-OS-Session': A.sid });
+  // A known session's own name (a /rename: labelSource title) is not overwritten by a label typed in start_work (lib/session/start-args.ts); a name Claude chose (ai) is.
+  const swA = await mcpH(agent, 'start_work', { project: P, label: 'agent chose this' }, { 'X-Work-OS-Session': A.cc });
   r = await row(A.sid);
-  check('start_work\'s label overwrites an earlier name (last written wins)', !sw.isError && r.label === 'agent chose this' && r.labelSource === 'label', `${sw.text.slice(0, 100)} ${r.label}`);
-  await ev(A, 'prompt', { aiTitle: 'AI again' });
-  r = await row(A.sid);
+  check('start_work\'s label does not replace the session\'s own name (a /rename)', !swA.isError && r.label === 'Renamed in the app' && r.labelSource === 'title', `${swA.text.slice(0, 100)} ${r.label}`);
+  const sw = await mcpH(agent, 'start_work', { project: P, label: 'agent chose this' }, { 'X-Work-OS-Session': B2.cc });
+  r = await row(B2.sid);
+  check('start_work\'s label overwrites an earlier name Claude chose (last written wins)', !sw.isError && r.label === 'agent chose this' && r.labelSource === 'label', `${sw.text.slice(0, 100)} ${r.label}`);
+  await ev(B2, 'prompt', { aiTitle: 'AI again' });
+  r = await row(B2.sid);
   check('…and Claude\'s title does not take it back', r.label === 'agent chose this');
-  await ev(A, 'stop', { title: 'Renamed after that' });
-  r = await row(A.sid);
+  await ev(B2, 'stop', { title: 'Renamed after that' });
+  r = await row(B2.sid);
   check('…but a later rename does', r.label === 'Renamed after that' && r.labelSource === 'title');
 
   // a dispatched session keeps its forced label
@@ -99,14 +104,14 @@ try {
   const forced = r.label;
   check('dispatched: the forced label is kept over the session\'s own name', /worker · #\d+$/.test(forced) && r.labelSource === 'forced', JSON.stringify([r.label, r.labelSource]));
   await ev(D, 'prompt', { title: 'Another name' });
-  await mcpH(agent, 'start_work', { project: P, label: 'agent label' }, { 'X-Work-OS-Session': D.sid });
+  await mcpH(agent, 'start_work', { project: P, label: 'agent label' }, { 'X-Work-OS-Session': D.cc });
   r = await row(D.sid);
   check('dispatched: events and start_work do not change it', r.label === forced);
 
   // the roster shows them
   const list = await must(MCP, 'list_sessions', { project: P });
   const mine = list.sessions.find(x => x.session === A.sid);
-  check('list_sessions names the session by its name and shows its model', mine?.name === 'Renamed after that' && JSON.stringify(mine).includes('model-y'), JSON.stringify(mine));
+  check('list_sessions names the session by its name and shows its model', mine?.name === 'Renamed in the app' && JSON.stringify(mine).includes('model-y'), JSON.stringify(mine));
 } catch (e) {
   check('hook-identity (error)', false, e?.stack || String(e));
 }

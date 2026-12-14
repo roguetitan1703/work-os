@@ -1,5 +1,6 @@
-// PreToolUse hook (Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell, and the Work OS tools write_note, propose_order and
-// apply_changes): refuse hand edits of WORK-STATE.md, naming save_state; refuse Orders edits from a dispatched run.
+// PreToolUse hook (Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Read|Grep|Glob, and every Work OS tool under any server prefix):
+// refuse hand edits of WORK-STATE.md, naming save_state; refuse Orders edits from a dispatched run; and on a call to the Work OS server,
+// put this session's id into the call (sessionInput).
 // One exception: an Edit that changes one line of the file is forwarded to the Work OS State (POST /api/agent/state, session
 // token only), the file is then written from the answer, and the Edit is refused with "Applied to Work OS State vN". Write,
 // MultiEdit, NotebookEdit and shell writes are only refused. No token, a timeout or any failure: the plain refusal.
@@ -7,7 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { COPY, COPY_REASON, markSaved, projectOf, writeCopy } from './hook-copy.mjs';
-import { postAgent, postEvent, readKept, readMarker, run, workerHome } from './hook-lib.mjs';
+import { hookBase, postAgent, postEvent, readKept, readMarker, run, workerHome } from './hook-lib.mjs';
+import { isWorkOsServer, readUserServer, serverNameOf, workOsToolOf } from './hook-work-os-tools.mjs';
 import { loadConfig } from './config.mjs';
 import { prodAction, releaseDeny } from './hook-release.mjs';
 import { contextWarning } from './hook-context.mjs';
@@ -90,9 +92,13 @@ export async function preTool(input) {
   const sd = shellDeny(input);
   if (sd) return sd;
   if (!hitsCopy(input)) {
+    const upd = sessionInput(input); // first: before anything that waits, so the id is injected whatever the other hooks take
     const blocked = await productionBlock(input);
     if (blocked?.hookSpecificOutput?.permissionDecision) return blocked;
     if (!input.agent_id) await pingWorking(input); // a subagent's call never reports its parent's state (hooks review M4; hook-gate.mjs)
+    // An injecting answer carries updatedInput alone (no additionalContext: whether Claude Code honours both together was never probed);
+    // a due context warning is not used up and comes with the next call that is not injected (hook-context.mjs records a step only when it returns text).
+    if (upd) return { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: upd } };
     // Every note for this call in one answer: the attended release note, the save reminder, the project's context warning (hook-context.mjs).
     return joinNotes([blocked, saveWithAction(input), contextWarning(input)]);
   }
@@ -128,10 +134,52 @@ export function joinNotes(list) {
  */
 const STATE_WRITE = /^mcp__.+__(save_state|import_state|end_work)$/;
 export const SUBAGENT_REASON = "Work OS: you are a subagent; your parent session records the State (save_state, import_state, end_work). Nothing was sent. Put what you found in your final message: your parent reads it.";
+export const SUBAGENT_START_REASON = "Work OS: you are a subagent; your parent session started work and holds the session. Nothing was sent. Read what you need with get_state, list_tasks or read_note, and put what you found in your final message.";
 export function subagentDeny(input) {
   try {
-    if (!input.agent_id || !STATE_WRITE.test(String(input.tool_name || ''))) return null;
-    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: SUBAGENT_REASON } };
+    if (!input.agent_id) return null;
+    if (STATE_WRITE.test(String(input.tool_name || ''))) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: SUBAGENT_REASON } };
+    if (workOsToolOf(input.tool_name) === 'start_work' && onWorkOsServer(input)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: SUBAGENT_START_REASON } };
+    return null;
+  } catch { return null; }
+}
+
+/** Is the server this call goes to Work OS: by name, by the host of the person's own server entry, or by a Work OS credential in it (hook-work-os-tools.mjs). */
+function onWorkOsServer(input) {
+  const name = serverNameOf(input);
+  let host = '';
+  try { host = new URL(hookBase()).host.toLowerCase(); } catch {}
+  return isWorkOsServer(name, /^work-?os$/i.test(name) ? null : readUserServer(name), host);
+}
+
+/**
+ * The session id the Work OS server must see on this call: an updatedInput (the call's own arguments with `session` set), or null.
+ * Claude Code over OAuth carries no session id, so the hook puts Claude Code's own session id (input.session_id, which the server matches to the
+ * record's ccSessions) into every call of a main session, whatever the model typed, but only when the marker says the server is new (`ccIds`, from the
+ * start answer: an old server would file that id as a new session; the model's typed record id goes as typed there). Another session's id readable from
+ * ~/.claude/projects never passes through: it is always the call's own session_id. A subagent's typed session is blanked (it has no session of its own), and its `slot` call
+ * gets `parent`: the parent's id (the marker is the parent's), from which the server takes the computer. Never throws.
+ */
+export function sessionInput(input) {
+  try {
+    if (isDispatched(input) || !workOsToolOf(input.tool_name) || !onWorkOsServer(input)) return null;
+    const ti = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
+    const marker = readMarker(input.session_id);
+    const wos = marker?.wos;
+    if (input.agent_id) {
+      const out = { ...ti };
+      let changed = false;
+      if (typeof ti.session === 'string' && ti.session !== '') { out.session = ''; changed = true; }
+      if (workOsToolOf(input.tool_name) === 'slot' && typeof wos === 'string' && wos && ti.parent !== wos) { out.parent = wos; changed = true; }
+      return changed ? out : null;
+    }
+    // The id injected is Claude Code's own session id (the one the hook reported at start), not the record id the model is shown: the server
+    // moves a session only for an id it matches to the record's ccSessions, so a record id typed by a model never moves another session.
+    const own = typeof input.session_id === 'string' ? input.session_id : '';
+    if (!own || ti.session === own) return null;
+    // Only a server that said it is new (the start answer's ccIds, kept in the marker) matches that id; an old one would file it as a new session, and it still accepts the record id a model typed.
+    if (marker?.ccIds !== true) return null;
+    return { ...ti, session: own };
   } catch { return null; }
 }
 
@@ -382,6 +430,8 @@ export function timeoutAnswer(stdinText) {
     if (sd) return sd;
     // A production action was found and Work OS had not answered yet: refuse (the hook cannot confirm a release Need in time).
     if (run.prod) return releaseDeny(run.prod, 'unconfirmed', readMarker(input.session_id)?.project);
+    const upd = sessionInput(input);
+    if (upd) return { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: upd } };
     return null;
   } catch { return null; }
 }

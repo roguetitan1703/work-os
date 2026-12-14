@@ -109,3 +109,11 @@ test('claimDaemon: a different user newer row with the same key never takes the 
   const out = claimDaemon([theirs, mine], [mine], says(), subs);
   assert.deepEqual([out[0].daemon, out[0].subagents], ['running', 2]);
 });
+
+test('an unlinked row (Claude Code over OAuth that matched no hook session) is idle at 1 and 9 minutes, never working, and off after GONE_MIN', () => {
+  assert.equal(presenceState({ lastSeen: ago(1), unlinked: true }, { now }).state, 'idle');
+  assert.equal(presenceState({ lastSeen: ago(9), unlinked: true }, { now }).state, 'idle');
+  assert.equal(presenceState({ lastSeen: ago(1), unlinked: true }, { now, hookIdle: true }).state, 'idle');
+  assert.equal(presenceState({ lastSeen: ago(31), unlinked: true }, { now }).state, 'off');
+  assert.equal(presenceState({ lastSeen: ago(1) }, { now }).state, 'working'); // a linked call-based row is unchanged
+});

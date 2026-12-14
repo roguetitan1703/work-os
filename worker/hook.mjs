@@ -2,7 +2,7 @@
 // entry point and the router: `node hook.mjs <event>` runs hook-<event>.mjs, for the events listed in EVENTS (hook-lib.mjs).
 //   session-start  SessionStart (also after compaction): start_work for the repo in the cwd; the brief goes into context.
 //   stop           Stop: files changed since the session started and no save_state (or end_work) since: block once.
-//   pre-tool       PreToolUse: refuse hand edits of WORK-STATE.md, naming save_state.
+//   pre-tool       PreToolUse: refuse hand edits of WORK-STATE.md, naming save_state; on a Work OS tool call, put the session's id into the call.
 //   post-tool      PostToolUse (save_state|import_state|get_state|end_work): write WORK-STATE.md from the answer's markdown and
 //                  commit that file alone.
 //   user-prompt    UserPromptSubmit: tell Work OS the session is working; a message waiting for the session goes into its context.

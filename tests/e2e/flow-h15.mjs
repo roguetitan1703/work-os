@@ -187,7 +187,7 @@ try {
   await runTask(tH, sH);
   const rH = await post(pc.key, at({ ccSession: sH, source: 'startup' }));
   const sidH = rH.json?.brief?.session;
-  const sw = await mcpH(MCP, 'start_work', { project: 'H15 One', label: 'my own label' }, { 'X-Work-OS-Session': sidH });
+  const sw = await mcpH(MCP, 'start_work', { project: 'H15 One', label: 'my own label' }, { 'X-Work-OS-Session': sH });
   const pH = await rawDb.collection('presence').findOne({ session: sidH });
   check('4h: start_work from the dispatched session itself cannot rename it: the forced label and the mark stay', !!sw && pH?.label === `H15 One · worker · #${tH.ref}` && pH.dispatched?.ref === tH.ref, JSON.stringify([pH?.label, pH?.dispatched]));
   // 4i: a stop request is the person's stop: a session that ends (presence off) before the worker reports stopped is not started again

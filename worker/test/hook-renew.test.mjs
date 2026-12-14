@@ -86,12 +86,12 @@ const calls = (url) => seen.filter((s) => s.url === url);
 const renews = () => seen.filter((s) => s.url === '/api/agent/start' && s.body.renew);
 const reset = () => { fs.rmSync(path.join(home, 'hooks', 'sessions'), { recursive: true, force: true }); seen.length = 0; Object.assign(cfg, { old: false, renew: 200, startExtra: {}, next: 'a' }); cfg.event401.clear(); };
 
-test('the sign-in sends proc (the claude pid) and x-work-os-hook: 5', async () => {
+test('the sign-in sends proc (the claude pid) and x-work-os-hook: 7', async () => {
   reset();
   await start(SID, proj);
   const s = calls('/api/agent/start')[0];
   assert.equal(s.auth, `Bearer ${WKR}`);
-  assert.equal(s.hook, '5');
+  assert.equal(s.hook, '7');
   assert.equal(s.body.proc.pid, process.pid);
   assert.equal(s.body.ccSession, SID);
   assert.equal(lib.readProc(SID).pid, process.pid);
@@ -121,7 +121,7 @@ test('a token that ran out: the prompt renews it (device key, ccSession, proc, r
   assert.equal(r.body.renew, true);
   assert.equal(r.body.ccSession, SID);
   assert.equal(r.body.proc.pid, process.pid);
-  assert.equal(r.hook, '5');
+  assert.equal(r.hook, '7');
   assert.deepEqual(Object.keys(r.body).sort(), ['ccSession', 'proc', 'renew'], 'nothing else: the server ignores folders on a renew');
   const ev = calls('/api/agent/event');
   assert.equal(ev.length, 1);

@@ -54,7 +54,7 @@ async function authorize(req: Request, ctx: Ctx): Promise<Authorized | null> {
   }
   const c = token?.startsWith(OAUTH_ACCESS_PREFIX) ? await callerFromOAuthToken(token) : await verifyKey(token);
   if (!c?.key) return null;
-  return { agent: c.key.agent, keyId: c.key.id, keyName: c.key.name, userId: c.userId, orgId: c.orgId, tz: c.tz };
+  return { agent: c.key.agent, keyId: c.key.id, keyName: c.key.name, ...(c.key.code ? { codeClient: true } : {}), userId: c.userId, orgId: c.orgId, tz: c.tz };
 }
 
 function baseUrl(req: Request): string {

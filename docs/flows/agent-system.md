@@ -74,7 +74,7 @@ update_claude_items goes away (and its lines in the server instructions). Built 
 
 ## 5. How a session works
 1. **Start, and after every compaction** (hook): start_work for the folder. The brief puts the Orders, State,
-   handovers for this project, messages and "Declutter due" into context. A folder no project owns: the session asks
+   handovers for this project, messages and "Declutter due" into context (a protocol-6 hook's brief lists unread messages by id; their text arrives with the first prompt or wakes the idle session). A folder no project owns: the session asks
    once which project it is and links the folder (sections 11 and 16.13 add: or creates the project, or marks the
    folder not Work OS; section 11 wins). claude.ai chat and the API have no hooks: line one of the server
    instructions tells them to call start_work.
@@ -281,8 +281,8 @@ Each piece ships through dev, a full test run, then master. Security review befo
    Declutter Need per project (an item with "done when" becomes a task, an idea a Later line).
 8. **Keys:** at session start the hook swaps the device key for a session token, a renewable key to one session (not the
    session: a session can hold several, and a hook whose token ran out renews it, same id), with its own rate limit; the
-   per-session id is the session record's id. The device key is only allowed for projects with a folder on that
-   PC, and Setup's text says so. Until then a normal Claude Code key in settings.
+   per-session id is the session record's id. The device key enters a project only through a folder on that
+   PC; after that the session keeps its project until it enters another or its person can no longer read it (`placementOf`), and Setup's text says so. Until then a normal Claude Code key in settings.
 9. **Declutter:** a line that waits on someone never counts as stale; after an answer, quiet for 14 days; the Work OS
    half of the batch applies on the server when Om says yes.
 10. **Block 1** needs "production" per project (remote and branch): a new project field.
@@ -308,6 +308,7 @@ Each piece ships through dev, a full test run, then master. Security review befo
     propose_order (a Need, no alert, Accept applies it as the holder). The brief, forYou and the turn delivery carry
     changes; a subagent gets the short form from the SubagentStart hook. **H9 built (19 Nov):** see docs/HANDOVER.md
     section 3, Orders.
+17. **No session id (22 Nov):** the Work OS hook puts the session's own id into every Work OS call; Claude Code over OAuth with no id has no session (no row, no hold, addressed tools refuse). A subagent's heavy slot is held by a lease from its acquire answer, on the computer of its `parent` (the hook fills it). See docs/HANDOVER.md section 7, "Claude Code over OAuth".
 
 ## 17. The dispatcher (fleet plan of 14 Nov, task #259 and note 71d785b03c, folded in here)
 - **What it is:** a session with role `dispatcher` that takes tasks marked "Give to Claude" and runs one worker per

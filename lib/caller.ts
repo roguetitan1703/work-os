@@ -30,7 +30,7 @@ export type Caller = {
   tz: string;
   via: 'session' | 'key';
   /** Set when the request came with an API key. */
-  key?: { id: string; name: string; agent: Agent };
+  key?: { id: string; name: string; agent: Agent; /** Claude Code's own OAuth client (lib/session/code-client.ts isClaudeCodeClient). */ code?: boolean };
 };
 
 export class NotSignedIn extends SafeError {

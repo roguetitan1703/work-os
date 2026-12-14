@@ -4,10 +4,11 @@
       "question": "Which session does this call belong to?",
       "owners": [
         "lib/data/presence.ts",
-        "lib/agent-sessions.ts"
+        "lib/agent-sessions.ts",
+        "lib/session/resolve.ts"
       ],
       "target": [
-        "lib/session/resolve.ts"
+        "lib/session/identity.ts"
       ],
       "scan": [
         "lib",
@@ -42,16 +43,15 @@
       "question": "Which project is this session on?",
       "owners": [
         "lib/data/presence.ts",
-        "lib/agent-sessions.ts"
-      ],
-      "target": [
+        "lib/agent-sessions.ts",
         "lib/session/placement.ts"
       ],
+      "target": [],
       "scan": [
         "lib",
         "app"
       ],
-      "how": "Open and close rows through the owner; never set endedAt or call the close/reopen steps yourself.",
+      "how": "Open and close rows through the owner; never set endedAt or call the close/reopen steps yourself. A hook route acts on the session's placement (authAgentToken), never on a check of its own.",
       "patterns": [
         {
           "name": "row closed by hand",
@@ -60,6 +60,18 @@
         {
           "name": "placement step called directly",
           "re": "\\b(closeLeftBehind|reopenLeftBehind|restoreDoing)\\("
+        },
+        {
+          "name": "folder check of its own",
+          "re": "\\bprojectOnDevice\\("
+        },
+        {
+          "name": "session record's project read by hand",
+          "re": "\\b(identity|rec)\\??\\.projectId\\b"
+        },
+        {
+          "name": "folder-on-device query",
+          "re": "workerFolders\\.findOne\\(\\{\\s*deviceId\\b"
         }
       ]
     },
@@ -226,11 +238,6 @@
       "lib/data/slots.ts": 1,
       "lib/data/states.ts": 2,
       "lib/mcp/policy.ts": 1,
-      "lib/mcp/server.ts": 2,
-      "lib/session-move.ts": 1
-    },
-    "placement": {
-      "app/api/agent/start/route.ts": 5,
       "lib/session-move.ts": 1
     },
     "alive": {
@@ -252,8 +259,7 @@
       "lib/data/pickup.ts": 2
     },
     "delivery": {
-      "lib/data/messages.ts": 5,
-      "lib/mcp/docs.ts": 1
+      "lib/data/messages.ts": 4
     },
     "claude-process": {
       "worker/activity.mjs": 1,
@@ -269,6 +275,12 @@
     "typed-facts": {
       "lib/mcp/server.ts": 6,
       "lib/types.ts": 1
+    },
+    "placement": {
+      "app/api/agent/start/route.ts": 2,
+      "lib/data/launcher.ts": 1,
+      "lib/mcp/server.ts": 1,
+      "lib/session-move.ts": 1
     }
   }
 }

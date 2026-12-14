@@ -38,7 +38,7 @@ export function wordsViolations() {
   const out = [];
 
   // 1-3. The instructions: budget, first line, retired words.
-  const who = { name: 'Alex Johnson', modes: DEFAULT_MODES.map(m => m.name) };
+  const who = { name: 'Alex Johnson', modes: DEFAULT_MODES.map(m => m.name), org: 'Delpat Technologies' };
   const withCode = serverInstructions(who, true);
   const connector = serverInstructions(who, false);
   for (const [label, text] of [['Claude Code key', withCode], ['connector', connector]]) {

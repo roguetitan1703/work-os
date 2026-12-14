@@ -28,7 +28,7 @@ import { assigneesOf } from '../assignees';
 // policyEvents is per key (keyId), not organization data: it is read and written raw here (scope-ok).
 
 /** agent: the key's kind; keyId: the API key; userId/orgId: its owner and organization (lib/caller.ts). The MCP server acts for them. */
-export type Caller = { agent: AgentName; keyId?: string; keyName?: string; userId: string; orgId: string; /** A dispatched run's own key (lib/run-keys.ts): the task, and the worker session it runs as. */ dispatched?: { taskId: string; ref: number; sessionId: string } };
+export type Caller = { agent: AgentName; keyId?: string; keyName?: string; /** Claude Code's own OAuth client. */ codeClient?: boolean; userId: string; orgId: string; /** A dispatched run's own key (lib/run-keys.ts): the task, and the worker session it runs as. */ dispatched?: { taskId: string; ref: number; sessionId: string } };
 
 /** Tools a dispatched run never gets: the person's own mail and Discord (a task's text can come from a teammate). */
 const DISPATCHED_REFUSED = /^(mail_|discord_)/;

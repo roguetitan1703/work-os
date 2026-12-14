@@ -1,5 +1,5 @@
 // H2 (hooks on any PC with one command), docs/HANDOVER.md "Claude Code hooks". Covers: the worker's `hooks` status is
-// kept when valid and dropped when not (version 12 hex or null, events 0-8, stale bool, signIn worker|key|null) and shows
+// kept when valid and dropped when not (version 12 hex or null, events 0-32, stale bool, signIn worker|key|null) and shows
 // in the Computers row as "hooks on / out of date / no hooks" at 390 and 1280; matchingFolders and linkMatchingFolders (a
 // single match is linked, a remote shared by two projects is skipped and listed, an archived project never matches, an
 // already-linked folder is untouched, another person's computer is "not found"); the Link them line in a computer's
@@ -49,7 +49,9 @@ try {
   check('status with hooks: accepted', (await status(pc, good)).status === 200);
   const stored = async () => (await rawDb.collection('devices').findOne({ _id: pc.id }))?.worker?.hooks;
   check('a valid hooks value is kept', JSON.stringify(await stored()) === JSON.stringify(good), JSON.stringify(await stored()));
-  for (const [label, bad] of [['version not hex', { ...good, version: 'xyz' }], ['events 9', { ...good, events: 9 }], ['events 2.5', { ...good, events: 2.5 }], ['stale a string', { ...good, stale: 'no' }], ['signIn other', { ...good, signIn: 'cloud' }], ['an array', [good]]]) {
+  await status(pc, { ...good, events: 9 });
+  check('events 9 is good (the hook installer has 9 events today)', (await stored())?.events === 9, JSON.stringify(await stored()));
+  for (const [label, bad] of [['version not hex', { ...good, version: 'xyz' }], ['events 33', { ...good, events: 33 }], ['events 2.5', { ...good, events: 2.5 }], ['stale a string', { ...good, stale: 'no' }], ['signIn other', { ...good, signIn: 'cloud' }], ['an array', [good]]]) {
     await status(pc, good); // start from a valid one so "dropped" is visible
     await status(pc, bad);
     check(`a bad hooks value is dropped (${label})`, (await stored()) === undefined, JSON.stringify(await stored()));
@@ -108,17 +110,17 @@ try {
     return dir;
   };
   const devKey = pc.key;
-  const run = cwd => spawnSync(process.execPath, ['--input-type=module', '-e', `
+  const run = (cwd, sid = 'h2s') => spawnSync(process.execPath, ['--input-type=module', '-e', `
     const hook = await import(${JSON.stringify(pathToFileURL(hookFile).href)});
     hook.deps.deviceKey = () => ${JSON.stringify(devKey)};
-    process.stdout.write(await hook.main('session-start', JSON.stringify({ session_id: 'h2s', cwd: ${JSON.stringify(cwd)}, transcript_path: '' })));
+    process.stdout.write(await hook.main('session-start', JSON.stringify({ session_id: ${JSON.stringify(sid)}, cwd: ${JSON.stringify(cwd)}, transcript_path: '' })));
   `], { env, encoding: 'utf8', timeout: 30000 });
   // H13: the folder decides. The worker's state.json says which folder id this folder is; the remote alone no longer files a clone.
   const linkedDir = mkRepo('linked', 'https://github.com/acme/h2-one.git');
   fs.writeFileSync(path.join(worker, 'state.json'), JSON.stringify({ folders: { 'h2-one': linkedDir } }));
   const linkedRepo = run(linkedDir);
   check('a linked folder gets the brief for its project', /Work OS brief for project H2 One/.test(linkedRepo.stdout), linkedRepo.stdout.slice(0, 200) + linkedRepo.stderr);
-  const unlinkedRepo = run(mkRepo('unlinked', 'https://github.com/acme/h2-shared.git'));
+  const unlinkedRepo = run(mkRepo('unlinked', 'https://github.com/acme/h2-shared.git'), 'h2u');
   check('an unlinked folder gets nothing', unlinkedRepo.stdout.trim() === '', unlinkedRepo.stdout.slice(0, 200));
 
   // ── the Computers row and the Link them line, by eye ──

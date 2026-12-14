@@ -1,7 +1,7 @@
 // Identity step 2, detection: a hook session with no word for 10 minutes while "working" is idle; with no word at all for 30
 // minutes it is off unless the worker's list says its process runs; the worker's "stopped" makes it off at once; the old 8 hour
 // rule is gone; a session waiting in /api/agent/wait is alive (the wait refreshes its row once a minute, even when it was
-// quiet for over 30 minutes); send_message says "off ... it gets this when it starts" for an off row and never "present now".
+// quiet for over 30 minutes); send_message says "off ... it gets this at its next turn if it is still open" for an off row and never "present now".
 // Seed profile: none.
 import { randomUUID } from 'node:crypto';
 import { B, MCP, ME, check, finish, mkDevice, rawDb } from './lib.mjs';
@@ -57,7 +57,7 @@ try {
 
   // send_message names the state
   const offNote = await note('to an off session');
-  check('send_message to an off session: off, it gets this when it starts, never present', /detective: off/.test(offNote) && /it gets this when it starts/.test(offNote) && !/present now/.test(offNote), offNote);
+  check('send_message to an off session: off, it gets this at its next turn if it is still open, never present', /detective: off/.test(offNote) && /it gets this at its next turn if it is still open/.test(offNote) && !/present now/.test(offNote), offNote);
   await setRow(A.sid, { activity: { state: 'idle', at: ago(2) }, lastSeen: ago(2) });
   check('…an idle one is not called off', !/: off/.test(await note('to an idle session')));
   // a row with no hook (call-based): off after 30 quiet minutes, never present

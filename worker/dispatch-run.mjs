@@ -12,14 +12,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { SECRET, isWorkOsServer } from './hook-work-os-tools.mjs';
 
 export const RUN_DIR_NAME = 'work-os-run';
 export const runDir = (base = os.tmpdir()) => path.join(base, RUN_DIR_NAME);
 const SID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FILE = /^run-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.settings)?\.json$/;
 export const RUN_KEY_RE = /^wdr_[A-Za-z0-9_-]{43}$/;
-/** A Work OS credential anywhere in a text: a Claude Code key, an OAuth token, a device key, a session token or a run key. */
-const SECRET = /(?<![A-Za-z0-9])(?:wos|wosat|wkr|wst|wdr)_[A-Za-z0-9_-]{8,}/;
 /** Variables that are removed from a dispatched run's environment whatever they hold. */
 export const SCRUB_NAMES = ['WORK_OS_KEY'];
 
@@ -58,10 +57,8 @@ export function otherServers(baseUrl, home = os.homedir()) {
   try { all = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers || {}; } catch { return {}; }
   const out = {};
   for (const [name, cfg] of Object.entries(all)) {
-    if (!cfg || typeof cfg !== 'object' || /^work-?os$/i.test(name)) continue;
-    let h = '';
-    try { h = cfg.url ? new URL(cfg.url).host.toLowerCase() : ''; } catch {}
-    if ((h && h === host) || SECRET.test(JSON.stringify(cfg))) continue;
+    if (!cfg || typeof cfg !== 'object') continue;
+    if (isWorkOsServer(name, cfg, host)) continue;
     out[name] = cfg;
   }
   return out;

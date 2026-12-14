@@ -6,6 +6,7 @@ import { getAuth } from './auth-server';
 import { personOf, roleOf, type Agent, type Caller } from './caller';
 import { OAUTH_SCOPE, UNUSED_CLIENT_HOURS, mcpResource } from './oauth-config';
 import { timezoneOf } from './profile';
+import { isClaudeCodeClient } from './session/code-client';
 
 // OAuth sign-in for MCP clients (docs/ops/auth.md "Connecting Claude with OAuth"). Better Auth's OAuth provider plugin
 // (lib/auth-server.ts) does registration, authorization, tokens and revocation; this file is the resource side: what
@@ -44,7 +45,7 @@ export function cleanName(n: unknown): string {
   return s || 'Unnamed app';
 }
 
-type ClientInfo = { agent: Agent; name: string; disabled: boolean; at: number };
+type ClientInfo = { agent: Agent; name: string; code: boolean; disabled: boolean; at: number };
 const clients = new Map<string, ClientInfo>();
 const CLIENT_TTL_MS = 30_000;
 
@@ -53,7 +54,7 @@ async function clientInfo(clientId: string): Promise<ClientInfo | null> {
   if (hit && Date.now() - hit.at < CLIENT_TTL_MS) return hit;
   const c = await (await model()).findOne<Row>({ model: 'oauthClient', where: [{ field: 'clientId', value: clientId }] });
   if (!c) return null;
-  const info: ClientInfo = { agent: agentForRedirects(c.redirectUris), name: cleanName(c.name), disabled: !!c.disabled, at: Date.now() };
+  const info: ClientInfo = { agent: agentForRedirects(c.redirectUris), name: cleanName(c.name), code: isClaudeCodeClient(c.name, c.redirectUris), disabled: !!c.disabled, at: Date.now() };
   if (clients.size > 500) clients.clear();
   clients.set(clientId, info);
   return info;
@@ -84,7 +85,7 @@ export async function callerFromOAuthToken(token: string | null | undefined): Pr
   const { email, name } = await personOf(userId);
   const tz = await timezoneOf({ userId, orgId });
   // One stable id per (app, person): the call limits and confirm tokens of lib/mcp/policy.ts must survive a refresh.
-  return { userId, orgId, role, email, name, tz, via: 'key', key: { id: `oauth_${row.clientId}_${userId}`, name: client.name, agent: client.agent } };
+  return { userId, orgId, role, email, name, tz, via: 'key', key: { id: `oauth_${row.clientId}_${userId}`, name: client.name, agent: client.agent, ...(client.code ? { code: true } : {}) } };
 }
 
 // ── Settings › Connections ─────────────────────────────────────────────────

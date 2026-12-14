@@ -27,3 +27,5 @@ Then find real defects: correctness, data safety, tenant scope and privacy, secu
 For each finding give file:line, a concrete failure (the input or state, and what goes wrong), the fix, and a severity. Mark anything you inferred rather than read. Don't pad the list with style notes.
 
 Final message: the verdict first (build / change for a plan; merge / merge after fixes / don't merge for a change), then every finding, most severe first. No word limit; never drop a finding to stay short.
+
+Never pass `session` to a Work OS tool, not even an id from your brief: you have no session of your own, and a session id you pass makes you act as that session.

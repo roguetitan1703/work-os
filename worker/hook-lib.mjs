@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { WORK_OS_TOOLS } from './hook-work-os-tools.mjs';
 import { fileURLToPath } from 'node:url';
 import { checkBaseUrl, loadConfig } from './config.mjs';
 import { getToken } from './secret.mjs';
@@ -37,8 +38,8 @@ export const EVENTS = [
   { event: 'session-start', claudeEvent: 'SessionStart', matcher: 'startup|resume|clear|compact', timeoutS: 8 },
   // Files changed and State not saved: hold the session once and ask for save_state.
   { event: 'stop', claudeEvent: 'Stop', matcher: null, timeoutS: 8 },
-  // Refuse hand edits of WORK-STATE.md (it is a copy of the Work OS State).
-  { event: 'pre-tool', claudeEvent: 'PreToolUse', matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Read|Grep|Glob|mcp__.*__(write_note|propose_order|apply_changes|save_state|import_state|end_work)', timeoutS: 5 },
+  // Refuse hand edits of WORK-STATE.md (it is a copy of the Work OS State), and put this session's id into every Work OS call (worker/hook-pre-tool.mjs sessionInput).
+  { event: 'pre-tool', claudeEvent: 'PreToolUse', matcher: `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Read|Grep|Glob|mcp__.*__(${WORK_OS_TOOLS.join('|')})`, timeoutS: 5 },
   // After a State save or read: write WORK-STATE.md from the answer and commit that file alone.
   { event: 'post-tool', claudeEvent: 'PostToolUse', matcher: 'mcp__.*__(save_state|import_state|get_state|end_work|log_progress|set_doing|hand_in|complete_task)', timeoutS: 20 },
   // Session state and messages (POST /api/agent/event and /api/agent/wait, a session token only: a PC's own hooks, so a repo's cloud
@@ -222,16 +223,18 @@ const plain = (v, n) => str(v).replace(/[^\w ./:\\()@+~-]/g, '?').slice(0, n);
  * What a session is told in a folder no project owns: fixed words, with the folder's path, remote and id (cut and cleaned:
  * a hostile folder name is data), the calls that file it, and suggestions from Work OS (names cleaned the same way).
  */
-export function unfiledText({ path: p, remote, folder, machine, candidates, worker = false }) {
+export function unfiledText({ path: p, remote, folder, machine, candidates, worker = false, session }) {
   const P = plain(p, 100);
   const M = plain(machine, 40);
   const where = `path: ${P}${remote ? `; remote: ${plain(remote, 80)}` : ''}${folder ? `; folder id: ${plain(folder, 40)}` : ''}`;
+  const sid = typeof session === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(session) ? session : '';
   const link = folder ? `{ project: "<name>", folder: "${plain(folder, 40)}", link: true }` : `{ project: "<name>", path: "${P}", machine: "${M}", link: true }`;
   // A PC with the worker links by folder id only (/api/agent/start never reads a path link). A folder the worker has not scanned
   // has no id: the person adds or links it in the app, then the next prompt finds it.
   const noId = worker && !folder;
   const names = (Array.isArray(candidates) ? candidates : []).slice(0, 3).map((c) => `${plain(c?.name, 40)}${c?.why ? ' (same remote)' : ''}`).filter(Boolean);
   return [
+    ...(sid ? [`Session id: ${sid} (the Work OS hook puts it into every Work OS call, including the start_work that files this folder).`] : []),
     `This folder is not filed in Work OS (${where}). A remote never picks the project. Ask your person once which project this folder is for.`,
     noId
       ? `The worker on this computer has not scanned this folder, so it cannot be filed from here. Ask your person to add or link it in Work OS under Claude › Setup › Computers (a new project: add_project first), or call start_work { path: "${P}", machine: "${M}", not_work_os: true } if it is not Work OS.`
@@ -392,7 +395,7 @@ export const keepAck = (sid, r) => {
   const d = r?.status === 200 ? r.b?.deliver : null;
   const ids = [...(Array.isArray(d?.ids) ? d.ids : []), ...(Array.isArray(d?.needs) ? d.needs : []), ...(Array.isArray(d?.orders) ? d.orders : [])].filter((i) => typeof i === 'string').slice(0, 12);
   const m = sid && ids.length ? readMarker(sid) : null;
-  if (m) writeMarker(sid, { ...m, ack: ids });
+  if (m) writeMarker(sid, { ...m, ack: [...new Set([...(Array.isArray(m.ack) ? m.ack : []), ...ids])].slice(-24) });
 };
 export const deliverOut = (hookEventName, r, sid) => {
   const text = deliverText(r);
@@ -448,9 +451,12 @@ export function frameInbox(messages) {
  * nothing and is marked protocol 1 (it still gets the markdown in answers). 3 = the hook also sends the session's identity (its name,
  * Claude's title, the model, the tool) at the start and on change (Identity step 4). 4 = the session's last message goes to the server as the lane's `result` (Lanes step 3; sent by the Stop hook, never a subagent's), and a Bash or PowerShell call's start as `tool-start` (a running tool keeps the session working);
  * 5 = the sign-in also sends `proc` (the claude pid and start time) and may `renew` (session identity; a server that refuses these with 400 is an old one, see postStart);
- * the server still accepts 1 to 4.
+ * 6 = the start brief marks no message read; the hook lists the unread ids and the text comes by delivery (prompt, tool batch, the wait) or, on the key path, with message_status;
+ * 7 = the hook puts Claude Code's own session id into every Work OS call of a main session, and only when the start answer said the server is new (`ccIds`, kept in the marker: an old server would file that id as a new session);
+ * an older hook injects nothing, so the server keeps accepting a record id typed from the brief for a session whose latest start came from one (lib/session/resolve.ts HOOK_INJECTS);
+ * the server still accepts 1 to 6.
  */
-export const HOOK_PROTOCOL = 5;
+export const HOOK_PROTOCOL = 7;
 export const hookHeaders = () => ({ 'x-work-os-hook': String(HOOK_PROTOCOL) });
 
 /**
@@ -476,14 +482,19 @@ export function repoFacts(cwd) {
   return out;
 }
 
-export async function mcpCall(name, args) {
-  const key = process.env.WORK_OS_KEY || '';
-  if (!/^wos_[A-Za-z0-9_-]{8,}$/.test(key)) return null;
+/** The Work OS base URL the hooks use (the worker's config, else the person's own WORK_OS_URL, else Work OS itself). Throws when the URL is not allowed. */
+export function hookBase() {
   // The key goes only to a server the person chose: the worker's config; else WORK_OS_URL from their own user settings file; else
   // Work OS itself. Never WORK_OS_URL from the environment (a repo's .claude/settings.json env block reaches it), and a repo's
   // --server only in a Claude Code cloud session, which runs the repo's own code anyway (independent review, 21 Nov).
   const cloud = process.env.CLAUDE_CODE_REMOTE === 'true';
-  const base = checkBaseUrl(workerHome() ? loadConfig(workerHome()).baseUrl : deps.userUrl() || (cloud && run.server) || DEFAULT_URL);
+  return checkBaseUrl(workerHome() ? loadConfig(workerHome()).baseUrl : deps.userUrl() || (cloud && run.server) || DEFAULT_URL);
+}
+
+export async function mcpCall(name, args) {
+  const key = process.env.WORK_OS_KEY || '';
+  if (!/^wos_[A-Za-z0-9_-]{8,}$/.test(key)) return null;
+  const base = hookBase();
   const ms = withinDeadline(TIMEOUT_MS);
   if (ms < 300) return null;
   const res = await fetch(base + '/api/mcp', {
@@ -572,6 +583,10 @@ const dispatchedOf = (b) => (Number.isInteger(b?.dispatched) && b.dispatched > 0
 /** C4: the start answer's `elsewhere` (the session stays on its project from a folder that is not the project's) and the ids of the project's folders on this PC. */
 export const elsewhereOf = (b) => (b?.elsewhere === true ? { elsewhere: true, projectFolders: (Array.isArray(b.projectFolders) ? b.projectFolders : []).filter((i) => typeof i === 'string' && FOLDER_ID_RE.test(i)).slice(0, 16) } : {});
 
+/** The start answer's `ccIds`: the server matches Claude Code's own session id, so the hook may inject it (the marker keeps it). */
+export const ccIdsOf = (b) => (b?.ccIds === true ? { ccIds: true } : {});
+/** The session id an unfiled start answer carries (Work OS's own id for the session; the unfiled text prints it), or nothing. */
+const sessionOf = (b) => (typeof b?.session === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(b.session) ? { session: b.session } : {});
 /**
  * The brief through the worker's device key (POST /api/agent/start), or null. A session token kept from this session's
  * start is shown first; when it is refused (expired, revoked) the device key opens it again (the server keeps the session's id).
@@ -587,8 +602,8 @@ export async function agentStart(body, kept, timeoutMs, { fresh = false } = {}) 
   if (kept && SESSION_TOKEN_RE.test(kept)) {
     const r = await postStart(kept, body, timeoutMs, old);
     if (r?.oldServer) old = true;
-    if (r.status === 200 && r.b?.brief) return { brief: r.b.brief, ...dispatchedOf(r.b), ...elsewhereOf(r.b), ...flag() };
-    if (r.status === 200 && r.b?.unfiled === true) return { unfiled: true, quiet: r.b.quiet === true, ...flag() }; // still no project; the token stays this session's
+    if (r.status === 200 && r.b?.brief) return { brief: r.b.brief, ...sessionOf(r.b.brief), ...dispatchedOf(r.b), ...elsewhereOf(r.b), ...ccIdsOf(r.b), ...flag() };
+    if (r.status === 200 && r.b?.unfiled === true) return { unfiled: true, quiet: r.b.quiet === true, ...sessionOf(r.b), ...ccIdsOf(r.b), ...flag() }; // still no project; the token stays this session's
     if (r.status !== 401 && r.status !== 403) return null; // over the limit, server trouble: no brief this time
   }
   const r = await signIn(body, timeoutMs, old);
@@ -596,11 +611,11 @@ export async function agentStart(body, kept, timeoutMs, { fresh = false } = {}) 
   if (r.oldServer) old = true;
   if (r.unfiled) return { unfiled: true, quiet: r.quiet === true, ...flag() };
   // A folder no project owns is a session with no project; the answer carries a token that opens only events and waits.
-  if (r.status === 200 && r.b?.unfiled === true) return { unfiled: true, quiet: r.b.quiet === true, ...flag(), ...(SESSION_TOKEN_RE.test(r.b.token || '') ? { token: r.b.token, until: Date.parse(r.b.expiresAt || '') || undefined } : {}) };
+  if (r.status === 200 && r.b?.unfiled === true) return { unfiled: true, quiet: r.b.quiet === true, ...sessionOf(r.b), ...ccIdsOf(r.b), ...flag(), ...(SESSION_TOKEN_RE.test(r.b.token || '') ? { token: r.b.token, until: Date.parse(r.b.expiresAt || '') || undefined } : {}) };
   if (r.status !== 200 || !r.b?.brief) return null;
   const token = SESSION_TOKEN_RE.test(r.b.token || '') ? r.b.token : undefined;
   const until = Date.parse(r.b.expiresAt || '') || undefined;
-  return { brief: r.b.brief, token, until, ...dispatchedOf(r.b), ...elsewhereOf(r.b), ...flag() };
+  return { brief: r.b.brief, token, until, ...sessionOf(r.b.brief), ...dispatchedOf(r.b), ...elsewhereOf(r.b), ...ccIdsOf(r.b), ...flag() };
 }
 
 /** What the hook knows about the session's folder: the start_work arguments (remote, branch and path are information). */
@@ -620,7 +635,7 @@ export async function plainStart(input, timeoutMs = 1500) {
   const a = await agentStart({ ...whereOf(cwd).where, folders: folderCandidates(cwd), ...repoFacts(cwd), ccSession: sid, source: 'startup' }, null, ms);
   if (!a?.token) return null;
   keepToken(sid, a.token, a.until);
-  updateMarker(sid, (m) => { const { elsewhere: _e, projectFolders: _p, ...rest } = m; return { ...rest, ...elsewhereOf(a), ...(a.oldServer ? { oldServer: true } : {}) }; });
+  updateMarker(sid, (m) => { const { elsewhere: _e, projectFolders: _p, ...rest } = m; return { ...rest, ...elsewhereOf(a), ...ccIdsOf(a), ...(typeof a.session === 'string' ? { wos: a.session } : {}), ...(a.oldServer ? { oldServer: true } : {}) }; });
   return a.token;
 }
 

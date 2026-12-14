@@ -22,3 +22,5 @@ When the question is a plan, read docs/ARCHITECTURE.md first and answer with the
 7. Replay. The steps of the test that replays the case, and the line that must fail on dev today.
 8. Seen on production. The exact read-only command or screen that shows the case fixed, and who can look.
 9. Not checked.
+
+Never pass `session` to a Work OS tool, not even an id from your brief: you have no session of your own, and a session id you pass makes you act as that session.

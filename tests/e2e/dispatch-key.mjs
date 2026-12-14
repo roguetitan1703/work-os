@@ -90,6 +90,13 @@ try {
   const own = sw.json?.session;
   const row = own ? await rawDb.collection('presence').findOne({ session: own }) : null;
   check('2: start_work with the run key works and its session row is marked dispatched with the forced label', !sw.isError && row?.dispatched?.ref === task.ref && row?.label === `DK One · worker · #${task.ref}`, sw.text.slice(0, 300));
+  // A run key naming a session record gets none of the record's facts and no placement (a dispatched run is not a hook session).
+  await rawDb.collection('agentIdentities').insertOne({ _id: 'dk-rec-X', ownerId: ME.userId, orgId: ME.orgId, deviceId: pc.id, projectId: null, ccSessions: [], host: 'dk-host', createdAt: new Date() });
+  const swx = await mcpH(runKey, 'start_work', { project: 'DK One', session: 'dk-rec-X', model: 'typed-model' });
+  const rowX = await rawDb.collection('presence').findOne({ session: 'dk-rec-X', projectId: { $ne: null } });
+  check('2: start_work with the run key and a record id: typed model, run key, marked dispatched, no hook facts, no placement', !swx.isError && rowX?.model === 'typed-model' && String(rowX?.keyId ?? '').startsWith('run_') && !!rowX?.dispatched && (await rawDb.collection('agentIdentities').findOne({ _id: 'dk-rec-X' }))?.projectId == null, `${swx.text.slice(0, 200)} ${JSON.stringify([rowX?.model, rowX?.keyId, rowX?.dispatched])}`);
+  const sdn = await mcpH(runKey, 'set_doing', { task: task.ref });
+  check('2: set_doing with the run key and no session still finds that run\'s own row', !sdn.isError, sdn.text.slice(0, 200));
   const ordersIn = sw.json?.orders ?? [];
   check('2: its brief names no way to change the Orders (change: none)', ordersIn.length > 0 && ordersIn.every(o => o.change === 'none'), JSON.stringify(ordersIn.map(o => o.change)));
   const po = await mcpH(runKey, 'propose_order', { project: 'DK One', layer: 'project', new: 'Injected rule.', why: 'x' }, { 'x-work-os-session': own });

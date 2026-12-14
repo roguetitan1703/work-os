@@ -37,6 +37,22 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'messages-read-when-shown',
+    date: '2026-12-14',
+    title: 'Messages reach a session that was just filed',
+    line: 'A message to a Claude Code session counts as seen only once its text is in the session; one sent before a restart arrives with the next prompt or wakes the session.',
+    where: "Claude page, a session's Message",
+    href: '/claude',
+  },
+  {
+    id: 'session-keeps-project-and-messages',
+    date: '2026-11-22',
+    title: 'A session keeps its project and gets messages',
+    line: 'A session started with start_work in an unfiled folder gets its messages, keeps its project when a folder is unlinked, and moves when it starts on another project; send notes no longer promise a wake.',
+    where: 'Claude › Sessions',
+    href: '/claude',
+  },
+  {
     id: 'notes-keep-every-character',
     date: '2026-11-22',
     title: 'Notes keep text after a < sign',
@@ -51,6 +67,14 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     line: 'When an agent’s call is refused the same way three times in 30 minutes, Work OS suggests it tell you in one line; that line shows in the project’s activity.',
     where: 'Review › Activity, What: State',
     href: '/review?view=activity&what=state',
+  },
+  {
+    id: 'clear-keeps-one-row',
+    date: '2026-11-22',
+    title: 'After /clear a Claude Code session keeps one row',
+    line: 'Claude Code no longer adds a separate "Claude Code (work-os)" row; its Work OS calls land on its own session, and every subagent holds its own heavy slot on the computer of the session that started it.',
+    where: 'Claude › Sessions',
+    href: '/claude',
   },
   {
     id: 'session-keeps-one-row',

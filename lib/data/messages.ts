@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { inTransaction, type MessageDoc, type PresenceDoc, type ProjectDoc } from '../db';
 import { AGENT_PER_HOUR, agentUsed } from '../mcp/policy';
-import { addrShaped, idShaped, matchSessions, rowKey, shortAddress } from './presence';
+import { addrShaped, currentRows, idShaped, matchSessions, rowKey, shortAddress } from './presence';
 import { presenceState } from './presence-state';
 import { followMoved, isChatRow } from './pickup';
 import { signalSessions } from '../live';
@@ -79,14 +79,14 @@ export const WAKE_CHAIN = 2;
 /** How a session that reports its state through the Work OS hook gets a message: by what it is doing now. */
 async function hookNote(who: string, r: PresenceDoc, m: Sending): Promise<string> {
   const st = presenceState({ lastSeen: r.lastSeen, activity: r.activity, endedAt: r.endedAt }, { now: Date.now() });
-  if (st.state === 'off') return `${who}: off; it gets this when it starts`;
+  if (st.state === 'off') return `${who}: off; it gets this at its next turn if it is still open, else when it starts`;
   if (st.state === 'working') return `${who}: working; it gets this after its next step`;
   if (st.state === 'waiting' && st.why === 'prompt') return `${who}: waiting at a prompt; it gets this when it carries on`;
   if (!m.direct) return `${who}: idle; a message to the project does not wake it, it gets this on its next turn`;
   if (m.chain >= WAKE_CHAIN) return `${who}: idle; this message follows a wake by another agent, so it does not wake it: it gets this on its next turn`;
   const used = r.session ? await agentUsed('wake', r.session).catch(() => 0) : 0;
   if (used >= AGENT_PER_HOUR.wake) return `${who}: idle and woken ${used} times this hour; it gets this on its next turn`;
-  return `${who}: idle; ${m.wakes ? 'a reply' : `a direct ${m.kind}`} wakes it`;
+  return `${who}: idle; it gets this at once if it is waiting for messages, else at its next turn`;
 }
 
 /** Who is on the receiving end, in words: "cutroom: off, last active 3 h ago; it gets this when it starts". `sending` says how a session with the Work OS hook gets it. */
@@ -105,7 +105,7 @@ export async function targetNote(rows: PresenceDoc[], sending?: Sending): Promis
     }
     // One rule for every row (presenceState): a session that is off is never "present". It gets the message when it starts.
     const off = presenceState({ lastSeen: r.lastSeen, activity: r.activity, endedAt: r.endedAt }, { now: Date.now() }).state === 'off';
-    out.push(off ? `${who}: off, last active ${ago(age)} ago; it gets this when it starts` : `${who}: present now (active ${ago(age)} ago)`);
+    out.push(off ? `${who}: off, last active ${ago(age)} ago; it gets this at its next turn if it is still open, else when it starts` : `${who}: present now (active ${ago(age)} ago)`);
     if (out.length >= 5) break;
   }
   return out.join('; ');
@@ -159,7 +159,7 @@ export async function resolveTo(s: Scope, to: string, projectKey?: string): Prom
   if (addrShaped(raw)) {
     // Any session the sender can see (the door shows rows on projects they read, and their own rows with no project): the most recent row of it.
     const seen = await c.presence.find({ lastSeen: { $gt: new Date(Date.now() - WEEK_MS) }, ...(project ? { projectId: project._id } : {}) }).sort({ lastSeen: -1 }).limit(500).toArray();
-    const hit = seen.filter(r => shortAddress(r) === raw.toLowerCase() && (r.projectId || r.userId === s.userId));
+    const hit = currentRows(seen.filter(r => shortAddress(r) === raw.toLowerCase() && (r.projectId || r.userId === s.userId)));
     if (!hit.length) throw new InputError(`No session you can see has the address ${raw.slice(0, 20)}${project ? ` on ${project.name}` : ''}: list_sessions shows the addresses.`);
     // An address names one session. Two sessions sharing it (a rare hash collision) is refused, never sent to both or to a guess.
     if (new Set(hit.map(rowKey)).size > 1) throw new InputError(`Two sessions you can see share the address ${raw.slice(0, 20)}: use the session's name or id (your own sessions) or pass project.`);
@@ -170,7 +170,7 @@ export async function resolveTo(s: Scope, to: string, projectKey?: string): Prom
     return { kind: 'session', rows, project: doc };
   }
   const own = await c.presence.find({ userId: s.userId, lastSeen: { $gt: new Date(Date.now() - WEEK_MS) } }).sort({ lastSeen: -1 }).limit(200).toArray();
-  const hit = matchSessions(own, raw, s.userId).slice(0, 10);
+  const hit = currentRows(matchSessions(own, raw, s.userId)).slice(0, 10);
   if (hit.length) {
     const rows = project ? hit.filter(r => r.projectId === project._id) : hit;
     if (!rows.length) throw new InputError(`That session is not on ${project!.name}.`);
