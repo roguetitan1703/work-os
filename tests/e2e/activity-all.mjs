@@ -121,6 +121,8 @@ try {
 
   // A message (its body never goes in a row)
   const MSG = mark('msgbody');
+  // a message to a person goes to their lead session on the project (lib/data/messages.ts, 6489dae): T needs a session there this week
+  await must(T.chat, 'start_work', { project: SP, session: 'actq-t-fixture' });
   await must(A.chat, 'send_message', { to: 'Actq t', project: SP, kind: 'fyi', body: MSG });
 
   // Needs: one answered in the app (with words: never copied), one withdrawn, one on the task (stays open)
