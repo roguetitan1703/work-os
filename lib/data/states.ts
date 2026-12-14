@@ -300,7 +300,8 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
     const checkLine = async (l: StateLine, list: 'Next' | 'Later' | 'Parked', o2: { move?: boolean } = {}): Promise<boolean> => {
       if (person) return false;
       if (!l.hold && l.ref == null) return false;
-      const hs = await holdersOf();
+      // A Parked line is not in next or later: read its task's doer and its hold now.
+      const hs = list === 'Parked' ? await (await holdersOf()).with([l]) : await holdersOf();
       const lh = hs.line(l);
       const h = lh.holder;
       if (!h || h.key === me) return false;

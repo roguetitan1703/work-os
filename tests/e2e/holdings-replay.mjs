@@ -101,7 +101,7 @@ try {
       check(`R4b (${which}): get_state says Now is free to take`, /Now is free to take/.test(JSON.stringify(got)), JSON.stringify(got).slice(0, 300));
       if (r) {
         check('R4b: a message to the project is sent (it waits on the holder’s key, decision 6)', !r.isError && JSON.stringify((await S.msg(r.json.id)).toSids) === JSON.stringify([keyA]), r.text.slice(0, 200));
-        check('R4b: the sender’s note says nobody of its person is on the project now', /nobody of .+ is on .+ now/.test(r.json?.target ?? ''), r.json?.target);
+        check('R4b: the sender’s note says no lead session of its person is live on the project', /no lead session of .+ is live on .+/.test(r.json?.target ?? ''), r.json?.target);
       }
     };
     await pass('quiet');

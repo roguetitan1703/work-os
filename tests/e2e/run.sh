@@ -89,6 +89,8 @@ flow-ms6|flow-ms6.mjs|none|plain
 messages-word|messages-word.mjs|none|plain
 detection|detection.mjs|none|plain
 holdings-replay|holdings-replay.mjs|none|plain
+holdings-fixes|holdings-fixes.mjs|none|plain
+event-timing|event-timing.mjs|none|plain
 state-replay|state-replay.mjs|none|plain
 worker-process|worker-process.mjs|none|plain
 hook-identity|hook-identity.mjs|none|plain

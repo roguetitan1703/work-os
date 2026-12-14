@@ -172,7 +172,7 @@ export async function resolveLead(s: Scope, projectKey: string): Promise<Resolve
   return { kind: 'session', rows: [lead.row], project, via: `the lead session of ${project.name}${names && lead.row.userId !== s.userId ? ` (${person}’s)` : ''}`, ...(lead.off ? { noOne: noOneText(person, project.name) } : {}) };
 }
 
-const noOneText = (person: string, project: string) => `nobody of ${person} is on ${project} now`;
+const noOneText = (person: string, project: string) => `no lead session of ${person} is live on ${project}`;
 
 export type SendTarget = Resolved | { kind: 'reply'; project: ProjectDoc | null; toSids: string[]; toLabel?: string };
 
