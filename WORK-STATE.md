@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 400. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 401. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -139,7 +139,8 @@ Copy of the Work OS state, version 400. WORK-STATE.md is a copy of the State, wr
 - S5 review (15 Dec): merge after fixes. Required: a key-path (no worker) session in an unfiled folder can no longer link it (no ccIds on the unmatched answer). Slot A fixing 9 points. Q5 (read-only prod query, plan line 202) must run before S5 merges. Not fixed: set_where and codeShape still take a typed machine (plan gap).
 - S2 follow-ups merged to dev 0e3df51 (15 Dec, review: merge). Small leftovers folded into S7's brief: log the swallowed state() error (messages.ts:231) and logChange after insert (:221); flow-ms6:182 assert ack includes the message; 'no row' sender reason (messages.ts:191); a test for the no-session reason; send_message docs line; plan REASON list addendum.
 - Bug (15 Dec): builders (subagents, no Work OS session) call slot acquire and get no lease back, so release answers released:false and they cannot pass the lease builder.md asks for. Two builders hit it. Check the slot tool's lease path for callers with no session.
+- S6 review (15 Dec): merge after fixes. Blocking: the live Where writers (start/route.ts:264, state/route.ts:99) still key by the hook's hostname, so moved keys split again; lead's ruling: key them by the device the token proves, then backfill. Also 3-way Where merge, empty cleaned names, copied pickDevice (pure module instead), code dedupe key, backup step, races. Fixes start in slot B after S5 merges (shared machine-names.ts).
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:ee8783ae1a3446f042eceaea9a63bddddc87a119 -->
+<!-- work-os-copy sha1:62967e9c1bc54ebbf23b35f4c9e82043912a32c8 -->
