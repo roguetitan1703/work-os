@@ -52,17 +52,17 @@ test('waiting rules are unchanged by open', () => {
 
 test('a hook 3 row with no activity is idle, even seen a minute ago or with the daemon running; hook 2 keeps the call-based rule', () => {
   const bare = (h) => ({ lastSeen: ago(1), ...(h === undefined ? {} : { hook: h }) });
-  assert.equal(presenceState(bare(3), { hookIdle: true, now }).state, 'idle');
-  assert.equal(presenceState(bare(4), { hookIdle: true, now, daemon: 'running' }).state, 'idle');
-  assert.equal(presenceState(bare(2), { hookIdle: true, now }).state, 'working');
-  assert.equal(presenceState(bare(), { hookIdle: true, now }).state, 'working');
-  assert.equal(presenceState(bare(3), { hookIdle: true, now, needs: true }).state, 'waiting');
-  assert.equal(presenceState({ lastSeen: ago(40), hook: 3 }, { hookIdle: true, now }).state, 'off');
-  assert.equal(presenceState({ lastSeen: ago(40), hook: 3 }, { hookIdle: true, now, daemon: 'running' }).state, 'idle');
+  assert.equal(presenceState(bare(3), { now }).state, 'idle');
+  assert.equal(presenceState(bare(4), { now, daemon: 'running' }).state, 'idle');
+  assert.equal(presenceState(bare(2), { now }).state, 'working');
+  assert.equal(presenceState(bare(), { now }).state, 'working');
+  assert.equal(presenceState(bare(3), { now, needs: true }).state, 'waiting');
+  assert.equal(presenceState({ lastSeen: ago(40), hook: 3 }, { now }).state, 'off');
+  assert.equal(presenceState({ lastSeen: ago(40), hook: 3 }, { now, daemon: 'running' }).state, 'idle');
 });
 
-test('without hookIdle a hook 3 row with no activity keeps the call-based rule (busy() and other callers)', () => {
-  assert.equal(presenceState({ lastSeen: ago(1), hook: 3 }, { now }).state, 'working');
+test('a hook 3 row with no activity is idle for every caller (Groundwork S1: no hookIdle option any more)', () => {
+  assert.equal(presenceState({ lastSeen: ago(1), hook: 3 }, { now }).state, 'idle');
 });
 
 // claimDaemon: the 'taken' logic of loadRaw (D1).
@@ -79,8 +79,8 @@ test('claimDaemon: only the newest open row gets running and the subagents', () 
 test('claimDaemon: an older open row with no activity for 30 minutes goes off', () => {
   const rows = [crow('new', { hook: 3 }), crow('old', { lastSeen: ago(31), hook: 3 })];
   const out = claimDaemon(rows, rows, says(), subs);
-  assert.equal(presenceState(out[1].row, { now, daemon: out[1].daemon, hookIdle: true }).state, 'off');
-  assert.equal(presenceState(out[0].row, { now, daemon: out[0].daemon, hookIdle: true }).state, 'idle');
+  assert.equal(presenceState(out[1].row, { now, daemon: out[1].daemon }).state, 'off');
+  assert.equal(presenceState(out[0].row, { now, daemon: out[0].daemon }).state, 'idle');
 });
 
 test('claimDaemon: stopped still ends every row; an ended row never takes the claim', () => {
@@ -113,7 +113,7 @@ test('claimDaemon: a different user newer row with the same key never takes the 
 test('an unlinked row (Claude Code over OAuth that matched no hook session) is idle at 1 and 9 minutes, never working, and off after GONE_MIN', () => {
   assert.equal(presenceState({ lastSeen: ago(1), unlinked: true }, { now }).state, 'idle');
   assert.equal(presenceState({ lastSeen: ago(9), unlinked: true }, { now }).state, 'idle');
-  assert.equal(presenceState({ lastSeen: ago(1), unlinked: true }, { now, hookIdle: true }).state, 'idle');
+  assert.equal(presenceState({ lastSeen: ago(1), unlinked: true }, { now }).state, 'idle');
   assert.equal(presenceState({ lastSeen: ago(31), unlinked: true }, { now }).state, 'off');
   assert.equal(presenceState({ lastSeen: ago(1) }, { now }).state, 'working'); // a linked call-based row is unchanged
 });

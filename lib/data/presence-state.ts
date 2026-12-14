@@ -14,7 +14,7 @@ import type { PresenceState } from '../db';
 //                            subagent's call before the gate, must not keep a session working for ever); after that the rules above apply. Any later event (tool, stop, end, prompt, notify) replaces activity and clears open.
 //   waiting at a prompt   -> waiting (why: prompt) while alive, else off
 //   on / idle             -> an open Need makes it waiting (why: need); else on / idle while alive, else off
-// With hookIdle (the roster and the Sessions list only): a row with no `activity` and hook protocol 3 or more is idle while alive (never Working); the daemon's 'running' only keeps it from off.
+// A row with no `activity` and hook protocol 3 or more is idle while alive (never Working), for every caller; the daemon's 'running' only keeps it from off.
 // A row with no `activity` (claude.ai chat, API, an old hook, a WORK_OS_KEY hook) keeps the call-based rules:
 //   off after 30 quiet minutes unless the daemon says it runs; an open Need -> waiting; seen in the last 10 minutes
 //   -> working, else idle.
@@ -37,24 +37,60 @@ export type StateRow = {
   unlinked?: boolean;
 };
 
-export type StateResult = { state: PresenceState; /** Only for waiting. */ why?: 'need' | 'prompt' | 'question'; /** When the state began: activity.at, else lastSeen. */ since: Date };
+/** Why a session is off: it ended (endedAt, or its last event was the end), the worker's current list says its process is not running, or only quiet time (30 minutes with no word). */
+export type OffBy = 'end' | 'stopped' | 'silent';
+export type StateResult = {
+  state: PresenceState;
+  /** Only for waiting. */
+  why?: 'need' | 'prompt' | 'question';
+  /** When the state began: activity.at, else lastSeen. */
+  since: Date;
+  /** Only for off. */
+  offBy?: OffBy;
+  /** Off, and the newest of lastSeen, activity.at and endedAt is GONE_MIN old or older (goneFor30, moved here from pickup.ts). */
+  gone: boolean;
+};
+
+/** A device's session list older than this says nothing about whether a process still runs, unless the device's worker holds a stream now. */
+export const DAEMON_FRESH_MS = 5 * 60_000;
+/** The one freshness rule for the worker's list (lib/session/state.ts loads it): current while the worker holds a stream now, or while the list is younger than DAEMON_FRESH_MS. */
+export function listCurrent(listAt: Date, connected: boolean, now: number): boolean {
+  return connected || now - listAt.getTime() <= DAEMON_FRESH_MS;
+}
+
+/** How soon a message reaches a session: inside its turn or a wait it holds open (now), at its next turn (next-turn), or only when it starts again (no). */
+export type Reachable = 'now' | 'next-turn' | 'no';
+export function reachableOf(state: PresenceState, pollOpen: boolean): Reachable {
+  if (state === 'off') return 'no';
+  return state === 'working' || pollOpen ? 'now' : 'next-turn';
+}
 
 /**
- * `hookIdle`: a row with hook protocol 3 or more and no activity is idle, never Working (piece D). Only the roster and the Sessions
- * list ask for it; routing, lanes, pickup, needs and messages (busy()) keep the call-based rule.
+ * A row with hook protocol 3 or more and no `activity` is idle while alive, never Working (piece D), for every caller.
+ * `polling`: a wait for this session is open right now (lib/live.ts pollStart), so a row with no activity is idle and alive.
  */
-export function presenceState(row: StateRow, o: { now: number; daemon?: DaemonSays; needs?: boolean; hookIdle?: boolean }): StateResult {
+export function presenceState(row: StateRow, o: { now: number; daemon?: DaemonSays; needs?: boolean; polling?: boolean }): StateResult {
+  const r = judge(row, o);
+  if (r.state !== 'off') return { ...r, gone: false };
+  const daemon = o.daemon ?? 'unknown';
+  const offBy: OffBy = row.endedAt || row.activity?.state === 'off' ? 'end' : daemon === 'stopped' ? 'stopped' : 'silent';
+  const newest = Math.max(row.lastSeen.getTime(), row.activity?.at.getTime() ?? 0, row.endedAt?.getTime() ?? 0);
+  return { ...r, offBy, gone: o.now - newest >= GONE_MIN * 60_000 };
+}
+
+function judge(row: StateRow, o: { now: number; daemon?: DaemonSays; needs?: boolean; polling?: boolean }): Omit<StateResult, 'gone' | 'offBy'> {
   const daemon = o.daemon ?? 'unknown';
   const a = row.activity ?? null;
   const since = a ? a.at : row.lastSeen;
   if (row.endedAt || a?.state === 'off' || daemon === 'stopped') return { state: 'off', since };
   if (!a) {
+    if (o.polling) return o.needs ? { state: 'waiting', why: 'need', since } : { state: 'idle', since };
     const ageMin = (o.now - row.lastSeen.getTime()) / 60_000;
     if (ageMin > GONE_MIN && daemon !== 'running') return { state: 'off', since };
     if (o.needs) return { state: 'waiting', why: 'need', since };
     if (row.unlinked) return { state: 'idle', since };
     // A row of a current hook (3 and up) reports its work as events: with none it is open but idle, whatever its last call was.
-    if (o.hookIdle && (row.hook ?? 0) >= 3) return { state: 'idle', since };
+    if ((row.hook ?? 0) >= 3) return { state: 'idle', since };
     return { state: ageMin <= WORKING_MIN ? 'working' : 'idle', since };
   }
   const ageMin = (o.now - a.at.getTime()) / 60_000;

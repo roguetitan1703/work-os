@@ -3,26 +3,23 @@ import { createHash } from 'node:crypto';
 import type { PresenceDoc, PresenceState, StateLine } from '../db';
 import { orgWide, scoped, type Scope } from '../scope';
 import { memberNames } from '../people';
-import { presenceState, claimDaemon, isQuiet, lastActive, WORKING_MIN, GONE_MIN, type DaemonSays } from './presence-state';
+import { presenceState, isQuiet, lastActive, WORKING_MIN, GONE_MIN } from './presence-state';
+import { state as sessionStates, type SessionState } from '../session/state';
 import { lineHolder } from './lanes';
 import { shortAddress } from './presence';
-import { openNeedRows } from './roster-needs';
 import { slotHolders, machineKey } from './slots';
 
 // The roster (docs/archive/plan-1-3.md slice 7): who is working on what, and where. A worker is a present session
 // (presence rows, lib/data/presence.ts, grown with model, account, machine, branch, doing, parent and slot). The rows
 // come through the scoped door, so a viewer sees only the workers on projects they can read.
 //
-// A worker's state is computed on every read, never typed by anyone, by presenceState (presence-state.ts, the one
-// function; its header has the rules): on, working, waiting, idle or off. Off sessions show their task unheld.
+// A worker's state is computed on every read, never typed by anyone, by state() (lib/session/state.ts, the one owner, which
+// loads the evidence; presence-state.ts has the pure rules): on, working, waiting, idle or off. Off sessions show their task unheld.
 // A session's Claude Code hook reports its own state (activity); other clients show working or idle from their last call.
 
 export { WORKING_MIN, GONE_MIN };
 /** Workers last seen longer ago than this are not listed at all. */
 const LIST_HOURS = 24;
-/** A daemon's session list older than this says nothing about whether the process still runs. */
-const DAEMON_FRESH_MS = 5 * 60_000;
-
 export type WorkerState = PresenceState;
 
 export type WorkerRow = {
@@ -73,12 +70,7 @@ export type WorkerRow = {
 export type CouldBeRunning = { projectId: string; projectName: string; unblocked: number; first: string };
 export type Roster = { workers: WorkerRow[]; couldBeRunning: CouldBeRunning[]; machines: { machine: string; held: number; cap: number }[] };
 
-type Raw = { row: PresenceDoc; daemon: DaemonSays; /** Subagents the daemon counts for its process (0 when it says nothing). */ subagents: number };
-
-/** Pure: the state of one worker at `now` (presenceState). `daemon` = what the worker daemon's fresh list says about its process; `needs` = it has an open Need. */
-export function workerState(row: Pick<PresenceDoc, 'lastSeen' | 'activity'> & { endedAt?: Date | null }, o: { now: number; daemon?: DaemonSays; needs?: boolean }): WorkerState {
-  return presenceState(row, o).state;
-}
+type Raw = { row: PresenceDoc; st: SessionState };
 
 const OPEN_LINE_STATUS: ('Done' | 'Dropped' | 'Blocked')[] = ['Done', 'Dropped', 'Blocked'];
 
@@ -109,39 +101,9 @@ async function loadRaw(s: Scope, hours: number, projectId?: string): Promise<Raw
   const c = await scoped(s);
   const since = new Date(Date.now() - hours * 3_600_000);
   const found = await c.presence.find({ lastSeen: { $gt: since }, ...(projectId ? { projectId } : {}) }).sort({ lastSeen: -1 }).limit(300).toArray();
-  const rows = found;
-  if (!rows.length) return [];
-  // Where the daemon reports, a session whose process still runs is not off however quiet it is, and one it lists as
-  // stopped is off at once. The daemon belongs to the worker's own person, so it is read for the whole organization
-  // (it answers only "running or not"). Rows a hook reports on are checked always; other rows only when quiet for over 30 minutes.
-  // The daemon names a session by Claude Code's own UUID (ccSession; a call-based row's session id is that UUID too).
-  const nowMs = Date.now();
-  const ccOf = (r: PresenceDoc) => r.ccSession ?? r.session;
-  const check = rows.filter(r => ccOf(r) && r.machineName && (r.activity || nowMs - r.lastSeen.getTime() > GONE_MIN * 60_000));
-  const says = new Map<string, DaemonSays>();
-  const subs = new Map<string, number>();
-  if (check.length) {
-    // A device counts only for the person who owns it (a session cannot claim someone else's computer).
-    const devs = await (await orgWide(s.orgId)).devices.find({ $or: check.map(r => ({ _id: r.machine, ownerId: r.userId })), revokedAt: null }, { projection: { claudeSessions: 1 } }).toArray();
-    for (const d of devs) {
-      const list = d.claudeSessions;
-      if (!list || nowMs - list.at.getTime() > DAEMON_FRESH_MS) continue;
-      for (const it of list.items) {
-        if (it.unknown) continue; // the computer has no word on it
-        says.set(`${d._id}:${it.sessionId}`, it.running ? 'running' : 'stopped');
-        if (it.running && it.subagentsActive > 0) subs.set(`${d._id}:${it.sessionId}`, it.subagentsActive);
-      }
-    }
-  }
-  // The daemon's 'running' and subagents go to the newest open row of the session, picked across all of the person's rows
-  // (whatever the project, and including rows the viewer cannot read); then the page's own project is shown (claimDaemon).
-  const keys = [...new Map(rows.flatMap(r => (ccOf(r) ? [[`${r.userId}:${r.machine}:${ccOf(r)}`, { machine: r.machine, id: ccOf(r), userId: r.userId }] as const] : []))).values()];
-  const all = keys.length
-    ? await (await orgWide(s.orgId)).presence
-        .find({ lastSeen: { $gt: since }, $or: keys.map(({ machine, id, userId }) => ({ machine, userId, $or: [{ ccSession: id }, { session: id }] })) }, { projection: { userId: 1, machine: 1, ccSession: 1, session: 1, endedAt: 1, lastSeen: 1 } })
-        .toArray()
-    : [];
-  return claimDaemon(all, rows, says, subs);
+  if (!found.length) return [];
+  const sts = await sessionStates(s, found, { hours });
+  return found.flatMap(row => (sts.has(row._id) ? [{ row, st: sts.get(row._id)! }] : []));
 }
 
 /** The kind of client, for people who are not the key's owner (a key's name is its owner's own label). */
@@ -158,16 +120,16 @@ export async function taskInfo(s: Scope, ids: string[]): Promise<Map<string, { r
 /** What a row is called to someone who does not own it: the row id holds the session id, so they get a one-way label of it. */
 export const opaqueId = (rowId: string) => createHash('sha256').update(`worker-row:${rowId}`).digest('hex').slice(0, 16);
 
-type Ctx = { results?: boolean; tasks: Map<string, { ref: number; title: string }>; names: Record<string, string>; pname: Map<string, string>; needs: Set<string>; nextCount: (projectId: string) => number };
+type Ctx = { results?: boolean; tasks: Map<string, { ref: number; title: string }>; names: Record<string, string>; pname: Map<string, string>; nextCount: (projectId: string) => number };
 
 /** Rows for the screen: state computed, builders placed under their orchestrators, orchestrators ordered working first. */
 function buildWorkers(s: Scope, raw: Raw[], x: Ctx): WorkerRow[] {
   const now = Date.now();
   const rows: (WorkerRow & { _parent?: string; _uid: string; _rid: string; _sess: string | null })[] = raw
     .filter(r => r.row.projectId === null || x.pname.has(r.row.projectId))
-    .map(({ row, daemon, subagents }) => {
-      const st = presenceState(row, { now, daemon, needs: x.needs.has(row._id), hookIdle: true });
+        .map(({ row, st }) => {
       const state = st.state;
+      const subagents = st.subagents;
       const mine = row.userId === s.userId;
       return {
         // Another person's session id never leaves the server: their row gets an opaque id and no session.
@@ -240,24 +202,22 @@ export async function roster(s: Scope, opts: { results?: boolean; lite?: boolean
     if (!raw.length) return { workers: [], couldBeRunning: [], machines: [] };
     const c = await scoped(s);
     const projectIds = [...new Set(raw.flatMap(r => (r.row.projectId ? [r.row.projectId] : [])))];
-    const [names, projects, needs, tasks] = await Promise.all([
+    const [names, projects, tasks] = await Promise.all([
       memberNames(s.orgId),
       projectIds.length ? c.projects.find({ _id: { $in: projectIds } }, { projection: { name: 1 } }).toArray() : Promise.resolve([]),
-      openNeedRows(s, raw.map(r => r.row)),
       taskInfo(s, raw.flatMap(r => (r.row.doing ? [r.row.doing.taskId] : []))),
     ]);
     const pname = new Map(projects.map(p => [p._id, p.name]));
-    return { workers: buildWorkers(s, raw, { results: opts.results, tasks, names, pname, needs, nextCount: () => 0 }), couldBeRunning: [], machines: [] };
+    return { workers: buildWorkers(s, raw, { results: opts.results, tasks, names, pname, nextCount: () => 0 }), couldBeRunning: [], machines: [] };
   }
   const c = await scoped(s);
   const names = await memberNames(s.orgId);
   const projectIds = [...new Set(raw.flatMap(r => (r.row.projectId ? [r.row.projectId] : [])))];
   const projects = projectIds.length ? await c.projects.find({ _id: { $in: projectIds } }, { projection: { name: 1 } }).toArray() : [];
   const pname = new Map(projects.map(p => [p._id, p.name]));
-  const needs = await openNeedRows(s, raw.map(r => r.row));
   const nextByProject = await unblockedNext(s, projectIds);
   const tasks = await taskInfo(s, raw.flatMap(r => (r.row.doing ? [r.row.doing.taskId] : [])));
-  const workers = buildWorkers(s, raw, { results: opts.results, tasks, names, pname, needs, nextCount: id => nextByProject.get(id)?.n ?? 0 });
+  const workers = buildWorkers(s, raw, { results: opts.results, tasks, names, pname, nextCount: id => nextByProject.get(id)?.n ?? 0 });
 
   const keyOf = (r: PresenceDoc) => machineKey(r.userId, { machine: r.machine, machineName: r.machineName });
   const machineKeys = [...new Set(raw.filter(r => r.row.machine).map(r => keyOf(r.row)))];
@@ -286,8 +246,7 @@ export async function couldBeRunning(s: Scope, loaded?: Raw[]): Promise<CouldBeR
   const next = await unblockedNext(s);
   if (!next.size) return [];
   const raw = loaded ?? (await loadRaw(s, 1));
-  const now = Date.now();
-  const live = new Set(raw.filter(r => workerState(r.row, { now, daemon: r.daemon }) !== 'off').map(r => r.row.projectId));
+  const live = new Set(raw.filter(r => r.st.state !== 'off').map(r => r.row.projectId));
   const ids = [...next.keys()].filter(id => !live.has(id));
   if (!ids.length) return [];
   const projects = await c.projects.find({ _id: { $in: ids }, status: 'active' }, { projection: { name: 1, nameLower: 1 } }).sort({ nameLower: 1 }).toArray();
@@ -309,12 +268,10 @@ export async function projectRoster(
   const raw = await loadRaw(s, LIST_HOURS, project.id);
   const live = new Set(openTasks.filter(t => t.status !== 'Blocked').map(t => t.ref));
   const lines = (state?.next ?? []).filter(l => !l.waitsOn && !(l.ref && !live.has(l.ref)));
-  const needs = raw.length ? await openNeedRows(s, raw.map(r => r.row)) : new Set<string>();
   const tasks = await taskInfo(s, raw.flatMap(r => (r.row.doing ? [r.row.doing.taskId] : [])));
   // Off workers stay in: the page lists live sessions first and those that ended today under "Finished today".
-  const workers = buildWorkers(s, raw, { results: true, tasks, names, pname: new Map([[project.id, project.name]]), needs, nextCount: () => lines.length });
-  const now = Date.now();
-  const anyLive = raw.some(r => workerState(r.row, { now, daemon: r.daemon }) !== 'off');
+  const workers = buildWorkers(s, raw, { results: true, tasks, names, pname: new Map([[project.id, project.name]]), nextCount: () => lines.length });
+  const anyLive = raw.some(r => r.st.state !== 'off');
   return { workers, couldBeRunning: project.status === 'active' && lines.length && !anyLive ? { projectId: project.id, projectName: project.name, unblocked: lines.length, first: lines[0].text.slice(0, 160) } : null };
 }
 

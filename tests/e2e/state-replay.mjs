@@ -3,7 +3,7 @@
 // A hook row with no activity and a call 2 minutes ago is idle (hook 3), and a row of an older hook (2) with no activity is idle while
 // a wait for it is open (the poll record, lib/live.ts); the wait route does not say busy for either. Seed profile: none.
 import { randomUUID } from 'node:crypto';
-import { B, MCP, ME, check, finish, mkDevice, rawDb } from './lib.mjs';
+import { B, MCP, ME, check, finish, mkDevice, mkKey, rawDb } from './lib.mjs';
 import { must, sleep } from './flow-lib.mjs';
 
 const call = async (url, cred, body = {}) => {
@@ -42,7 +42,10 @@ try {
   let seen = '';
   for (let i = 0; i < 20 && seen !== 'idle'; i++) { await sleep(250); seen = await listState(W.sid); }
   check('a row with no activity and an open wait is idle in the Sessions list', seen === 'idle', String(seen));
-  await must(MCP, 'send_message', { project: P, kind: 'fyi', body: 'wake up', to: 'replay-w' });
+  // A second, MCP-only session of the same person sends to the hook session (as tests/e2e/flow-h7.mjs does).
+  const kA = await mkKey({ agent: 'claude-code', name: 'State Code' });
+  const other = await must(kA, 'start_work', { project: P, label: 'state lead' });
+  await must(kA, 'send_message', { project: P, kind: 'request', body: 'wake up', to: W.sid, session: other.session });
   const woke = await open;
   check('...and the message wakes that wait', woke.status === 200 && woke.json?.wake === true, woke.text.slice(0, 160));
 } catch (e) {

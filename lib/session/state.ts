@@ -1,0 +1,94 @@
+import 'server-only';
+import type { Filter } from 'mongodb';
+import type { PresenceDoc } from '../db';
+import { orgWide, scoped, type Scope } from '../scope';
+import { connectedDevice, pollOpen } from '../live';
+import { claimDaemon, listCurrent, presenceState, reachableOf, GONE_MIN, type DaemonSays, type OffBy, type Reachable, type StateResult } from '../data/presence-state';
+import { openNeedRows } from '../data/roster-needs';
+import { rowKey } from '../data/presence';
+
+// The one owner of "is this session alive, and in what state?" (docs/ARCHITECTURE.md; Groundwork S1). It loads the evidence once
+// for all rows, judges each with presenceState (lib/data/presence-state.ts, the pure function and its rules), and adds what only
+// the server knows: whether a wait for the session is open (lib/live.ts pollStart) and whether the session waits on a Need.
+// Nobody else compares lastSeen, activity.state or a minute threshold, or passes evidence they did not load.
+//
+// Evidence: the device's claudeSessions list (the worker's word on which Claude Code processes run). One freshness rule, here
+// only (listCurrent): the list is current while the device's worker holds a stream now, or while the list is under 5 minutes old.
+// "Running" belongs to the newest open row of a Claude session (claimDaemon); the older rows are judged by their own events.
+
+/** Rows last seen longer ago than this are not loaded at all. */
+const LOAD_HOURS = 24;
+
+export type SessionState = StateResult & {
+  /** Only for off: end (endedAt or the end event), stopped (a current list says the process is not running), silent (quiet time only). */
+  offBy?: OffBy;
+  /** now: working, or a wait for it is open (or closed under 5 seconds ago); next-turn: alive otherwise; no: off. Never stored. */
+  reachable: Reachable;
+  /** An open Need the session asked (roster-needs.ts), whatever the state word says. */
+  waitingOn: boolean;
+  /** What the worker's current list says about the process (unknown without one). */
+  daemon: DaemonSays;
+  /** Subagents the worker's list counts for the process. */
+  subagents: number;
+};
+
+/**
+ * The state of each row at `now`, loaded with the evidence of the organisation (the worker's list belongs to the row's own
+ * person, as a session cannot claim someone else's computer; Needs are read through the scope `s`). Keys are row ids.
+ * `hours`: how far back the person's other rows of the same Claude session are read to find the one that owns the process.
+ */
+export async function state(s: Scope, rows: PresenceDoc[], o: { now?: number; hours?: number } = {}): Promise<Map<string, SessionState>> {
+  const out = new Map<string, SessionState>();
+  if (!rows.length) return out;
+  const now = o.now ?? Date.now();
+  const since = new Date(now - (o.hours ?? LOAD_HOURS) * 3_600_000);
+  // Where the worker reports, a session whose process still runs is not off however quiet it is, and one it lists as stopped is off at
+  // once. The list is read for the whole organization (it answers only "running or not"). Rows a hook reports on are checked always;
+  // other rows only when quiet for over 30 minutes. The worker names a session by Claude Code's own UUID (ccSession; a call-based row's session id is that UUID too).
+  const ccOf = (r: PresenceDoc) => r.ccSession ?? r.session;
+  const check = rows.filter(r => ccOf(r) && r.machineName && (r.activity || now - r.lastSeen.getTime() > GONE_MIN * 60_000));
+  const says = new Map<string, DaemonSays>();
+  const subs = new Map<string, number>();
+  if (check.length) {
+    // A device counts only for the person who owns it.
+    const devs = await (await orgWide(s.orgId)).devices.find({ $or: check.map(r => ({ _id: r.machine, ownerId: r.userId })), revokedAt: null }, { projection: { claudeSessions: 1 } }).toArray();
+    for (const d of devs) {
+      const list = d.claudeSessions;
+      if (!list || !listCurrent(list.at, connectedDevice(d._id), now)) continue;
+      for (const it of list.items) {
+        if (it.unknown) continue; // the computer has no word on it
+        says.set(`${d._id}:${it.sessionId}`, it.running ? 'running' : 'stopped');
+        if (it.running && it.subagentsActive > 0) subs.set(`${d._id}:${it.sessionId}`, it.subagentsActive);
+      }
+    }
+  }
+  // The worker's 'running' and subagents go to the newest open row of the session, picked across all of the person's rows (whatever
+  // the project, and including rows the caller cannot read); then the shown rows are judged (claimDaemon).
+  const keys = [...new Map(rows.flatMap(r => (ccOf(r) ? [[`${r.userId}:${r.machine}:${ccOf(r)}`, { machine: r.machine, id: ccOf(r), userId: r.userId }] as const] : []))).values()];
+  const all = keys.length
+    ? await (await orgWide(s.orgId)).presence
+        .find({ lastSeen: { $gt: since }, $or: keys.map(({ machine, id, userId }) => ({ machine, userId, $or: [{ ccSession: id }, { session: id }] })) }, { projection: { userId: 1, machine: 1, ccSession: 1, session: 1, endedAt: 1, lastSeen: 1 } })
+        .toArray()
+    : [];
+  const needs = await openNeedRows(s, rows);
+  for (const { row, daemon, subagents } of claimDaemon(all, rows, says, subs)) {
+    const polling = pollOpen(s.orgId, rowKey(row), now);
+    const st = presenceState(row, { now, daemon, needs: needs.has(row._id), polling });
+    out.set(row._id, { ...st, reachable: reachableOf(st.state, polling), waitingOn: needs.has(row._id), daemon, subagents });
+  }
+  return out;
+}
+
+/**
+ * The rows that match `filter` and may be alive (seen in the last 24 hours), with their state, those that are not off. Only this
+ * module holds the 30 minute window. `filter` is a query on the presence collection; this calls no key-type test itself.
+ */
+export async function liveRows(s: Scope, filter: Filter<PresenceDoc>, o: { now?: number } = {}): Promise<{ row: PresenceDoc; st: SessionState }[]> {
+  const now = o.now ?? Date.now();
+  const rows = await (await scoped(s)).presence.find({ $and: [filter, { lastSeen: { $gt: new Date(now - LOAD_HOURS * 3_600_000) } }] }).sort({ lastSeen: -1 }).limit(300).toArray();
+  const sts = await state(s, rows, { now });
+  return rows.flatMap(row => {
+    const st = sts.get(row._id);
+    return st && st.state !== 'off' ? [{ row, st }] : [];
+  });
+}

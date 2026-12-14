@@ -78,16 +78,16 @@
     "alive": {
       "question": "Is this session alive, and what state is it in?",
       "owners": [
-        "lib/data/presence-state.ts"
+        "lib/data/presence-state.ts",
+        "lib/session/state.ts",
+        "lib/data/roster-needs.ts"
       ],
-      "target": [
-        "lib/session/state.ts"
-      ],
+      "target": [],
       "scan": [
         "lib",
         "app/api"
       ],
-      "how": "Call presenceState (lib/data/presence-state.ts) and use its answer; never compare activity.state, lastSeen or a minute threshold yourself, make up a state, or pass evidence you did not load.",
+      "how": "Call state() (lib/session/state.ts) and use its answer; never call presenceState yourself, read an open Need yourself, compare activity.state, lastSeen or a minute threshold, make up a state, or pass evidence you did not load.",
       "patterns": [
         {
           "name": "raw activity state",
@@ -108,6 +108,14 @@
         {
           "name": "state made up by hand",
           "re": "\\bstate\\s*:\\s*'(on|off|idle|working|waiting)'\\s+as\\s+const\\b"
+        },
+        {
+          "name": "presenceState called",
+          "re": "\\bpresenceState\\("
+        },
+        {
+          "name": "open Need rows read",
+          "re": "\\bopenNeedRows\\("
         }
       ]
     },
@@ -240,20 +248,6 @@
       "lib/mcp/policy.ts": 1,
       "lib/session-move.ts": 1
     },
-    "alive": {
-      "app/api/agent/wait/route.ts": 1,
-      "lib/alerts.ts": 1,
-      "lib/data/claude-overview.ts": 8,
-      "lib/data/dispatcher.ts": 2,
-      "lib/data/lanes.ts": 1,
-      "lib/data/messages.ts": 2,
-      "lib/data/pickup.ts": 3,
-      "lib/data/presence.ts": 10,
-      "lib/data/roster.ts": 6,
-      "lib/data/today-projects.ts": 1,
-      "lib/mcp/server.ts": 2,
-      "lib/session-item.ts": 2
-    },
     "holdings": {
       "lib/agent-sessions.ts": 2,
       "lib/data/pickup.ts": 2
@@ -281,6 +275,24 @@
       "lib/data/launcher.ts": 1,
       "lib/mcp/server.ts": 1,
       "lib/session-move.ts": 1
+    },
+    "alive": {
+      "lib/alerts.ts": 1,
+      "lib/data/claude-overview.ts": 9,
+      "lib/data/dispatcher.ts": 2,
+      "lib/data/lanes.ts": 5,
+      "lib/data/messages.ts": 5,
+      "lib/data/need-sessions.ts": 1,
+      "lib/data/needs.ts": 3,
+      "lib/data/pickup.ts": 7,
+      "lib/data/presence.ts": 12,
+      "lib/data/roster.ts": 3,
+      "lib/data/states.ts": 3,
+      "lib/data/today-projects.ts": 2,
+      "lib/mcp/server.ts": 4,
+      "lib/nudges-core.ts": 1,
+      "lib/search/sessions.ts": 1,
+      "lib/session-item.ts": 2
     }
   }
 }
