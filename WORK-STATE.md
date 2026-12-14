@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 403. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 404. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -142,7 +142,8 @@ Copy of the Work OS state, version 403. WORK-STATE.md is a copy of the State, wr
 - S6 review (15 Dec): merge after fixes. Blocking: the live Where writers (start/route.ts:264, state/route.ts:99) still key by the hook's hostname, so moved keys split again; lead's ruling: key them by the device the token proves, then backfill. Also 3-way Where merge, empty cleaned names, copied pickDevice (pure module instead), code dedupe key, backup step, races. Fixes start in slot B after S5 merges (shared machine-names.ts).
 - S5 second review (15 Dec): merge after fixes. Blocking: flow-h13, flow-w1, flow-s1, leak-audit still type facts with no hook header and would fail. Lead rulings: typed-fact-reads folded into typed-facts as a 2nd pattern (no new question); old key-path copies get a NO_COMPUTER text naming the way out (Q5: only Om's own old static hooks key is key-path). Slot A fixing 9 points.
 - S7 UI check (15 Dec, screenshots 390/1280 light/dark): header 'LABEL, gone' sits and truncates like its neighbours; gone line shows no holder. Mismatch for S8: the same gone holder's Sessions row says 'Off · last active 14 seconds ago' (row reads lastSeen, header reads state()); S8's surfaces-replay must cover it.
+- S7 merged to dev 4b88409 (15 Dec, review: merge; replay 23/0, 13 suites, check green; UI looked at). Follow-ups in slot S: Parked lines with a task lost a guard (holders.ts:68), idle open >24h judged gone (state() 24h window), 'nobody of PERSON' note can be false, lineHeldText promise, docs wording, Discord tellLead test, list_sessions/event-route reads, ARCHITECTURE handAnswer text.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:eacad08407adef7e8fb0a29c87db3f5a9ab23d21 -->
+<!-- work-os-copy sha1:a2d9894198eb4baff8394ccb608041c93766afaa -->
