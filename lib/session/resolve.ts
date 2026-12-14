@@ -41,10 +41,12 @@ const CC_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 /** The first hook protocol that puts Claude Code's own session id into every Work OS call (and only when the start answer says the server is new, `ccIds`). An older hook injects nothing. */
 export const HOOK_INJECTS = 7;
 
-/** Did this session's latest start come from a hook that injects its Claude Code id? A session with no hook row counts as an older one (its model typed the id). */
-async function startedByInjector(s: Scope, rec: AgentIdentityDoc): Promise<boolean> {
-  const row = await (await scoped(s)).presence.findOne({ userId: s.userId, session: rec._id, hook: { $exists: true } }, { sort: { lastSeen: -1 }, projection: { hook: 1 } });
-  return (row?.hook ?? 0) >= HOOK_INJECTS;
+/**
+ * Did this session's latest hook start come from a hook that injects its Claude Code id? Read from the record's `startHook`, which only the request header sets
+ * (never a presence row, which a model's start_work can write). A record with none (older than the field) counts as an older hook: its model typed the id.
+ */
+export function startedByInjector(rec: Pick<AgentIdentityDoc, 'startHook'>): boolean {
+  return (rec.startHook ?? 0) >= HOOK_INJECTS;
 }
 
 /**
@@ -70,12 +72,15 @@ export async function resolveCallerSession(s: Scope, caller: Pick<Caller, 'agent
       if (identity && byCc && (code || !oauth)) return { sid: identity._id, how: 'given', identity };
       if (identity && !byCc) {
         // The rollout: a session started by a hook older than the one that injects keeps the old rule for Claude Code's client (a typed record id is accepted).
-        if (code && !(await startedByInjector(s, identity))) return { sid: identity._id, how: 'given', identity };
+        if (code && !startedByInjector(identity)) return { sid: identity._id, how: 'given', identity };
         // Otherwise a record id is no id for any caller: a model typed it, so it never reaches that session's rows.
         if (!code) return noIdAnswer({ oauth, code, dispatched: !!caller.dispatched, chat: caller.agent === 'claude' }, toolName);
       }
     }
     if (!code) return { sid: given, how: 'given', ...(!oauth && !caller.dispatched && requestContext().hook !== undefined && CC_ID_RE.test(given) ? { hookKeyStart: true as const } : {}) }; // a static key with no record, a dispatched run, another OAuth app, a chat: as before
+    // The rollout, key path: an older hook (below the injecting one) sends no session id on a static key, so the server made one with no record; the model types it over OAuth. It names the row that hook start wrote.
+    const old = await (await scoped(s)).presence.findOne({ userId: s.userId, session: given, hook: { $lt: HOOK_INJECTS, $gte: 2 }, unlinked: { $ne: true }, lastSeen: { $gt: new Date(Date.now() - SEEN_MS) } }, { projection: { _id: 1 } });
+    if (old) return { sid: given, how: 'given' };
     // Claude Code's client, no record: accepted only when it names an unlinked row, so a later start_work on it stays unlinked. Any other row is never adopted.
     const seen = await (await scoped(s)).presence.findOne({ userId: s.userId, session: given, unlinked: true, lastSeen: { $gt: new Date(Date.now() - SEEN_MS) } }, { projection: { _id: 1 } });
     if (seen) return { sid: given, how: 'unlinked' };

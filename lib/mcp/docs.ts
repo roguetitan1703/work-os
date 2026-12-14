@@ -41,8 +41,8 @@ Work OS holds the team's work. You act for ${who}${where} (the owner of this Wor
 export function claudeCodeInstructions({ name }: Pick<InstructionsFor, 'name'>): string {
   const who = name.trim() || 'the user';
   return `You are Claude Code on ${who}'s computer; your writes show as "Claude Code".
-- start_work takes your git remote, subdir, branch, machine and label; the Work OS hook passes your session id. On "no State yet" or "unmatched", do what its answer says.
-- set_doing the task you are on; take a slot before a build, a test run or a browser.
+- start_work takes your git remote, subdir, branch, machine and label; the hook passes your session id (else pass it as session). On "no State yet" or "unmatched", do what its answer says.
+- set_doing your task; take a slot before a build, a test run or a browser.
 - Status goes to Work OS, not to files or memory. The session that holds Now saves State at every merge and when Now or Next changes; other sessions keep their lane (set_doing, log_progress, or save_state with add_next / add_decision); subagents never save State. end_work when you stop. ${STATE_COPY}; never edit it.`;
 }
 

@@ -286,7 +286,7 @@ try {
   const wkD = await rpc(MCP, 'start_work', { project: P, session: CD, machine: 'clr-host-d' }, { 'x-work-os-hook': '7' });
   const sD = await hook('/api/agent/start', dev.key, { ...unfiledBody(CD, 'clrFoldA', 7013), folders: ['clrFoldA'] }, '7');
   const recsD = await col('agentIdentities').find({ ownerId: U, ccSessions: CD }).toArray();
-  check('r5 a key-path record then the worker\'s start of the same Claude Code id: one record, the same session', !wkD.isError && sD.status === 200 && recsD.length === 1 && sD.json?.session === recsD[0]._id && wkD.json?.session === recsD[0]._id, `${wkD.json?.session} ${sD.text.slice(0, 120)} ${recsD.length}`);
+  check('r5 a key-path record then the worker\'s start of the same Claude Code id: one record (the key start\'s, now on this computer)', !wkD.isError && sD.status === 200 && recsD.length === 1 && recsD[0].deviceId === dev.id && wkD.json?.session === recsD[0]._id, `${wkD.json?.session} ${sD.text.slice(0, 120)} ${JSON.stringify(recsD.map(r => [r._id, r.deviceId]))}`);
 
   // r6. a key-path start in a folder no project owns still makes the record (before the unmatched answer)
   const CU = uid();
