@@ -188,6 +188,13 @@ Start Claude on a project (or give a task to Claude) and, if the project's repo 
 - Remove (stopped, failed, dead, or silent sessions only; refused for starting/running) sets `hidden: true` on the session doc. The doc is never deleted; the list just skips hidden sessions. The session must belong to the project.
 - A stop job the worker answers with `unknown session` or `session not running` marks the session `stopped` on the server (nothing is left to stop), instead of leaving it running until it goes silent.
 
+## The idle session's waiter (`worker/hook-wait.mjs`)
+
+- The waiter (the Stop and SessionStart hook that keeps `POST /api/agent/wait` open while the session is idle) lives as long as the Claude process and its hook timeout. It reaches PCs with the next signed worker update.
+- The session token ends while a wait is open: on a 401 the waiter renews it and asks again. The renew counts once until an answer comes (a 200 resets it), so a second expiry in the same wait renews again.
+- A 401 the renew did not mend (the renew failed, or the new token was refused too) backs off 30 s up to 5 min and asks again; it no longer ends the wait. Only a 404 or another 4xx (not 401, not 429) ends it.
+- Test: `worker/test/hook-h7.test.mjs`, "two token expiries in one wait".
+
 ## Marker file: `.workos.json`
 
 Written by the worker into a linked folder (when the link appears, and right before the first

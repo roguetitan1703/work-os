@@ -328,7 +328,7 @@ test('wait: another waiter taking the lock ends this one without a wake, and its
   fs.rmSync(lock, { force: true });
 });
 
-test('wait: errors and the hourly limit back off 30 s, 60 s, ... up to 5 min; a refusal (401, 404) ends it', async () => {
+test('wait: errors and the hourly limit back off 30 s, 60 s, ... up to 5 min; a refusal (404) ends it; a 401 the renew did not mend backs off', async () => {
   reset();
   setMarker(SID, { presence: { state: 'idle', at: Date.now(), postedAt: Date.now() } });
   const slept = [];
@@ -346,12 +346,50 @@ test('wait: errors and the hourly limit back off 30 s, 60 s, ... up to 5 min; a 
   assert.equal(lib.run.exitCode, 0);
   reset();
   setMarker(SID, { presence: { state: 'idle', at: Date.now(), postedAt: Date.now() } });
-  // A 401 renews the token once (C3: this session had one) and asks again; a second refusal ends the wait.
-  waitAnswers.push({ status: 401, body: { error: 'x' } }, { status: 401, body: { error: 'x' } });
+  // A 401 renews the token once (C3: this session had one) and asks again; a second 401 backs off and asks again (S3); the 404 ends the wait.
+  waitAnswers.push({ status: 401, body: { error: 'x' } }, { status: 401, body: { error: 'x' } }, { status: 404, body: { error: 'x' } });
   await run('wait', SID);
   assert.equal(lib.run.exitCode, 0);
-  assert.equal(waits().length, 2, 'asked once more with the renewed token');
+  assert.equal(waits().length, 3, 'asked again after the renewed token was refused too');
   waiter.clock.sleep = async () => {};
+});
+
+test('wait: two token expiries in one wait renew twice; a 401 that stays backs off and asks again; only 404 ends it', async () => {
+  reset();
+  setMarker(SID, { presence: { state: 'idle', at: Date.now(), postedAt: Date.now() }, renewedAt: undefined, renewFailAt: undefined, hadToken: true });
+  const renews = () => seen.filter((s) => s.url === '/api/agent/start' && s.body?.renew).length;
+  // The 5-minute gap between two renews is real time; the test lets it pass at the third call.
+  onWait = () => { if (waits().length === 3) { const m = lib.readMarker(SID); delete m.renewedAt; lib.writeMarker(SID, m); } };
+  waitAnswers.push({ status: 401, body: {} }, { status: 200, body: { again: true } }, { status: 401, body: {} }, { status: 200, body: { wake: true, text: framed } });
+  await run('wait', SID);
+  assert.equal(renews(), 2, 'the second expiry renews again');
+  assert.equal(waits().length, 4);
+  assert.equal(lib.run.exitCode, 2, 'the wait survived both expiries and woke');
+  reset();
+  // A 401 that stays (the renew was refused by the gap) backs off and asks again; a 404 ends it.
+  const slept = [];
+  waiter.clock.sleep = async (ms) => { slept.push(ms); };
+  setMarker(SID, { presence: { state: 'idle', at: Date.now(), postedAt: Date.now() } });
+  waitAnswers.push({ status: 401, body: {} }, { status: 401, body: {} }, { status: 404, body: {} });
+  await run('wait', SID);
+  assert.equal(waits().length, 3, 'asked again after each 401');
+  assert.ok(slept.includes(30_000), 'a 401 after the renew backs off');
+  assert.equal(lib.run.exitCode, 0);
+  waiter.clock.sleep = async () => {};
+});
+
+test('wait: a 401 when another hook process already kept a newer token switches to it, with no renew', async () => {
+  reset();
+  setMarker(SID, { presence: { state: 'idle', at: Date.now(), postedAt: Date.now() }, renewedAt: undefined, renewFailAt: undefined, hadToken: true });
+  const T2 = 'wst_' + 'u'.repeat(43);
+  onWait = () => { if (waits().length === 1) lib.keepToken(SID, T2); };
+  waitAnswers.push({ status: 401, body: {} }, { status: 200, body: { wake: true, text: framed } });
+  await run('wait', SID);
+  assert.equal(waits().length, 2);
+  assert.equal(waits()[1].auth, `Bearer ${T2}`, 'asked again with the token another process kept');
+  assert.equal(seen.filter((s) => s.url === '/api/agent/start').length, 0, 'no renew was needed');
+  assert.equal(lib.run.exitCode, 2);
+  lib.keepToken(SID, TOKEN);
 });
 
 test('wait: it ends 2 minutes before the hook timeout (no heartbeat), and never without a token', async () => {
