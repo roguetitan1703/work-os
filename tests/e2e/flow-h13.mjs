@@ -2,7 +2,17 @@
 // does (longest wins, narrowed to one computer by `machine`); a session in a folder no project owns is "unfiled". Seed
 // profile: none. Steps 1-4 of the plan (matcher, quiet list, link from a session, the device-key route) are checked here.
 import { B, ME, check, finish, makeUser, mkDevice, mkKey, rawDb } from './lib.mjs';
-import { mcpH, must } from './flow-lib.mjs';
+import { mcpH as mcpRaw } from './flow-lib.mjs';
+
+// Groundwork S5 (docs/plans/groundwork.md S5): a typed machine counts only on a call that carries the hook header (an old hook copy, protocol 5). A call here that types
+// a machine at the top level stands for such a hook copy; `mcpRaw` is the call with no header, for the check that a model's typed machine is ignored.
+const OLD_HOOK = { 'x-work-os-hook': '5' };
+const mcpH = (key, name, args = {}, headers = {}) => mcpRaw(key, name, args, 'machine' in args ? { ...OLD_HOOK, ...headers } : headers);
+const must = async (key, name, args = {}, headers = {}) => {
+  const r = await mcpH(key, name, args, headers);
+  if (r.isError) throw new Error(`${name}: ${r.text.slice(0, 400)}`);
+  return r.json;
+};
 
 const hdr = sess => ({ 'X-Work-OS-Session': sess });
 const pid = async name => (await rawDb.collection('projects').findOne({ name }))._id;
@@ -41,6 +51,12 @@ try {
   check('H13 matcher: start_work with only a remote is unmatched, registers nobody, and the hint teaches link and not_work_os', swRem.json?.unmatched === true && (await rawDb.collection('presence').countDocuments({})) === 0 && /link/.test(swRem.json.hint) && /not_work_os/.test(swRem.json.hint) && swRem.json.candidates[0]?.why === 'same remote', swRem.text.slice(0, 300));
   const swPath = await mcpH(cc, 'start_work', { path: 'C:/h13/alpha/web', remote: 'acme/h13-other', machine: 'pc-one', label: 'h13' });
   check('H13 matcher: start_work with a path and a remote of another project: the path decides', !swPath.isError && swPath.json?.project?.id === A && swPath.json?.project?.matchedBy?.how === 'path', swPath.text.slice(0, 200));
+
+  // A model's typed machine, with no hook header: get_project and not_work_os ignore it (no computer is known), and the quiet list is not written.
+  const typedGp = await mcpRaw(cc, 'get_project', { path: 'C:/h13/alpha/web', machine: 'pc-one', depth: 'project' });
+  check('H13 typed machine: get_project with a typed machine and no hook header ignores it (unmatched, not the pc-one location)', typedGp.json?.unmatched === true && !typedGp.json?.project, typedGp.text.slice(0, 200));
+  const typedNw = await mcpRaw(cc, 'start_work', { path: 'D:/Typed/Ignored', machine: 'pc-one', not_work_os: true });
+  check('H13 typed machine: not_work_os with a typed machine and no hook header is refused with the way that works, and writes nothing', typedNw.isError && /Update the Work OS hook/.test(typedNw.text) && !(await rawDb.collection('settings').findOne({ _id: `quietFolders:${ME.userId}` })), typedNw.text.slice(0, 200));
 
   // ── 2. The quiet list: "not Work OS", per person, on the server
   const T = await makeUser({ email: 'h13-tess@example.test', name: 'Tess', orgId: ME.orgId, role: 'member' });
@@ -177,7 +193,8 @@ try {
   // Quiet: the person's "not Work OS" list, consulted only when no folder is linked
   const qa = await post(pc1.key, at(['rtfree'], { path: 'D:/Scratch/Thing/sub/deeper', machine: 'PC-One' }));
   check('H13 quiet route: a folder below one marked not Work OS gets 404 with quiet: true', qa.status === 404 && qa.json?.unfiled === true && qa.json?.quiet === true, `${qa.status} ${qa.text}`);
-  const qb = await post(pc1.key, at(['rtfree'], { path: 'D:/Scratch/Thing/sub/deeper', machine: 'other-pc' }));
+  // (Groundwork S4: a hostname the same device reports is one of its names, so "another computer" is another device.)
+  const qb = await post(pc2.key, at(['rtfree'], { path: 'D:/Scratch/Thing/sub/deeper', machine: 'other-pc' }));
   const qc = await post(pc1.key, at(['rtfree'], { path: 'D:/Scratch/Thingy', machine: 'pc-one' }));
   check('H13 quiet route: the same path on another computer, or a sibling folder with the same prefix, is not quiet', !qb.json?.quiet && !qc.json?.quiet && qb.status === 404 && qc.status === 404, `${qb.text} ${qc.text}`);
   const qd = await post(pc1.key, at(['rtparent'], { path: 'D:/Scratch/Thing', machine: 'pc-one' }));

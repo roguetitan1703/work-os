@@ -42,7 +42,8 @@ try {
   check('S1: the second client sees the first as present, by client name', Array.isArray(a2.alsoHere) && a2.alsoHere.some(p => p.ai === 'Claude Code' && p.machine === 'laptop' && p.label.includes('cutroom prime')), JSON.stringify(a2.alsoHere));
   check('S1: the first client was alone when it started', typeof a1.alsoHere === 'string', JSON.stringify(a1.alsoHere));
 
-  const again = await mustStart(cc, { project: NAME, session: a1.session, machine: 'laptop', label: 'cutroom prime, Opus, main' });
+  // (no hook header: a call that names its session by an id is a hook's own start when it carries one; this is the same client's later call)
+  const again = await mustStart(cc, { project: NAME, session: a1.session, label: 'cutroom prime, Opus, main' }, false);
   check('S1: the first client now sees Antigravity present, and its own session id is kept', again.session === a1.session && again.alsoHere.some(p => p.ai === 'Antigravity'), JSON.stringify(again.alsoHere));
 
   const rows = await rawDb.collection('presence').find({ projectId: project._id }).toArray();
@@ -80,8 +81,9 @@ try {
 }
 await finish();
 
-async function mustStart(key, args) {
-  const r = await mcpH(key, 'start_work', args);
+async function mustStart(key, args, hook = true) {
+  // Groundwork S5: a typed machine counts only with the hook header (the oldest hook copy, protocol 1: its row stays judged by its calls).
+  const r = await mcpH(key, 'start_work', args, hook ? { 'x-work-os-hook': '1' } : {});
   if (r.isError) throw new Error(`start_work: ${r.text.slice(0, 400)}`);
   return r.json;
 }

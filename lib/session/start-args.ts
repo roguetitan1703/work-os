@@ -2,8 +2,9 @@ import type { AgentIdentityDoc, PresenceDoc } from '../db';
 import type { Scope } from '../scope';
 import type { StartWorkArgs } from '../mcp/server';
 import { presentRow, type Ident } from '../data/presence';
+import { keyShaped } from '../fact-headers';
 import { requestContext } from '../request-context';
-import { chooseFacts, type ChosenFacts, type FactFields } from './choose-facts';
+import { chooseFacts, isHookRow, type ChosenFacts, type FactFields } from './choose-facts';
 
 // What start_work passes for a session Work OS knows (its record and its hook row), so a typed value never becomes a stored fact.
 // The route (app/api/agent/start/route.ts) and the start_work tool both build their caller here: 'claude-code', "Claude Code on <computer>", no keyId.
@@ -45,12 +46,12 @@ export function startArgsFor(
  */
 export async function factsOf(s: Scope, ident: Ident, typed: FactFields = {}, opts: { record?: Pick<AgentIdentityDoc, 'deviceId'> | null; want?: (keyof FactFields)[] } = {}): Promise<ChosenFacts> {
   const rcx = requestContext();
-  const src = { recordDevice: (opts.record ?? rcx.identity)?.deviceId, header: rcx.facts, typed, hook: rcx.hook !== undefined };
+  const src = { recordDevice: (opts.record ?? rcx.identity)?.deviceId, header: rcx.facts, typed, hook: rcx.hook !== undefined, accountOk: (v: string) => !keyShaped(v) };
   const first = chooseFacts(src);
   const open = (opts.want ?? ['machine', 'model', 'account']).some(k => !first[k]);
   if (!open) return first;
   const row = await presentRow(s, ident);
-  // Only a row a hook wrote (it has the hook protocol or the device's name) holds facts: a typed value stored before S5 on any other row is not read back.
-  const hooked = !!row && (row.hook !== undefined || !!row.machineName);
+  // Only a row a hook wrote (isHookRow: hook protocol 2 or more, or Claude Code's session id) holds facts: a typed value stored before S5 on any other row is not read back.
+  const hooked = !!row && isHookRow(row);
   return chooseFacts({ ...src, row: row && hooked ? { machine: row.machine, model: row.model, account: row.account } : null });
 }

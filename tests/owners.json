@@ -218,24 +218,6 @@
         }
       ]
     },
-    "typed-fact-reads": {
-      "question": "Does a tool handler read a typed machine, model or account?",
-      "owners": [
-        "lib/session/start-args.ts",
-        "lib/session/choose-facts.ts"
-      ],
-      "target": [],
-      "scan": [
-        "lib/mcp"
-      ],
-      "how": "A handler takes the machine, model and account from factsOf (lib/session/start-args.ts, Groundwork S5), never from its own arguments.",
-      "patterns": [
-        {
-          "name": "typed fact read",
-          "re": "\\ba\\.(machine|model|account)\\b"
-        }
-      ]
-    },
     "typed-facts": {
       "question": "Can a model type a fact the server can know?",
       "owners": [],
@@ -244,11 +226,15 @@
         "lib/mcp",
         "lib/types.ts"
       ],
-      "how": "No tool argument carries the machine, account or model: the server takes them from the hook and the device.",
+      "how": "No tool argument carries the machine, account or model, and no handler reads one: the server takes them from factsOf (lib/session/start-args.ts) or the hook and the device.",
       "patterns": [
         {
           "name": "model-typed fact",
           "re": "\\b(machine|account|model)\\s*:\\s*z\\s*\\.\\s*string\\b"
+        },
+        {
+          "name": "typed fact read",
+          "re": "\\ba\\.(machine|model|account)\\b"
         }
       ]
     }
@@ -305,11 +291,8 @@
       "worker/usage.mjs": 1
     },
     "typed-facts": {
-      "lib/mcp/server.ts": 6,
+      "lib/mcp/server.ts": 14,
       "lib/types.ts": 1
-    },
-    "typed-fact-reads": {
-      "lib/mcp/server.ts": 8
     }
   }
 }

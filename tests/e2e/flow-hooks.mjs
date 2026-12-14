@@ -52,11 +52,13 @@ try {
 
   // SessionStart: the real brief as additionalContext
   fresh();
-  const s1 = hook('session-start', { session_id: 'hk1', transcript_path: transcript, cwd: repo, hook_event_name: 'SessionStart', source: 'startup' });
+  const sid1 = randomUUID(); // Claude Code's own id, the production shape: the brief shows the record's id, not this one
+  const s1 = hook('session-start', { session_id: sid1, transcript_path: transcript, cwd: repo, hook_event_name: 'SessionStart', source: 'startup' });
   const o1 = s1.status === 0 && s1.stdout ? JSON.parse(s1.stdout) : null;
   const ctx = o1?.hookSpecificOutput?.additionalContext ?? '';
   check('session-start: exit 0 and Claude Code hook JSON (hookEventName SessionStart)', s1.status === 0 && o1?.hookSpecificOutput?.hookEventName === 'SessionStart', s1.stdout + s1.stderr);
-  check('session-start: the brief names the project, the State line and the session id the hook sent (since 2c9668f the key-path hook start sends session: its own id, so the brief shows it back)', ctx.includes(NAME) && ctx.includes('Hooked brief line') && /Session id: hk1\./.test(ctx), ctx.slice(0, 300));
+  const rec1 = await rawDb.collection('agentIdentities').findOne({ ccSessions: sid1 });
+  check('session-start: the brief names the project, the State line and the record\'s id (the brief shows the session record\'s id, never Claude Code\'s own)', ctx.includes(NAME) && ctx.includes('Hooked brief line') && !!rec1 && ctx.includes(`Session id: ${rec1._id}.`) && !ctx.includes(sid1), `${rec1?._id} ${ctx.slice(0, 300)}`);
   check('session-start: within the 10,000 character cap', ctx.length <= 10000, String(ctx.length));
   const presence = await rawDb.collection('presence').countDocuments({ label: `${NAME} · Claude Code` });
   check('session-start: the session is registered as present', presence === 1, String(presence) + JSON.stringify((await rawDb.collection('presence').find({}).project({label:1}).toArray())));
@@ -133,10 +135,11 @@ try {
   check('H9 dispatched: the session marker keeps the brief\'s Orders note ids', d1.status === 0 && Array.isArray(dm?.orders) && dm.orders.includes(ordersNote), JSON.stringify(dm?.orders));
   // Since 73f9ebd the key-path start answer carries ccIds, so the pre-tool hook prints an updatedInput (the session id) for a call it lets through: "passes" is no deny, not empty output.
   const passes = r => r.status === 0 && !denyOut(r);
+  const injected = r => { try { return JSON.parse(r.stdout).hookSpecificOutput?.updatedInput?.session; } catch { return undefined; } };
   const denyOut = r => { try { return JSON.parse(r.stdout).hookSpecificOutput?.permissionDecision === 'deny'; } catch { return false; } };
   const denv = { ...env, WORK_OS_DISPATCHED: '290' };
   const wn = (id, e) => hook('pre-tool', { session_id: 'hkd1', cwd: repo, tool_name: 'mcp__work-os__write_note', tool_input: { note_id: id, append: 'x', why: 'x' } }, e);
-  check('H9 dispatched: write_note on the Orders page is refused in a dispatched run, and the person\'s own session passes', denyOut(wn(ordersNote, denv)) && passes(wn(ordersNote, env)), wn(ordersNote, denv).stdout.slice(0, 200));
+  check('H9 dispatched: write_note on the Orders page is refused in a dispatched run, and the person\'s own session passes', denyOut(wn(ordersNote, denv)) && passes(wn(ordersNote, env)) && injected(wn(ordersNote, env)) === 'hkd1', wn(ordersNote, denv).stdout.slice(0, 200));
   check('H9 dispatched: write_note on another note and a task\'s note passes in a dispatched run', passes(wn('notAnOrdersNote1', denv)));
   const po = hook('pre-tool', { session_id: 'hkd1', cwd: repo, tool_name: 'mcp__work-os__propose_order', tool_input: { project: NAME, layer: 'project', new: 'x', why: 'x' } }, denv);
   check('H9 dispatched: propose_order is refused in a dispatched run', denyOut(po), po.stdout.slice(0, 200));
@@ -145,14 +148,14 @@ try {
 
   // Stop: quiet with nothing changed, blocks once after a change
   const stopIn = (sid, extra = {}) => ({ session_id: sid, transcript_path: transcript, cwd: repo, hook_event_name: 'Stop', stop_hook_active: false, ...extra });
-  const q = hook('stop', stopIn('hk1'));
+  const q = hook('stop', stopIn(sid1));
   check('stop: nothing changed since the start: no block', q.status === 0 && q.stdout === '', q.stdout);
   fs.writeFileSync(path.join(repo, 'b.txt'), '2');
-  const b1 = hook('stop', stopIn('hk1'));
+  const b1 = hook('stop', stopIn(sid1));
   const ob = b1.stdout ? JSON.parse(b1.stdout) : null;
   check('stop: a changed file and no save_state: decision block with a reason naming save_state', b1.status === 0 && ob?.decision === 'block' && /save_state/.test(ob.reason ?? ''), b1.stdout);
-  const b2 = hook('stop', stopIn('hk1', { stop_hook_active: true }));
-  const b3 = hook('stop', stopIn('hk1'));
+  const b2 = hook('stop', stopIn(sid1, { stop_hook_active: true }));
+  const b3 = hook('stop', stopIn(sid1));
   check('stop: never a second block in the session', b2.stdout === '' && b3.stdout === '', b2.stdout + b3.stdout);
 
   // A session that saved: really call save_state, and the transcript shows the tool use

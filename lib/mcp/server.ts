@@ -407,6 +407,8 @@ const codeShape = z
 
 /** What slot answers when no fact tells which computer the session is on (a typed machine is not a fact). */
 const NO_COMPUTER = 'No computer is known for this session: start it with the Work OS hook.';
+/** The same for link and not_work_os by path: an old key-path hook copy (protocol 4 to 6, no worker) has no record, so say what still works. */
+const NO_COMPUTER_PATH = 'No computer is known for this session. Update the Work OS hook (worker/hooks install), or add the folder under the project\'s Code locations with its computer.';
 
 // Every session on a project with no State is told to make it now, not to ask first (Om, 19 Nov: AKAR's sessions kept
 // working with status only in a hand-kept file, and a transfer saved nothing).
@@ -1435,7 +1437,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
       const hookIds = rcx.hook !== undefined ? { ccIds: true as const } : {};
       if (a.not_work_os) {
         if (rec && !rec.host) throw new InputError(NO_HOST);
-        if (!mach) throw new InputError(NO_COMPUTER);
+        if (!mach) throw new InputError(NO_COMPUTER_PATH);
         if (!a.path) throw new InputError('not_work_os needs path (as the hook printed it)');
         await addQuietFolder(s, mach, a.path);
         return { ...hookIds, quiet: true, message: `Marked not Work OS: sessions in ${a.path} on ${mach} stay quiet. Your person can undo it in Work OS (Claude › Setup › Computers, Not Work OS folders). No project was started.` };
@@ -1454,7 +1456,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
           filed = { how: 'folder' };
         } else {
           if (rec && !rec.host) throw new InputError(NO_HOST);
-          if (!mach) throw new InputError(NO_COMPUTER);
+          if (!mach) throw new InputError(NO_COMPUTER_PATH);
           if (!a.path) throw new InputError('link needs folder (the id the hook printed) or path');
           filed = { how: (await projects.addPathLocation(s, p.id, a.path, mach)) ? 'path' : 'path (it was already filed here)' };
         }
@@ -1558,8 +1560,9 @@ export function createMcpServer(ctx: Ctx): McpServer {
     handler(async a => {
       const ident = identOf('slot', [a]);
       const rec = requestContext().identity ?? (a.parent ? await identityOf(s, a.parent) : null);
-      // A subagent whose parent has no record (an old key-path copy) takes the computer from the parent's presence row.
-      const name = (await factsOf(s, !rec && a.parent ? { ...ident, session: a.parent } : ident, a, { record: rec, want: ['machine'] })).machine;
+      // The caller's own facts first; a subagent whose parent has no record (an old key-path copy) and who knows no computer itself takes the parent's presence row.
+      let name = (await factsOf(s, ident, a, { record: rec, want: ['machine'] })).machine;
+      if (!name && !rec && a.parent) name = (await factsOf(s, { ...ident, session: a.parent }, a, { record: rec, want: ['machine'] })).machine;
       if (!name) throw new InputError(NO_COMPUTER);
       const mach = await resolveMachine(s, name);
       if (mach.ambiguous) throw new InputError(`More than one of your computers has reported the name "${name}": give one of them its own name in Claude › Setup › Computers, then try again.`);

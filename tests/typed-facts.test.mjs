@@ -4,7 +4,7 @@
 // Run: node --experimental-strip-types --no-warnings --test tests/typed-facts.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseFacts } from '../lib/session/choose-facts.ts';
+import { chooseFacts, isHookRow } from '../lib/session/choose-facts.ts';
 
 const typed = { machine: 'Victus', model: 'Opus 4.8', account: 'om-max' };
 
@@ -32,4 +32,18 @@ test('each field falls through on its own', () => {
 
 test('an empty or blank value is no fact', () => {
   assert.deepEqual(chooseFacts({ hook: true, typed: { machine: '  ', model: '', account: ' ' }, row: { machine: 'dev-1' } }), { machine: 'dev-1' });
+});
+
+test('a key-shaped account is no fact: a hook whose header was dropped does not fall back to it', () => {
+  const accountOk = v => !/@|[A-Za-z0-9_-]{32,}/.test(v);
+  assert.deepEqual(chooseFacts({ hook: true, typed: { machine: 'Victus', account: 'om@example.com' }, accountOk }), { machine: 'Victus' });
+  assert.deepEqual(chooseFacts({ hook: true, typed: { account: 'om@example.com' }, row: { account: 'om' }, accountOk }), { machine: '', account: 'om' });
+});
+
+test('a row a model\'s start_work made (hook 1, from the label) is not a hook row', () => {
+  assert.equal(isHookRow({ hook: 1 }), false);
+  assert.equal(isHookRow({ hook: 5, hookFromLabel: true }), false);
+  assert.equal(isHookRow({ hook: 5 }), true);
+  assert.equal(isHookRow({ ccSession: 'abc' }), true);
+  assert.equal(isHookRow({}), false);
 });

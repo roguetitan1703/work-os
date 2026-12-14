@@ -40,7 +40,7 @@ function unfiledAnswer(sid, input, cwd, remote, folders, candidates, silent = fa
   const reports = !!(sid && readKept(sid));
   const presence = reports ? { presence: { state: input.source === 'compact' ? 'working' : 'on', at: Date.now(), postedAt: Date.now() } } : {};
   if (silent || quietPath(cwd)) {
-    if (sid && reports) writeMarker(sid, { ...(transcriptOf(input) ? { transcript: transcriptOf(input), ident: identityKey(identityOf(transcriptOf(input))) } : {}), status: statusHash(cwd), offset: sizeOf(input.transcript_path), stopped: true, quiet: true, ...(reports ? { hadToken: true } : {}), ...(oldServer ? { oldServer: true } : {}), ...(ccIds ? { ccIds: true } : {}), ...(session ? { wos: session } : {}), ...presence });
+    if (sid && (reports || ccIds)) writeMarker(sid, { ...(transcriptOf(input) ? { transcript: transcriptOf(input), ident: identityKey(identityOf(transcriptOf(input))) } : {}), status: statusHash(cwd), offset: sizeOf(input.transcript_path), stopped: true, quiet: true, ...(reports ? { hadToken: true } : {}), ...(oldServer ? { oldServer: true } : {}), ...(ccIds ? { ccIds: true } : {}), ...(session ? { wos: session } : {}), ...presence });
     return null;
   }
   if (sid) writeMarker(sid, { ...(transcriptOf(input) ? { transcript: transcriptOf(input), ident: identityKey(identityOf(transcriptOf(input))) } : {}), status: statusHash(cwd), offset: sizeOf(input.transcript_path), stopped: true, unfiled: true, folder, path: cwd, ...(reports ? { hadToken: true } : {}), ...(oldServer ? { oldServer: true } : {}), ...(ccIds ? { ccIds: true } : {}), ...(session ? { wos: session } : {}), ...presence });
@@ -105,7 +105,7 @@ async function startBrief(input) {
   else if (process.env.WORK_OS_KEY) {
     const text = await mcpCall('start_work', { ...where, ...keyIdentity, ...(sid ? { session: sid } : {}), ...(run.project ? { project: run.project } : {}) }); // a cloud repo filed with --project starts on it
     if (text) { try { r = JSON.parse(text); } catch { r = null; } }
-    if (r?.quiet) return null;
+    if (r?.quiet) return unfiledAnswer(sid, input, cwd, remote, folders, undefined, true, false, undefined, !!r.ccIds); // the key path: the quiet answer's ccIds is kept in the marker as on the worker path
     if (r?.unmatched) unfiled = { candidates: r.candidates };
     else if (!r && a?.unfiled) unfiled = {};
     else if (!r) return null;

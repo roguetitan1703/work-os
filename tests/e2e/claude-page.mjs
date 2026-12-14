@@ -1,7 +1,8 @@
 // UI checks for the Claude area (/claude: Now, Workers, Set up) and the Start Claude flow.
 // Seeds itself (device/folder/session docs inserted directly; no worker). Seed profile: none.
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
-import { check, db, rawDb, mcp, B, PW, SP, ME, launch, finish, fillLogin, pick } from './lib.mjs';
+import { mcpH } from './flow-lib.mjs';
+import { check, db, rawDb, mcp, MCP, B, PW, SP, ME, launch, finish, fillLogin, pick } from './lib.mjs';
 
 const browser = await launch();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -157,7 +158,8 @@ async function suite(vp) {
   await p.screenshot({ path: `${SP}/cl-${vp}-sessions.png` });
 
   // A session whose Claude Code hook says it waits at a permission prompt reads "waiting on you" (the hook beats transcript timing); working stays working
-  await mcp('start_work', { project: 'Alpha', session: 'cp-hook', label: 'Claude page hook row', account: 'tools' });
+  // Groundwork S5: a typed account counts only on a call that carries the hook header (an old hook copy, protocol 1: the row stays judged by its calls).
+  await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-hook', label: 'Claude page hook row', account: 'tools' }, { 'x-work-os-hook': '1' });
   const HOOKROW = `${ME.userId}:s:cp-hook:${A}`;
   const CC = 'cc-' + randomUUID();
   const hookItems = () => [{ sessionId: CC, folder: 'alpha', title: 'Hook session', lastActiveAt: new Date(Date.now() - 20 * 60_000), subagentsActive: 0, startedByWorkOs: false, running: true }];

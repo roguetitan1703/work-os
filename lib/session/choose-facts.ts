@@ -18,10 +18,16 @@ export function chooseFacts(src: {
   hook: boolean;
   /** The facts on the session's own presence row. */
   row?: FactFields | null;
+  /** A check for an account label (keyShaped): an account that fails it is no fact, so a hook whose header was dropped does not fall back to a bad typed one. */
+  accountOk?: (v: string) => boolean;
 }): ChosenFacts {
   const t = src.hook ? src.typed : undefined;
   const machine = one(src.recordDevice) ?? one(src.header?.host) ?? one(t?.machine) ?? one(src.row?.machine) ?? '';
   const model = one(src.header?.model) ?? one(t?.model) ?? one(src.row?.model);
-  const account = one(src.header?.account) ?? one(t?.account) ?? one(src.row?.account);
+  const ok = (v: string | undefined) => (v !== undefined && (src.accountOk?.(v) ?? true) ? v : undefined);
+  const account = one(src.header?.account) ?? ok(one(t?.account)) ?? ok(one(src.row?.account));
   return { machine, ...(model ? { model } : {}), ...(account ? { account } : {}) };
 }
+
+/** A presence row a hook wrote: the hook protocol is 2 or more, or it carries Claude Code's own session id. A row a model's start_work made (hook 1, from the label "Claude Code") holds no fact. */
+export const isHookRow = (row: { hook?: number; hookFromLabel?: boolean; ccSession?: string }): boolean => ((row.hook ?? 0) >= 2 && !row.hookFromLabel) || !!row.ccSession;

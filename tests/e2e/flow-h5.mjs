@@ -7,8 +7,8 @@ import { mcpH, must } from './flow-lib.mjs';
 const P = 'H5 Alpha';
 const Q = 'H5 Private';
 const hdr = sess => ({ 'X-Work-OS-Session': sess });
-// Groundwork S5: a typed machine counts only on a call that carries the hook header; the two slot calls that type one are an old hook copy's (protocol 5).
-const slotHdr = sess => ({ ...hdr(sess), 'x-work-os-hook': '5' });
+// Groundwork S5: a typed machine counts only on a call that carries the hook header; the slot calls that type a machine stand for an old hook copy and send the header (protocol 1: the rows stay judged by their calls).
+const slotHdr = sess => ({ ...hdr(sess), 'x-work-os-hook': '1' });
 const notes = () => rawDb.collection('notes');
 const noteOf = id => notes().findOne({ _id: id });
 const feed = type => rawDb.collection('activity').find({ type }).sort({ at: 1 }).toArray();
@@ -22,7 +22,8 @@ try {
   const kX = await mkKey({ agent: 'claude-code', userId: X.userId, orgId: X.orgId, name: 'Xavier cc' });
   await must(cc, 'add_project', { name: P, visibility: 'org' });
   await must(cc, 'add_project', { name: Q, visibility: 'private' });
-  // Groundwork S5: a typed machine is no fact; these sessions are hook-less, so the computer they name is put on their row as the hook would have (the call still types it).
+  // Groundwork S5: a start_work with no hook header ignores the machine it types, so the row of a session that names a computer gets it written directly, as a hook's start would have written it
+  // (end_work's automatic Where reads the row). The session sends no hook header, so no hook protocol lands on the row (the rows stay judged by their calls).
   const start = async (key, sess, extra = {}) => {
     const r = await must(key, 'start_work', { project: P, session: sess, ...extra }, hdr(sess));
     if (extra.machine) await rawDb.collection('presence').updateMany({ session: sess }, { $set: { machine: extra.machine } });

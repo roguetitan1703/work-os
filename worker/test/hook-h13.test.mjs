@@ -55,7 +55,7 @@ const server = http.createServer((req, res) => {
       return json(200, { brief, ...(newServer ? { ccIds: true } : {}), token: TOKEN, expiresAt: new Date(Date.now() + 3600e3).toISOString() });
     }
     if (req.url === '/api/mcp') {
-      const out = mode === 'keyok' || mode === 'unfkey' ? { ...brief, ...(newServer ? { ccIds: true } : {}), ...(keyInbox ? { inbox: keyInbox } : {}) } : mode === 'keyquiet' ? { unmatched: true, quiet: true, candidates: [] } : { unmatched: true, candidates: cands ?? [] };
+      const out = mode === 'keyok' || mode === 'unfkey' ? { ...brief, ...(newServer ? { ccIds: true } : {}), ...(keyInbox ? { inbox: keyInbox } : {}) } : mode === 'keyquiet' ? { unmatched: true, quiet: true, ...(newServer ? { ccIds: true } : {}), candidates: [] } : { unmatched: true, candidates: cands ?? [] };
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       return res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify(out) }], isError: false } })}\n\n`);
     }
@@ -269,6 +269,8 @@ test('the key path (no worker): an unmatched answer prints the unfiled text with
     assert.equal(marker('k1').unfiled, true);
     mode = 'keyquiet';
     assert.equal(await repoHook.main('session-start', JSON.stringify({ session_id: 'k2', cwd: path.join(app, 'src'), transcript_path: transcript })), '');
+    assert.equal(marker('k2').quiet, true, 'the key path writes the quiet marker too');
+    assert.equal(marker('k2').ccIds, true, 'and keeps the quiet answer\'s ccIds (the pre-tool hook injects the id)');
     mode = 'keyok';
     assert.match(text(await repoHook.main('session-start', JSON.stringify({ session_id: 'k3', cwd: path.join(app, 'src'), transcript_path: transcript }))), /Work OS brief for project Demo/);
     assert.equal(marker('k3').unfiled, undefined);
