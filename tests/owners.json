@@ -204,7 +204,9 @@
       "owners": [
         "worker/config.mjs",
         "worker/setup.mjs",
-        "worker/claude-account.mjs"
+        "worker/claude-account.mjs",
+        "lib/session/start-args.ts",
+        "lib/session/choose-facts.ts"
       ],
       "target": [],
       "scan": [
@@ -232,11 +234,15 @@
         "lib/mcp",
         "lib/types.ts"
       ],
-      "how": "No tool argument carries the machine, account or model: the server takes them from the hook and the device.",
+      "how": "No tool argument carries the machine, account or model, and no handler reads one: the server takes them from factsOf (lib/session/start-args.ts) or the hook and the device.",
       "patterns": [
         {
           "name": "model-typed fact",
           "re": "\\b(machine|account|model)\\s*:\\s*z\\s*\\.\\s*string\\b"
+        },
+        {
+          "name": "typed fact read",
+          "re": "\\ba\\.(machine|model|account)\\b"
         }
       ]
     }
@@ -287,7 +293,7 @@
       "worker/usage.mjs": 1
     },
     "typed-facts": {
-      "lib/mcp/server.ts": 6,
+      "lib/mcp/server.ts": 14,
       "lib/types.ts": 1
     }
   }

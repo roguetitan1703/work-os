@@ -4,7 +4,10 @@
 // Seeds itself (device, folders and the computer's session list inserted directly). Seed profile: none.
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { B, ME, SP, check, db, finish, launch, login, mcp, mkKey, pick, rawDb } from './lib.mjs';
-import { must } from './flow-lib.mjs';
+import { must as mustRaw } from './flow-lib.mjs';
+
+// Groundwork S5: a typed machine counts only on a call that carries the hook header (an old hook copy, protocol 5): these not_work_os calls stand for one.
+const must = (key, name, args, headers = {}) => mustRaw(key, name, args, { 'x-work-os-hook': '5', ...headers });
 
 const sha = s => createHash('sha256').update(s).digest('hex');
 const sleep = ms => new Promise(r => setTimeout(r, ms));

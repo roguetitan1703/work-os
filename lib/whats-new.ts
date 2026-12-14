@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'facts-from-the-hook',
+    date: '2026-12-15',
+    title: 'Sessions show facts from the hook, not typed ones',
+    line: "The computer, model and account a session shows come from the Work OS hook; a name an agent types for them is ignored, so a session no longer appears under a made-up computer or account.",
+    where: 'Claude › Sessions',
+    href: '/claude',
+  },
+  {
     id: 'holdings-lapse',
     date: '2026-12-15',
     title: 'A gone session no longer holds Now',
@@ -48,7 +56,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: 'computer-name-not-hostname',
     date: '2026-12-15',
     title: "Sessions show the computer's Work OS name, not its hostname",
-    line: "A session started on a PC is the same computer whether it says the PC's hostname or the name you gave it in Work OS: heavy slots share one pool, and a folder marked Not Work OS or linked to a project works under either name.",
+    line: "Once a PC's worker has started a session, that PC shows the name you gave it in Work OS under every hostname it reported, and a folder marked Not Work OS or linked to a project works under any of the PC's names.",
     where: 'Claude › Setup › Computers',
     href: '/claude',
   },

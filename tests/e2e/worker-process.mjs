@@ -53,7 +53,7 @@ try {
   const sw2 = await mcpH(agent, 'start_work', { project: P, machine: 'process-pc', label: 'proc' }, { 'X-Work-OS-Session': cc });
   const row2 = await rawDb.collection('presence').findOne({ _id: rowId });
   check('start_work naming the device (any case) keeps the device too', !sw2.isError && row2.machine === pc.id && row2.machineName === 'Process-PC', JSON.stringify([row2.machine, row2.machineName]));
-  const other = await mcpH(agent, 'start_work', { project: P, machine: 'laptop-x', label: 'plain one' });
+  const other = await mcpH(agent, 'start_work', { project: P, machine: 'laptop-x', label: 'plain one' }, { 'x-work-os-hook': '5' }); // Groundwork S5: a typed machine is kept only on a call with the hook header (an old hook copy)
   const plain = await rawDb.collection('presence').findOne({ projectId: ONE, label: 'plain one' });
   check('a session with no device keeps the plain name it gave', !other.isError && plain?.machine === 'laptop-x' && !plain.machineName, JSON.stringify(plain && [plain.machine, plain.machineName]));
 } catch (e) {

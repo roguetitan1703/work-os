@@ -14,6 +14,7 @@ import { folderKeyOf, hookRowId, sameFolderOf, setFolderKey } from '@/lib/data/p
 import { quietFolder } from '@/lib/data/quiet-folders';
 import { setWhere } from '@/lib/data/states';
 import { hookHeader, runWithRequestContext } from '@/lib/request-context';
+import { keyShaped } from '@/lib/fact-headers';
 import { timezoneOf } from '@/lib/profile';
 import { InputError, NotFoundError } from '@/lib/data/errors';
 import { scoped, type Scope } from '@/lib/scope';
@@ -161,7 +162,7 @@ export async function POST(req: Request): Promise<Response> {
     const parsed = Body.safeParse(raw);
     if (!parsed.success) return reply(400, { error: 'The body has fields this route does not take, or values that are too long.' });
     const b = parsed.data;
-    if (b.account && (b.account.length > 40 || /@|^\s*(sk-|wkr_|wos_|ghp_|xox)/i.test(b.account) || /[A-Za-z0-9_-]{32,}/.test(b.account))) delete b.account; // the same test as start_work's account
+    if (b.account && (b.account.length > 40 || keyShaped(b.account))) delete b.account; // the same test as start_work's account and the header's
 
     // The budgets: a renew has its own (per computer and Claude Code session), so a loop of renews never uses up the 30 sign-ins an hour.
     const allowed = b.renew ? await reserveAgent('renew', `${device.id}:${b.ccSession ?? session?.id ?? 'none'}`) : await reserveAgent(session ? 'session' : 'device', session ? session.id : device.id);

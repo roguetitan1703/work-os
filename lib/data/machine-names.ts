@@ -14,7 +14,8 @@ export function pickDevice<D extends NamedDevice>(devices: D[], reported: string
   const name = reported.trim().slice(0, 40);
   if (!name) return {};
   const lower = name.toLowerCase();
-  const byName = devices.find(d => d._id === name || d.name.toLowerCase() === lower);
+  const clean = cleanMachine(name); // "Victus Knight" and "victus-knight" are one name
+  const byName = devices.find(d => d._id === name || d.name.toLowerCase() === lower || (clean && cleanMachine(d.name) === clean));
   if (byName) return { device: byName };
   const byHost = devices.filter(d => d.ownerId === userId && d.hosts?.includes(lower));
   if (byHost.length === 1) return { device: byHost[0] };
@@ -32,5 +33,5 @@ export async function machineNames(s: Scope, machine: string | null | undefined)
   if (!m) return [];
   const { device } = pickDevice(await liveDevices(s), m, s.userId);
   if (!device) return [m];
-  return [...new Set([m, cleanMachine(device.name), ...(device.hosts ?? []).map(cleanMachine)].filter(Boolean))];
+  return [...new Set([m, cleanMachine(device._id), cleanMachine(device.name), ...(device.hosts ?? []).map(cleanMachine)].filter(Boolean))];
 }
