@@ -123,16 +123,16 @@
       "question": "What does this session own, and where does it go when it moves or ends?",
       "owners": [
         "lib/data/presence.ts",
-        "lib/session-move.ts"
-      ],
-      "target": [
+        "lib/session-move.ts",
+        "lib/data/pickup.ts",
         "lib/session/holdings.ts"
       ],
+      "target": [],
       "scan": [
         "lib",
         "app"
       ],
-      "how": "Move or clear a session's work with moveSessionWork (lib/session-move.ts) or endPresence; never write doing yourself.",
+      "how": "Ask lib/session/holdings.ts (holders, list, move, handOffOn): a hold is in force while its session is not gone; work moves through one module. Never write doing yourself.",
       "patterns": [
         {
           "name": "doing cleared by hand",
@@ -141,6 +141,14 @@
         {
           "name": "doing set by hand",
           "re": "\\$set\\s*:\\s*\\{[^}]*\\bdoing\\s*:"
+        },
+        {
+          "name": "work moved by hand",
+          "re": "\\b(moveSession|moveSessionWork|moveOwnedWork|moveHolds|sweepGone)\\("
+        },
+        {
+          "name": "hold key compared by hand",
+          "re": "\\bhold\\??\\.key\\s*[!=]=="
         }
       ]
     },
@@ -196,7 +204,9 @@
       "owners": [
         "worker/config.mjs",
         "worker/setup.mjs",
-        "worker/claude-account.mjs"
+        "worker/claude-account.mjs",
+        "lib/session/start-args.ts",
+        "lib/session/choose-facts.ts"
       ],
       "target": [],
       "scan": [
@@ -224,11 +234,15 @@
         "lib/mcp",
         "lib/types.ts"
       ],
-      "how": "No tool argument carries the machine, account or model: the server takes them from the hook and the device.",
+      "how": "No tool argument carries the machine, account or model, and no handler reads one: the server takes them from factsOf (lib/session/start-args.ts) or the hook and the device.",
       "patterns": [
         {
           "name": "model-typed fact",
           "re": "\\b(machine|account|model)\\s*:\\s*z\\s*\\.\\s*string\\b"
+        },
+        {
+          "name": "typed fact read",
+          "re": "\\ba\\.(machine|model|account)\\b"
         }
       ]
     }
@@ -239,11 +253,8 @@
       "app/api/agent/wait/route.ts": 1,
       "lib/data/deliver.ts": 2,
       "lib/data/messages.ts": 2,
-      "lib/data/nudges.ts": 1,
-      "lib/data/pickup.ts": 5,
-      "lib/data/roster.ts": 1,
+      "lib/data/pickup.ts": 2,
       "lib/data/slots.ts": 1,
-      "lib/data/states.ts": 2,
       "lib/mcp/policy.ts": 1,
       "lib/session-move.ts": 1
     },
@@ -257,14 +268,12 @@
       "lib/alerts.ts": 1,
       "lib/data/claude-overview.ts": 9,
       "lib/data/dispatcher.ts": 2,
-      "lib/data/lanes.ts": 5,
-      "lib/data/messages.ts": 2,
+      "lib/data/lanes.ts": 1,
+      "lib/data/messages.ts": 1,
       "lib/data/need-sessions.ts": 1,
       "lib/data/needs.ts": 1,
-      "lib/data/pickup.ts": 7,
       "lib/data/presence.ts": 12,
-      "lib/data/roster.ts": 3,
-      "lib/data/states.ts": 3,
+      "lib/data/roster.ts": 2,
       "lib/data/today-projects.ts": 2,
       "lib/mcp/server.ts": 4,
       "lib/nudges-core.ts": 1,
@@ -272,8 +281,7 @@
       "lib/session-item.ts": 2
     },
     "holdings": {
-      "lib/agent-sessions.ts": 2,
-      "lib/data/pickup.ts": 2
+      "lib/agent-sessions.ts": 2
     },
     "delivery": {},
     "claude-process": {
@@ -285,7 +293,7 @@
       "worker/usage.mjs": 1
     },
     "typed-facts": {
-      "lib/mcp/server.ts": 6,
+      "lib/mcp/server.ts": 14,
       "lib/types.ts": 1
     }
   }

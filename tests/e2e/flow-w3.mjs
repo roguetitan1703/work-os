@@ -4,7 +4,11 @@
 // Seed profile: none.
 import { randomUUID } from 'node:crypto';
 import { ME, MCP, check, finish, makeUser, mkKey, rawDb } from './lib.mjs';
-import { clean, mcpH, must, sleep } from './flow-lib.mjs';
+import { clean, mcpH as mcpHeaders, must, sleep } from './flow-lib.mjs';
+
+// Groundwork S5: a typed machine counts only on a call that carries the hook header (an old hook copy, protocol 5); every call here is such a call.
+const OLD_HOOK = { 'x-work-os-hook': '5' };
+const mcpH = (key, name, args = {}, headers = {}) => mcpHeaders(key, name, args, { ...OLD_HOOK, ...headers });
 
 const slot = (key, args) => mcpH(key, 'slot', { action: 'acquire', ...args });
 const holds = async machineId => (await rawDb.collection('slots').findOne({ machine: machineId }))?.holds ?? [];
@@ -84,7 +88,7 @@ try {
   const devId = randomUUID();
   await rawDb.collection('devices').insertOne({ _id: devId, name: 'W3-PC', ownerId: ME.userId, orgId: ME.orgId, hash: randomUUID(), prefix: 'wkr_w3', createdAt: new Date(), lastSeenAt: new Date(), revokedAt: null });
   await must(MCP, 'add_project', { name: 'Flow Slots' });
-  const sw = await must(cc, 'start_work', { project: 'Flow Slots', machine: 'w3-pc', label: 'slot user' });
+  const sw = await must(cc, 'start_work', { project: 'Flow Slots', machine: 'w3-pc', label: 'slot user' }, OLD_HOOK);
   const row = await rawDb.collection('presence').findOne({ userId: ME.userId, session: sw.session });
   check('W3: start_work resolves a machine name that is one of the person’s devices to the device id', row?.machine === devId && row.machineName === 'W3-PC', JSON.stringify([row?.machine, row?.machineName]));
   const d1 = await slot(cc, { session: sw.session }); // machine from the present session
@@ -92,7 +96,7 @@ try {
   const d3 = await slot(cc, { machine: devId, session: 'd3' });
   check('W3: the default machine is the present session’s, and the name in any case and the id are the same machine', d1.json?.acquired === true && d2.json?.acquired === true && d3.json?.acquired === false && d3.json.machine === devId, `${d1.text.slice(0, 100)} | ${d2.text.slice(0, 100)} | ${d3.text.slice(0, 100)}`);
   const noMachine = await mcpH(MCP, 'slot', { action: 'acquire' });
-  check('W3: with no machine and no present session it says what to pass', noMachine.isError && /machine/i.test(noMachine.text), noMachine.text.slice(0, 200));
+  check('W3: with no machine and no present session it says no computer is known', noMachine.isError && /No computer is known/.test(noMachine.text), noMachine.text.slice(0, 200));
   const bad = await mcpH(cc, 'slot', { action: 'acquire', machine: box, session: 's7', kind: 'light' });
   check('W3: only the heavy kind exists', bad.isError, bad.text.slice(0, 150));
 } catch (e) {

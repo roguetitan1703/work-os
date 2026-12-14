@@ -2,7 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { cache } from 'react';
 import type { Document } from 'mongodb';
-import { askerIsOff, handAnswer } from './deliver';
+import { askerIsOff, askersOff, handAnswer } from './deliver';
 import { requestContext } from '../request-context';
 import type { HandInResult } from '../types';
 import { inTransaction, nextSeq, type DeclutterNeed, type NeedDoc, type TaskDoc, type NeedKind, type NeedOption, type NeedStatus, type NeedWord } from '../db';
@@ -552,7 +552,8 @@ export async function takeOffAskerNeeds(s: Scope, projectId: string, me: { sessi
     .limit(30)
     .toArray();
   const off: NeedDoc[] = [];
-  for (const d of docs) if (await askerIsOff(s.orgId, projectId, s.userId, d.from.session!, now)) off.push(d);
+  const offSessions = await askersOff(s.orgId, projectId, s.userId, docs.map(d => d.from.session!), now);
+  for (const d of docs) if (offSessions.has(d.from.session!)) off.push(d);
   const take = off.slice(0, 5);
   if (!take.length) return { lines: [], more: 0 };
   const { timezoneOf } = await import('../profile');

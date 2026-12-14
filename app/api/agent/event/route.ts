@@ -5,7 +5,8 @@ import { isFreeEvent, recordEvent, setIdentity, setLastResult } from '@/lib/data
 import { EVENT_KINDS, EVENT_NAMES } from '@/lib/data/presence-state';
 import { hint } from '@/lib/live';
 import { applyAck, deliverFor, sessionRow, startTurn, type Delivery } from '@/lib/data/deliver';
-import { holdsOf, stopNudge, type StopNudge } from '@/lib/data/nudges';
+import { stopNudge, type StopNudge } from '@/lib/data/nudges';
+import { holdsOf } from '@/lib/session/holdings';
 import { stateOfProject } from '@/lib/data/states';
 import { collections } from '@/lib/db';
 

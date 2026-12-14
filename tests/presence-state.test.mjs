@@ -117,3 +117,12 @@ test('an unlinked row (Claude Code over OAuth that matched no hook session) is i
   assert.equal(presenceState({ lastSeen: ago(31), unlinked: true }, { now }).state, 'off');
   assert.equal(presenceState({ lastSeen: ago(1) }, { now }).state, 'working'); // a linked call-based row is unchanged
 });
+
+test('claimDaemon: a shown row older than the loaded window still owns its process (S7 cost 10)', () => {
+  const quiet = crow('quiet', { lastSeen: ago(30 * 60), activity: { state: 'idle', at: ago(30 * 60) } });
+  const out = claimDaemon([], [quiet], says(), subs);
+  assert.equal(out[0].daemon, 'running');
+  assert.equal(out[0].subagents, 2);
+  // a newer row of the same session elsewhere still takes it from the quiet one
+  assert.equal(claimDaemon([crow('newer')], [quiet], says(), subs)[0].daemon, 'unknown');
+});

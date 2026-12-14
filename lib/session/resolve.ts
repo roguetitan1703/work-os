@@ -1,5 +1,5 @@
 import 'server-only';
-import { collections, type AgentIdentityDoc } from '../db';
+import { collections, type AgentIdentityDoc, type PresenceDoc } from '../db';
 import { isOauthCode } from '../data/presence';
 import { scoped, type Scope } from '../scope';
 import { requestContext, sessionHeader } from '../request-context';
@@ -90,3 +90,13 @@ export async function resolveCallerSession(s: Scope, caller: Pick<Caller, 'agent
   }
   return noIdAnswer({ oauth, code, dispatched: !!caller.dispatched, chat: caller.agent === 'claude' }, toolName);
 }
+
+/**
+ * A claude.ai chat's row (OAuth, no session id: its connector is its session). A chat is never swept, never followed past and never takes
+ * another session's work: it may be quiet for hours and still be the one to answer, and what is sent to it (a reply) must reach it.
+ * Moved here from lib/data/pickup.ts (Groundwork S7): the key-type test has one owner.
+ */
+export const isChatRow = (r: Pick<PresenceDoc, 'session' | 'keyId'>): boolean => !r.session && !!r.keyId?.startsWith('oauth_');
+
+/** The query that leaves chat rows out (the same test as isChatRow, for a find). */
+export const notChatFilter = (): { $nor: object[] } => ({ $nor: [{ session: { $exists: false }, keyId: { $regex: '^oauth_' } }] });

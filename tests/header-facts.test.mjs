@@ -20,15 +20,22 @@ test('modelHeader: letters, digits, space and ._()-, 1 to 60, decoded', () => {
   assert.equal(rc.modelHeader('x'.repeat(61)), undefined);
 });
 
-test('accountHeader: one line with no @, 1 to 80', () => {
+test('accountHeader: one line with no @, 1 to 40', () => {
   assert.equal(rc.accountHeader(encodeURIComponent('om-max')), 'om-max');
   assert.equal(rc.accountHeader(encodeURIComponent('om@a.com')), undefined);
   assert.equal(rc.accountHeader(encodeURIComponent('two\nlines')), undefined);
   assert.equal(rc.accountHeader('x'.repeat(81)), undefined);
+  assert.equal(rc.accountHeader(encodeURIComponent('om max '.repeat(6))), undefined, 'over 40: the start route and setIdentity cut at 40');
+  assert.equal(rc.accountHeader(encodeURIComponent('om max '.repeat(5) .trim())), 'om max om max om max om max om max');
 });
 
 test('accountIdHeader: 16 lowercase hex', () => {
   assert.equal(rc.accountIdHeader('0123456789abcdef'), '0123456789abcdef');
   assert.equal(rc.accountIdHeader('0123456789ABCDEF'), undefined);
   assert.equal(rc.accountIdHeader('0123'), undefined);
+});
+
+test('accountHeader drops a label that looks like a key or a token (the start route\'s test), before anything stores it', () => {
+  assert.equal(rc.accountHeader('om'), 'om');
+  for (const bad of ['sk-ant-abc', 'wkr_abcdef', 'wos_abcdef', 'ghp_abcdef', 'xoxb-1', ' sk-ant-abc', 'a'.repeat(32), 'abc_' + 'd'.repeat(32)]) assert.equal(rc.accountHeader(encodeURIComponent(bad)), undefined, bad);
 });

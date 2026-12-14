@@ -88,6 +88,9 @@ flow-ms5|flow-ms5.mjs|none|plain
 flow-ms6|flow-ms6.mjs|none|plain
 messages-word|messages-word.mjs|none|plain
 detection|detection.mjs|none|plain
+holdings-replay|holdings-replay.mjs|none|plain
+holdings-fixes|holdings-fixes.mjs|none|plain
+event-timing|event-timing.mjs|none|plain
 state-replay|state-replay.mjs|none|plain
 worker-process|worker-process.mjs|none|plain
 hook-identity|hook-identity.mjs|none|plain
@@ -118,6 +121,7 @@ replay-placed-no-folder|replay-placed-no-folder.mjs|none|plain
 agent-start|agent-start.mjs|none|plain
 device-alias|device-alias.mjs|none|plain
 backfill|backfill.mjs|none|plain
+key-hook-facts|key-hook-facts.mjs|none|plain
 agent-renew|agent-renew.mjs|none|plain
 session-merge|session-merge.mjs|none|plain
 session-identity-replay|session-identity-replay.mjs|none|plain

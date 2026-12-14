@@ -120,7 +120,7 @@ const ccKey = (r: ClaimRow) => ((r.ccSession ?? r.session) ? `${r.userId ?? ''}|
  */
 export function claimDaemon<R extends ClaimRow>(all: ClaimRow[], shown: R[], says: Map<string, DaemonSays>, subs: Map<string, number>): { row: R; daemon: DaemonSays; subagents: number }[] {
   const owner = new Map<string, ClaimRow>();
-  for (const r of all) {
+  for (const r of [...all, ...shown]) { // the shown rows are candidates too: a row older than the window `all` was read for still owns its process
     const k = ccKey(r);
     if (!k || r.endedAt) continue;
     const o = owner.get(k);
