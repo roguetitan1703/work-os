@@ -2,6 +2,8 @@
 
 22 Nov 2026. Plan v2, also Work OS note 4b730fb394. It is built first, on builder-b, before [groundwork.md](groundwork.md) S1.
 
+Plan review: build. No separate review of v2: v2 answers v1's review 237ddf095e, and Om closed plan and review rounds on 22 Nov (Decisions "cut token use" and "planning closed": build v2 with Sonnet, one diff review before the merge). Recorded by the lead, 14 Dec, when Groundwork resumed on Om's go.
+
 
 **Design in one paragraph.** This version replaces the plan in note 4b730fb394 v1, which got "change" in review 237ddf095e. The start brief stops marking messages read when the request comes from a hook of protocol 6 or newer. Delivery (`deliverFor` / `applyAck`) hands those messages over at the next prompt or tool batch, or wakes the idle session. On the key path, the model reads them itself with `message_status`. Nothing new is printed at start, so the start path gets no delivery, no ack and no extra text against the size cap. A message is "delayed, not lost": in the worst case it comes about 20 s later, with the next tool batch.
 
