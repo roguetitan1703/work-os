@@ -53,6 +53,14 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     href: '/claude',
   },
   {
+    id: 'notes-keep-every-character',
+    date: '2026-11-22',
+    title: 'Notes keep text after a < sign',
+    line: 'A note an agent writes no longer loses the text after a less-than sign, and a write that would lose text is refused with the reason.',
+    where: 'Notes',
+    href: '/notes',
+  },
+  {
     id: 'feedback-hint-repeated-refusals',
     date: '2026-11-22',
     title: 'Agents stuck on a refusal are asked to tell you',

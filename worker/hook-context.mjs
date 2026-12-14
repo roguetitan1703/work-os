@@ -9,7 +9,8 @@ import { readMarker, updateMarker } from './hook-lib.mjs';
 export const STEP_TOKENS = 25_000;
 export const STOP_AFTER_TOKENS = 50_000;
 export const TAIL_BYTES = 256 * 1024;
-const WORK_MS = 50; // the most time the file work may take
+/** The most time the file work may take (ms); a test with a stalled process widens it. */
+export const limits = { workMs: 50 };
 
 /** The transcript of the agent that made this call: the session's own, or a subagent's beside it. Null when it cannot be told. */
 export function transcriptOf(input) {
@@ -76,7 +77,7 @@ export function contextWarning(input) {
     if (lineK !== 150 && lineK !== 200) return null;
     const file = transcriptOf(input);
     if (!file) return null;
-    const deadline = Date.now() + WORK_MS;
+    const deadline = Date.now() + limits.workMs;
     const tail = readTail(file);
     if (tail === null) return null;
     const tokens = contextOfTail(tail, deadline);

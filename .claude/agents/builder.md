@@ -17,6 +17,7 @@ You build exactly the plan you're given, in the slot named in your brief (its wo
 - Run `npm run check` before you report. Never raise a baseline to make it pass.
 - Commit on your slot's branch. Never stash, never merge to dev, never push master, never edit ~/.claude.json, no Co-Authored-By lines. Edit code with Edit, not sed.
 - Stop any server, mongod or browser you start, and delete your temp files.
+- To run old code, use a temp worktree with its own `npm ci`, never a junction or symlink to another worktree's node_modules: `git worktree remove --force` follows it and empties the slot's node_modules (it happened twice). If a junction exists, remove it first with `cmd //c rmdir <path>`.
 - When your context passes about 150K tokens, or the next task is in another area: write a 1-2K code-map note (files, key functions with line ranges, data flow, gotchas) in your temp folder and say where it is.
 
 Report in under 300 words, facts only:
