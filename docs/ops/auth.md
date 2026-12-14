@@ -36,6 +36,7 @@ every member sees everything. Phase 2 does that.
   - *Computers* (Claude › Setup): `wkr_` device keys for the worker, made by a signed-in person; the jobs they run
     are recorded as that person.
   - Revoking deletes the key at once.
+  - Unlinking a folder does not remove a computer's access to a project: a session already on the project stays on it. Revoking the computer does (Claude › Setup), as does removing the person or their read access.
 
 ## Moving over (once)
 

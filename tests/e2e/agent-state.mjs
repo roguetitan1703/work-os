@@ -136,7 +136,7 @@ try {
   check('a second computer’s token works', !!T3 && (await st(T3, {})).status === 200);
   await rawDb.collection('workerFolders').updateOne({ _id: `${pc2.id}:fold-g` }, { $set: { projectId: null, linkedAt: null } });
   const unl = await st(T3, {});
-  check('a folder unlinked since the session began: 404, no copy', unl.status === 404 && !/Copy of/.test(unl.text), `${unl.status} ${unl.text.slice(0, 120)}`);
+  check('a folder unlinked since the session began: the session keeps its project, 200 with the copy', unl.status === 200 && /Copy of/.test(unl.text), `${unl.status} ${unl.text.slice(0, 120)}`);
   await rawDb.collection('devices').updateOne({ _id: pc2.id }, { $set: { revokedAt: new Date() } });
   check('a revoked computer’s token: 401', (await st(T3, {})).status === 401);
   const M = await makeUser({ email: 'state-m@example.test', name: 'Moe', orgId: ME.orgId, role: 'member' });

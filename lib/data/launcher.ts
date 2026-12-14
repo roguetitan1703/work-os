@@ -206,13 +206,16 @@ export function cleanClaudeSessions(raw: unknown): ReportedClaudeSession[] {
   });
 }
 
+/** The most distinct Claude Code events a worker reports hooks for: 9 today (worker/hooks-install.mjs:161), 32 leaves room to add more. */
+const HOOK_EVENTS_MAX = 32;
+
 /** The hooks state a worker reports: kept only when every field is valid, else dropped (the page then says nothing about hooks). */
 export function cleanHooks(v: unknown): DeviceHooks | undefined {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const h = v as Record<string, unknown>;
   const version = h.version === null ? null : typeof h.version === 'string' && /^[0-9a-f]{12}$/.test(h.version) ? h.version : undefined;
   if (version === undefined) return undefined;
-  if (typeof h.events !== 'number' || !Number.isInteger(h.events) || h.events < 0 || h.events > 8) return undefined;
+  if (typeof h.events !== 'number' || !Number.isInteger(h.events) || h.events < 0 || h.events > HOOK_EVENTS_MAX) return undefined;
   if (typeof h.stale !== 'boolean') return undefined;
   if (h.signIn !== null && h.signIn !== 'worker' && h.signIn !== 'key') return undefined;
   return { version, events: h.events, stale: h.stale, signIn: h.signIn };

@@ -4,7 +4,7 @@
 // the server) -> the text on stderr, exit 2; `busy` -> the session is working, so in-turn delivery has it: stop; `again` -> ask
 // again. One waiter per session: a new one takes the lock file (<hooks>/sessions/<id>.wait) and the old one stops at its next
 // look (the server also ends the older call). It never wakes a session whose marker says working, ends 2 minutes before the hook's
-// timeout (no heartbeat: after that a message waits for the next turn), backs off 30 s up to 5 min on an error or the hourly
+// timeout (no heartbeat: after that a message waits for the next turn), backs off 30 s up to 5 min on an error, a 401 the renew did not mend, or the hourly
 // limit, and never prints the token. No token (no worker sign-in, a cloud session): nothing to wait for.
 // It waits only while the Claude Code process that started it lives (hook-gate.mjs parentGone: found once, then checked before every
 // poll and every 2 s while a poll is open). Gone: the open poll is cancelled (the server offers nothing to a cancelled call) and the
@@ -13,7 +13,7 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EVENTS, HERE, MAX_BRIEF, extendToken, postAgent, readKept, readMarker, renewToken, run, updateMarker } from './hook-lib.mjs';
+import { EVENTS, HERE, MAX_BRIEF, extendToken, mergeAck, postAgent, readKept, readMarker, renewToken, run, updateMarker } from './hook-lib.mjs';
 import { gate, parent } from './hook-gate.mjs';
 
 export { parent }; // what tests replace
@@ -83,11 +83,15 @@ export async function wait(input, g = gate('wait', input)) {
       if (stop.signal.aborted || gone()) return null; // it ended while the poll was open: a wake that still came is not printed
       if (sent && r?.status === 200) updateMarker(sid, (k) => { const left = Array.isArray(k.ack) ? k.ack.filter((id) => !sent.includes(id)) : []; if (left.length) k.ack = left; else delete k.ack; return k; });
       if (!holds(sid, lock)) return null;
-      if (r?.status === 401 && !renewed) { // the token ran out while the wait was open: renew once and ask again
-        renewed = true;
-        const t2 = await renewToken(sid);
-        if (t2) { token = t2; continue; }
+      if (r?.status === 401) { // another hook process of this session may have renewed already: use its token first
+        const kept = readKept(sid);
+        if (kept && kept !== token) { token = kept; continue; }
       }
+      if (r?.status === 401 && !renewed) { // the token ran out while the wait was open: renew and ask again (a 200 resets this, so a second expiry renews again)
+        const t2 = await renewToken(sid);
+        if (t2) { renewed = true; token = t2; continue; }
+      }
+      if (r?.status === 200) renewed = false;
       if (r?.status === 200) extendToken(sid, r.b?.expiresAt); // C2: the answer carries the token's new end; the write keeps the file from being pruned
       if (r?.status === 200 && r.b) {
         backoff = clock.backoffStart;
@@ -95,7 +99,7 @@ export async function wait(input, g = gate('wait', input)) {
           const p = readMarker(sid)?.presence;
           if (p?.state === 'working' && (p.at || 0) >= pollAt) return null; // a turn began while the call was open: the text was handed over and is in the inbox
           const ids = Array.isArray(r.b.ack) ? r.b.ack.filter((i) => typeof i === 'string').slice(0, 12) : [];
-          updateMarker(sid, (m) => ({ ...m, wokeAt: clock.now(), ...(ids.length ? { ack: ids } : {}) }));
+          updateMarker(sid, (m) => ({ ...(ids.length ? mergeAck(m, ids) : m), wokeAt: clock.now() }));
           run.stderr = r.b.text.slice(0, MAX_BRIEF);
           run.exitCode = 2;
           return null;
@@ -109,7 +113,7 @@ export async function wait(input, g = gate('wait', input)) {
         if (typeof r.b.retryAfter === 'number' && r.b.retryAfter > 0) await clock.sleep(Math.min(r.b.retryAfter, 300) * 1000);
         continue;
       }
-      if (r && r.status >= 400 && r.status < 500 && r.status !== 429) return null; // refused (token, folder, session gone): nothing to wait for
+      if (r && r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 401) return null; // refused (404 session gone, other 4xx): nothing to wait for. A 401 the renew did not mend backs off and asks again
       await clock.sleep(Math.min(backoff, Math.max(0, end - clock.now())));
       backoff = Math.min(backoff * 2, clock.backoffMax);
     }

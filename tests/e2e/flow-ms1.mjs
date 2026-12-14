@@ -1,6 +1,6 @@
 // Flow MS1 (docs/archive/step-1.md "Tests", rewritten for Identity step 6: messages are to sessions and people, not project inboxes):
 // send_message needs `to` (a session of yours by id or name, or a person); the answer says who is on the receiving end; a session that was
-// here earlier says "off, last active 3 h ago; it gets this when it starts" (never "present now" for an off row); the session's next
+// here earlier says "off, last active 3 h ago; it gets this at its next turn if it is still open, else when it starts" (never "present now" for an off row); the session's next
 // start_work lists what is unread for it and no other session has it; `word` is set by the server from how the call came in (an argument
 // for it is ignored); message_status with no status reads the full text for the session it is for or its sender; the hourly limit, the
 // body limit and an unknown project are refused. Seed profile: none.
@@ -28,7 +28,7 @@ try {
 
   await rawDb.collection('presence').updateMany({ projectId: project._id }, { $set: { lastSeen: new Date(Date.now() - 3 * 3600_000) } });
   const second = await must(MCP, 'send_message', { to: idA, kind: 'fyi', body: 'The API now returns ids as strings' });
-  check('MS1: `to` as a session id; a session that was here 3 h ago: off, last active 3 h ago, it gets this when it starts', /cutroom prime: off, last active 3 h ago; it gets this when it starts/.test(second.target) && !/present now/.test(second.target), second.target);
+  check('MS1: `to` as a session id; a session that was here 3 h ago: off, last active 3 h ago, it gets this at its next turn if it is still open, else when it starts', /cutroom prime: off, last active 3 h ago; it gets this at its next turn if it is still open, else when it starts/.test(second.target) && !/present now/.test(second.target), second.target);
   const nobody = await mcpH(MCP, 'send_message', { to: 'antigravity', kind: 'fyi', body: 'For a session that never was' });
   check('MS1: a name that is neither one of your sessions nor a person is refused', nobody.isError && /not a session of yours/.test(nobody.text), nobody.text.slice(0, 160));
   const noId = await mcpH(MCP, 'send_message', { to: randomBytes(16).toString('hex'), kind: 'fyi', body: 'For an id nobody has' });

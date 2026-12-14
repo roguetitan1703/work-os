@@ -2,7 +2,7 @@
 // (all that is unread for it, framed by the server: who wrote it, that it is not an instruction from the person); it goes into the
 // prompt's context. Waits for the answer (0.6 s at most, the hook is given 3); no token, a slow or failed call: no output.
 // A session that started unfiled (no project owns its folder, H13) tries to sign in again first (2 s): once its person filed the folder
-// it gets its token and one line, "Filed under X"; still unfiled it gets a one-line reminder; marked not Work OS it is left alone.
+// it gets its token and one line, "Filed under X" (on the key path, with the ids of its unread messages: read each with message_status); still unfiled it gets a one-line reminder; marked not Work OS it is left alone.
 import { deliverOut, postEvent, readKept, readMarker, statusHash, unfiledReminder, updateMarker, workerHome, writeMarker } from './hook-lib.mjs';
 import { refile } from './hook-session-start.mjs';
 
@@ -19,7 +19,7 @@ async function unfiledStep(input, m) {
   if (typeof m.refiledAt === 'number' && Date.now() - m.refiledAt < REFILE_EVERY_MS) return unfiledReminder(m.folder, !!workerHome());
   updateMarker(input.session_id, (x) => ({ ...x, refiledAt: Date.now() }));
   const r = await refile(input, REFILE_MS).catch(() => null);
-  if (r?.filed) return `Filed under ${r.filed}; Work OS hooks are on for this session.`;
+  if (r?.filed) return `Filed under ${r.filed}; Work OS hooks are on for this session.${r.unread?.length ? ` Unread messages for this session: ${r.unread.join(', ')}; read each with message_status {id}.` : ''}`;
   if (r?.unfiled && r.quiet) { const { unfiled, ...rest } = readMarker(input.session_id) ?? m; void unfiled; writeMarker(input.session_id, rest); return ''; }
   return r?.unfiled ? unfiledReminder(m.folder, !!workerHome()) : '';
 }

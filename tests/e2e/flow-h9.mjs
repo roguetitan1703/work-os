@@ -205,7 +205,8 @@ try {
   await must(MCP, 'update_project', { project: 'H9 One', code: [{ remote: 'acme/h9-one' }] });
   const projId = (await rawDb.collection('projects').findOne({ name: 'H9 One' }))._id;
   await rawDb.collection('workerFolders').insertOne({ _id: `${pc.id}:fold1`, deviceId: pc.id, folderId: 'fold1', name: 'C:/code/h9-one', git: true, remote: 'acme/h9-one', projectId: projId, linkedAt: new Date(), seenAt: new Date(), missing: false, orgId: ME.orgId, ownerId: ME.userId });
-  const hs = await post('/api/agent/start', pc.key, { folders: ['fold1'], remote: 'https://github.com/acme/h9-one.git', branch: 'main', path: 'C:/code/h9-one', label: 'H9 · hook builder', ccSession: randomUUID(), source: 'startup' });
+  const ccH = randomUUID();
+  const hs = await post('/api/agent/start', pc.key, { folders: ['fold1'], remote: 'https://github.com/acme/h9-one.git', branch: 'main', path: 'C:/code/h9-one', label: 'H9 · hook builder', ccSession: ccH, source: 'startup' });
   const HT = hs.json?.token ?? '';
   const hsid = hs.json?.brief?.session ?? '';
   check('4: a hook session starts with a token and the Orders version in its brief', hs.status === 200 && HT.startsWith('wst_') && hs.json.brief.orders.some(o => o.layer === 'org' && o.version === 7), hs.text.slice(0, 200));
@@ -234,7 +235,7 @@ try {
   const seenRow = await rawDb.collection('presence').findOne({ session: hsid });
   check('4: the ack of ord: sets ordersSeen, and the change is not offered again', d2.status === 200 && !d2.json?.deliver && seenRow.ordersSeen?.[org] === 8 && !seenRow.offered, JSON.stringify([d2.json, seenRow?.ordersSeen, seenRow?.offered]));
   // A change made by the hook session itself (its own id in the header) is not handed back to it.
-  const w9 = await mcpH(kCode, 'write_note', { note_id: org, edits: [{ find: 'Rule three.', replace: 'Rule three, by the hook session.' }], why: 'H9 test: own' }, { 'X-Work-OS-Session': hsid });
+  const w9 = await mcpH(kCode, 'write_note', { note_id: org, edits: [{ find: 'Rule three.', replace: 'Rule three, by the hook session.' }], why: 'H9 test: own' }, { 'X-Work-OS-Session': ccH });
   const d3 = await deliver('tool');
   check('4: a change made by this very session is not handed back to it', !w9.isError && w9.json?.orders?.version === 9 && d3.status === 200 && !d3.json?.deliver, d3.text.slice(0, 300));
   // Hostile text in a rule cannot close its own frame, and a project layer another member wrote is information.

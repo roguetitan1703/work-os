@@ -1,7 +1,8 @@
 import 'server-only';
+import { randomBytes } from 'node:crypto';
 import type { SlotDoc } from '../db';
 import { scoped, type Scope } from '../scope';
-import type { Ident } from './presence';
+import { sessionKey, type Ident } from './presence';
 
 // Heavy slots (docs/archive/plan-1-3.md slice 7): a builds-and-tests session asks for a heavy slot on its machine before
 // it starts a build, a test run or a browser, so a computer is never asked to run more at once than it can bear. At most
@@ -24,12 +25,19 @@ export const POLL_MS = 2000;
 export const machineKey = (userId: string, r: { machine: string; machineName?: string }): string => (r.machineName ? r.machine : `u:${userId}:${r.machine.toLowerCase()}`);
 
 type Holder = { h: string; session: string; userId: string };
-/** Who holds: the session id when there is one, else the key. */
-export const holderOf = (i: Ident): Holder => {
-  const session = i.session ?? `k:${i.keyId ?? i.agent}`;
+/** A lease: made by the server (newLease), held as `userId:lease:<id>`. */
+export const LEASE_RE = /^l-[a-z2-9]{10}$/;
+export const newLease = (): string => 'l-' + [...randomBytes(10)].map(b => 'abcdefghijklmnopqrstuvwxyz23456789'[b % 34]).join('');
+/**
+ * Who holds. With a session id: the session. With none and a lease: the lease (a call with no session id holds by the lease its acquire
+ * returned). With neither: the key, which only a release uses, for holds made before leases existed.
+ */
+export const holderOf = (i: Ident, lease?: string): Holder => {
+  if (i.session) return { h: sessionKey(i), session: i.session, userId: i.userId };
+  if (lease) return { h: `${i.userId}:lease:${lease}`, session: 'no session', userId: i.userId };
+  const session = `k:${i.keyId ?? i.agent}`;
   return { h: `${i.userId}:${session}`, session, userId: i.userId };
 };
-
 export type SlotAnswer = { acquired: boolean; machine: string; cap: number; held: number; holders: { session: string; minutesLeft: number }[]; /** When full: seconds until the earliest lease ends (retry then, or after a release). */ retryAfterSeconds?: number };
 
 const docId = (s: Scope, key: string) => `${s.orgId}:${key}`;
@@ -95,6 +103,14 @@ export async function tryAcquire(s: Scope, key: string, holder: Holder, cap: num
     doc = await c.slots.findOne({ _id });
   }
   return answer(doc, key, acquired, Date.now());
+}
+
+/**
+ * Whether this person holds a live slot hold `h` on this computer. A lease is renewed only when it names one; any other lease is replaced by a
+ * new one (review b4f66bc1f0, finding 2).
+ */
+export async function holdExists(s: Scope, key: string, h: string): Promise<boolean> {
+  return !!(await (await scoped(s)).slots.findOne({ _id: docId(s, key), ownerId: s.userId, holds: { $elemMatch: { h, userId: s.userId, until: { $gt: new Date() } } } }, { projection: { _id: 1 } }));
 }
 
 /** Takes (or renews) a heavy slot. */

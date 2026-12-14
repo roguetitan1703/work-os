@@ -12,7 +12,10 @@ export function configDir() {
 export const configPath = (dir = configDir()) => path.join(dir, 'config.json');
 export const statePath = () => path.join(configDir(), 'state.json');
 
-const DEFAULTS = { baseUrl: '', deviceName: os.hostname(), roots: [], enabled: true, allowPrompts: true, allowClone: true, scanEveryMinutes: 15, maxDepth: 6 };
+/** The computer's hostname, as the hooks report it (at most 40 characters). The one place a hook reads it: the server keeps it as an alias of the device's own name (lib/data/machine-names.ts), it is never the name shown. */
+export const hostName = () => os.hostname().slice(0, 40);
+
+const DEFAULTS = { baseUrl: '', deviceName: hostName(), roots: [], enabled: true, allowPrompts: true, allowClone: true, scanEveryMinutes: 15, maxDepth: 6 };
 
 /** `dir`: the worker's config folder (default configDir(); the hook passes the one it was installed into). */
 export function loadConfig(dir) {

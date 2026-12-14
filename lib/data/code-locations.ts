@@ -11,7 +11,7 @@ import { InputError } from './errors';
 
 /** `by`: the person whose link made a path location (start_work link with path and machine). Two people can have a computer of the same name and the same path, so a location with `by` matches only its person; none (made in the app, old data) = anyone. */
 export type CodeLocation = { remote?: string; path?: string; subdir?: string; branch?: string; host?: string; machine?: string; by?: string };
-export type CodeQuery = { remote?: string; path?: string; subdir?: string; branch?: string; machine?: string; /** The asking person (the scope's user). */ by?: string };
+export type CodeQuery = { remote?: string; path?: string; subdir?: string; branch?: string; machine?: string; /** Every cleaned name the asking computer goes by (its hostname, its device's name and hosts: lib/data/machine-names.ts); a location for any of them matches. */ machines?: string[]; /** The asking person (the scope's user). */ by?: string };
 const USER_ID = /^[A-Za-z0-9_-]{1,80}$/;
 export type CodeProject = { id: string; name: string; code?: CodeLocation[] };
 export type CodeMatch = { project: CodeProject; score: number; location: CodeLocation; how: string };
@@ -144,11 +144,11 @@ export function within(child: string, parent: string): boolean {
 }
 
 /** Score of one location against a query; 0 = no match. Only a path location decides (longer prefix wins); a remote never does. */
-function scoreLocation(loc: CodeLocation, q: { path: string | null; machine: string; by: string }): { score: number; how: string } {
+function scoreLocation(loc: CodeLocation, q: { path: string | null; machine: string; machines: string[]; by: string }): { score: number; how: string } {
   if (!loc.path || !q.path) return { score: 0, how: '' };
   if (loc.by && loc.by !== q.by) return { score: 0, how: '' }; // another person's link (the same computer name and path can be anyone's)
   // A location written for one machine matches only there; an old one without `machine` matches on any.
-  if (loc.machine && loc.machine !== q.machine) return { score: 0, how: '' };
+  if (loc.machine && !q.machines.includes(loc.machine)) return { score: 0, how: '' };
   const lp = normalizePath(loc.path);
   if (!lp || !within(q.path, lp)) return { score: 0, how: '' };
   return { score: 1 + Math.min(lp.length, 999) / 1000, how: 'path' };
@@ -162,6 +162,7 @@ export function matchCodeLocation(projects: CodeProject[], query: CodeQuery): Co
     subdir: normalizeSubdir(query.subdir),
     branch: normalizeBranch(query.branch),
     machine: cleanMachine(query.machine),
+    machines: [...new Set([cleanMachine(query.machine), ...(query.machines ?? []).map(cleanMachine)])],
     by: (query.by ?? '').trim(),
   };
   if (!q.path) return null;

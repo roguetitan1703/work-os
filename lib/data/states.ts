@@ -213,7 +213,8 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
   const rc0 = requestContext();
   // A person (the app, Discord, Declutter) is never refused by a hold and never takes one.
   const person = isPerson(o.actor) || o.actor.kind === 'discord';
-  const me = holdKeyOf(s.userId, rc0.src) ?? `${s.userId}:${rc0.keyId ?? 'agent'}`;
+  // A Claude Code call with no session id (requestContext().noKey) holds nothing: there is no session to hold for.
+  const me: string | undefined = rc0.noKey ? undefined : (holdKeyOf(s.userId, rc0.src) ?? `${s.userId}:${rc0.keyId ?? 'agent'}`);
   const nested = inTransactionNow(); // inside a caller's transaction a conflict must abort it, not commit what was written
   const r = await inTransaction(async () => {
     doneRefs.length = 0;
@@ -271,6 +272,7 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
     const claimNow = async () => {
       if (person || nowChecked) return;
       nowChecked = true;
+      if (!me) throw new InputError(NO_SESSION);
       const t = Date.now();
       const mine = await rowOf(me);
       const h = st0.now?.hold;
@@ -328,9 +330,9 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
       const h = lineHolder(l, live, r => r.ref, t);
       if (!h || h.key === me) return false;
       const hBusy = busy(h, t);
-      if (o2.move && (!hBusy || nowHold?.key === me)) return true;
+      if (o2.move && (!hBusy || (me !== undefined && nowHold?.key === me))) return true;
       if (!o2.move && !hBusy) {
-        if (nowHold?.key === me) return true;
+        if (me !== undefined && nowHold?.key === me) return true;
         if (l.ref != null && live.some(r => r.key === me && r.ref === l.ref && presenceState(r, { now: t }).state !== 'off')) return true;
       }
       const text = lineHeldText({ id: l.id, text: l.text, label: labelOf(h), state: stateWord(presenceState(h, { now: t })), ref: l.ref, nowHolder: nowHold?.label });
@@ -583,7 +585,7 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
             void oldSrc;
             // A session that edits a line holds it. A person's edit, and the Now holder's edit of a line another live session holds,
             // keep the hold (and where a released one stood) as it was.
-            const keep = person || heldByOther ? { ...(oldHold ? { hold: oldHold } : {}), ...(oldLeft ? { left: oldLeft } : {}) } : { hold: { key: me, at: now } };
+            const keep = person || heldByOther || !me ? { ...(oldHold ? { hold: oldHold } : {}), ...(oldLeft ? { left: oldLeft } : {}) } : { hold: { key: me, at: now } };
             list[h.i] = { ...rest, ...stamp, ...keep, text: replaced, at: now };
           }
           break;
@@ -626,7 +628,7 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
 
     // An unheld Now (set before Lanes) is taken by the first save of a session that may hold it: a main session (not dispatched, not
     // ended, no parent, so not a builder) with a presence row on this project. A hold that exists is never moved here.
-    if (!person && !nowSet && cur.now && !cur.now.hold && !nowHold) {
+    if (!person && me && !nowSet && cur.now && !cur.now.hold && !nowHold) {
       const mine = await rowOf(me);
       if (mine && !mine.dispatched && !mine.endedAt && !mine.parent) nowHold = { key: me, label: labelOf(mine), at: now };
     }
@@ -651,7 +653,7 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
     if (e instanceof ConflictAbort && !nested) return e.result;
     throw e;
   });
-  if (!r.conflict && took.from) await tellOldHolder(s, r.project, r.state, took.from, me, o);
+  if (!r.conflict && took.from && me) await tellOldHolder(s, r.project, r.state, took.from, me, o);
   if (r.conflict || !doneRefs.length) return r;
   // A Next line with a task ref finishes its task. A person closes it; an agent closing code, data or client work opens a review instead.
   for (const ref of [...new Set(doneRefs)]) {

@@ -17,3 +17,5 @@ Answer the lead's question in under 1,000 words:
 - gotchas.
 
 Quote at most a few lines of code, and only where the exact text matters. Say what you couldn't find.
+
+Never pass `session` to a Work OS tool, not even an id from your brief: you have no session of your own, and a session id you pass makes you act as that session.

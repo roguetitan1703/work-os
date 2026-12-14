@@ -148,6 +148,8 @@ try {
   check('first set: the reply has Undo, Done and a For select', btns[0]?.components?.map(c => c.custom_id).join() === `wo:undo:${k1?.ref},wo:done:${k1?.ref}` && btns[1]?.components?.[0]?.custom_id === `wo:for:${k1?.ref}`, JSON.stringify(btns).slice(0, 300));
   check('first set: the For select lists the organization\'s members', (btns[1]?.components?.[0]?.options ?? []).length === 5, JSON.stringify(btns[1]?.components?.[0]?.options));
   check('first set: the reply is saved on the task', k1?.source?.replyId === reply1?.id, JSON.stringify(k1?.source));
+  // the first set records oldest first, so the reply comes after the posts: wait for it
+  await waitFor(async () => (await rawDb.collection('activity').countDocuments({ taskId: k1?._id, type: 'comment' })) > 0, 15000);
   const c1 = await rawDb.collection('activity').find({ taskId: k1?._id, type: 'comment' }).toArray();
   check('first set: a reply in the window is a comment on its issue', c1.length === 1 && /iOS too/.test(c1[0].note ?? ''), JSON.stringify(c1.map(c => c.note)));
 

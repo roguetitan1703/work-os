@@ -1,6 +1,5 @@
-// What's new and the Needs page (docs/HANDOVER.md "What's new", "Needs page"). run.sh pins "today" to 2026-11-20
-// (mode whatsnew): the four entries of 2026-11-15, the hook sign-in and digest of 2026-11-18 and Activity of
-// 2026-11-19 are all new (Mail and the report intake are not set up here):
+// What's new and the Needs page (docs/HANDOVER.md "What's new", "Needs page"). run.sh pins "today" to 2026-11-22
+// (mode whatsnew): every entry dated 2026-11-15 to 2026-11-22 is new (later entries are not live yet; Mail and the report intake are not set up here):
 //   - Today's "New in Work OS" card (phone and desktop): three entries and "N more"; Try it marks one seen; Dismiss all;
 //   - the Menu row and the sidebar entry carry a dot while something is unseen; opening /whats-new clears it;
 //   - /whats-new lists every entry newest first, one line and where to find it, "New" while new;
@@ -17,11 +16,18 @@ fs.mkdirSync(SP, { recursive: true });
 // The entry the phone card's Try it taps: the third (the card shows three); its page is the entry's href in lib/whats-new.ts.
 const TRY = () => ALL[2];
 const TRY_PATH = () => new RegExp(`id: '${TRY()}',[^}]*?href: '([^']+)'`).exec(fs.readFileSync(new URL('../../lib/whats-new.ts', import.meta.url), 'utf8'))?.[1];
+const TRY_AT = u => u.pathname + u.search; // the href may carry a query (/review?view=activity): compare it whole, so a link on the wrong tab fails
 const settle = (p, ms = 700) => p.waitForTimeout(ms);
 const seenOf = async () => (await rawDb.collection('settings').findOne({ _id: `profile:${ME.userId}` }))?.whatsNewSeen ?? [];
 const resetSeen = () => rawDb.collection('settings').updateOne({ _id: `profile:${ME.userId}` }, { $unset: { whatsNewSeen: '' } });
 const shot = (p, name) => p.screenshot({ path: `${SP}/whats-new-${name}.png`, fullPage: true });
-const ALL = ['new-app-icon', 'context-warning', 'sessions-true-state', 'parked-decisions-no-limit', 'discord-in-work-os', 'needs-one-line', 'session-account', 'session-messages-direct', 'parked-list', 'sessions-first', 'claude-in-the-bar', 'one-search', 'transfer-declutter-commands', 'worker-updates-itself', 'task-place-chips', 'sessions-say-why', 'task-why', 'today-projects-now', 'project-goal-first', 'lanes', 'claude-moves-on', 'messages-to-sessions', 'sessions-everywhere', 'dispatcher-restart-once', 'notes-shelves', 'quiet-phone-monday-numbers', 'declutter-project', 'orders-versions', 'folder-decides-project', 'agents-feedback', 'agents-ask-before-production', 'messages-reach-sessions', 'claude-session-state', 'end-work-handover', 'pc-setup-one-go', 'needs-typed-answer', 'activity-everything', 'digest-redesign', 'hook-device-key', 'needs', 'results', 'state', 'messages']; // newest first; the entries that need mail or the intake are not shown here
+// The entries this Work OS shows on the pinned day, newest first (lib/whats-new.ts entriesFor): every entry dated on or before the day,
+// minus those that need mail or the intake, which are not set up here. Read from the file, so a new entry never makes this list stale.
+const PIN = process.env.E2E_WHATS_NEW_TODAY;
+const ALL = [...fs.readFileSync(new URL('../../lib/whats-new.ts', import.meta.url), 'utf8').matchAll(/\r?\n    id: '([^']+)',\r?\n    date: '(\d{4}-\d{2}-\d{2})',([\s\S]*?)\r?\n  \},/g)]
+  .filter(m => m[2] <= PIN && !/\n    requires:/.test(m[3])).map(m => ({ id: m[1], date: m[2] })).sort((a, b) => b.date.localeCompare(a.date)).map(e => e.id);
+// Opening the page, or Dismiss, marks every entry in the file seen, live or not (the mail and intake ones too).
+const EVERY = [...fs.readFileSync(new URL('../../lib/whats-new.ts', import.meta.url), 'utf8').matchAll(/\r?\n    id: '([^']+)',/g)].map(m => m[1]).sort();
 
 const b = await launch();
 try {
@@ -65,8 +71,8 @@ try {
       // Try it marks that one seen and goes there
       // (the second entry: its card is one of the three on the phone)
       await card.locator(`[data-whats-new-try="${TRY()}"]`).tap();
-      await p.waitForURL(u => u.pathname === TRY_PATH(), { timeout: 10000 });
-      check(`Try it: opens where the feature lives (${TRY_PATH()})`, new URL(p.url()).pathname === TRY_PATH());
+      await p.waitForURL(u => TRY_AT(u) === TRY_PATH(), { timeout: 10000 });
+      check(`Try it: opens where the feature lives (${TRY_PATH()})`, TRY_AT(new URL(p.url())) === TRY_PATH());
       check('Try it: marks only that entry seen', JSON.stringify(await seenOf()) === JSON.stringify([TRY()]), JSON.stringify(await seenOf()));
       await p.goto(B + '/today'); await settle(p);
       const ids2 = await p.locator('[data-section="whats-new"]:visible [data-whats-new]').evaluateAll(els => els.map(e => e.getAttribute('data-whats-new')));
@@ -132,7 +138,7 @@ try {
     o = await overflow(p); check(`no horizontal scroll /whats-new ${tag}`, okO(o), JSON.stringify(o).slice(0, 200));
     await p.waitForTimeout(2500);
     // Every entry of the list, the ones this server does not show (mail, intake) too, like Dismiss below.
-    check(`whats-new ${tag}: opening it marks everything seen`, JSON.stringify((await seenOf()).sort()) === JSON.stringify([...ALL, 'mail-connect', 'mailloom-reports'].sort()), JSON.stringify(await seenOf()));
+    check(`whats-new ${tag}: opening it marks everything seen`, JSON.stringify((await seenOf()).sort()) === JSON.stringify(EVERY.sort()), JSON.stringify(await seenOf()));
     await p.goto(B + '/menu'); await settle(p);
     check(`menu ${tag}: the dot is gone once seen`, (await p.locator('main a[href="/whats-new"] [data-new-dot]').count()) === 0);
     await p.goto(B + '/today'); await settle(p);
@@ -159,7 +165,7 @@ try {
       await p.goto(B + '/today'); await settle(p);
       await p.locator('[data-section="whats-new"]:visible [data-whats-new-dismiss]').tap(); await settle(p, 1200);
       check('Dismiss: the card goes', (await p.locator('[data-section="whats-new"]:visible').count()) === 0);
-      check('Dismiss: every entry is stored as seen', JSON.stringify((await seenOf()).sort()) === JSON.stringify([...ALL, 'mail-connect', 'mailloom-reports'].sort()), JSON.stringify(await seenOf()));
+      check('Dismiss: every entry is stored as seen', JSON.stringify((await seenOf()).sort()) === JSON.stringify(EVERY.sort()), JSON.stringify(await seenOf()));
       await p.reload(); await settle(p);
       check('Dismiss: still gone after a reload', (await p.locator('[data-section="whats-new"]:visible').count()) === 0);
       // The four Needs open again for the dark pass

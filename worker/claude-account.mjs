@@ -22,6 +22,19 @@ export function readAccount(file = path.join(os.homedir(), '.claude.json')) {
 }
 
 /**
+ * The hook environment names the email but no uuid: the id comes from the account file ($CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json) only when
+ * the file's whole email is the same address (compared in lower case). Another email, or no file: no id. { id } or {}.
+ */
+function fileIdFor(mail, env) {
+  try {
+    const j = JSON.parse(fs.readFileSync(env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(os.homedir(), '.claude.json'), 'utf8'));
+    const a = j && j.oauthAccount;
+    if (!a || typeof a.accountUuid !== 'string' || !a.accountUuid || typeof a.emailAddress !== 'string') return {};
+    return a.emailAddress.trim().toLowerCase() === mail.toLowerCase() ? { id: hashAccount(a.accountUuid) } : {};
+  } catch { return {}; }
+}
+
+/**
  * The account THIS session runs under (hooks review M9): the hook environment first (CLAUDE_CODE_USER_EMAIL and
  * CLAUDE_CODE_ACCOUNT_UUID, set by Claude Code for its hooks), then $CLAUDE_CONFIG_DIR/.claude.json (the usual way to run a
  * second account), then ~/.claude.json. A file given (tests) is read alone. { id?, label } or null.
@@ -30,7 +43,7 @@ export function sessionAccount(env = process.env, file) {
   if (file) return readAccount(file);
   const mail = typeof env.CLAUDE_CODE_USER_EMAIL === 'string' ? env.CLAUDE_CODE_USER_EMAIL.trim() : '';
   const uuid = typeof env.CLAUDE_CODE_ACCOUNT_UUID === 'string' ? env.CLAUDE_CODE_ACCOUNT_UUID.trim() : '';
-  if (mail.includes('@')) return { ...(uuid ? { id: hashAccount(uuid) } : {}), label: oneLine(mail.split('@')[0], 40) };
+  if (mail.includes('@')) return { ...(uuid ? { id: hashAccount(uuid) } : fileIdFor(mail, env)), label: oneLine(mail.split('@')[0], 40) };
   if (env.CLAUDE_CONFIG_DIR) { const a = readAccount(path.join(env.CLAUDE_CONFIG_DIR, '.claude.json')); if (a) return a; }
   return readAccount();
 }

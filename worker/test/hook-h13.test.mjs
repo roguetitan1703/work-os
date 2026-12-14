@@ -34,6 +34,8 @@ const TOKEN = 'wst_' + 't'.repeat(43);
 const seen = [];
 let mode = 'unfiled'; // ok | unfiled | quiet | http429 | hang
 let cands = null; // candidates the stub MCP answer carries
+let keyInbox = null; // an `inbox` the key-path start_work answer carries
+let newServer = true; // the stub's answers say the server is new (ccIds: it matches Claude Code's own session id)
 let eventDeliver = null; // a delivery the stub event answer carries (Identity step 6)
 const brief = { project: { id: 'p1', name: 'Demo' }, session: 's-1', orders: 'none', state: { now: { text: 'x' } }, stateVersion: 2 };
 const server = http.createServer((req, res) => {
@@ -49,11 +51,11 @@ const server = http.createServer((req, res) => {
       if (mode === 'unfiled' || mode === 'unfkey') return json(404, { error: 'No project linked to a folder on this computer matches this folder.', unfiled: true });
       if (mode === 'quiet') return json(404, { error: 'x', unfiled: true, quiet: true });
       // Protocol 3 (Identity step 5): no project is a 200 with `unfiled`; the first start also hands over a token that opens only events and waits.
-      if (mode === 'unf3' || mode === 'unf3q') return json(200, { unfiled: true, ...(mode === 'unf3q' ? { quiet: true } : {}), ...(req.headers.authorization === `Bearer ${TOKEN}` ? {} : { token: TOKEN, expiresAt: new Date(Date.now() + 3600e3).toISOString() }) });
-      return json(200, { brief, token: TOKEN, expiresAt: new Date(Date.now() + 3600e3).toISOString() });
+      if (mode === 'unf3' || mode === 'unf3q') return json(200, { unfiled: true, ...(newServer ? { ccIds: true } : {}), ...(mode === 'unf3q' ? { quiet: true } : {}), ...(req.headers.authorization === `Bearer ${TOKEN}` ? {} : { token: TOKEN, expiresAt: new Date(Date.now() + 3600e3).toISOString() }) });
+      return json(200, { brief, ...(newServer ? { ccIds: true } : {}), token: TOKEN, expiresAt: new Date(Date.now() + 3600e3).toISOString() });
     }
     if (req.url === '/api/mcp') {
-      const out = mode === 'keyok' || mode === 'unfkey' ? { ...brief } : mode === 'keyquiet' ? { unmatched: true, quiet: true, candidates: [] } : { unmatched: true, candidates: cands ?? [] };
+      const out = mode === 'keyok' || mode === 'unfkey' ? { ...brief, ...(newServer ? { ccIds: true } : {}), ...(keyInbox ? { inbox: keyInbox } : {}) } : mode === 'keyquiet' ? { unmatched: true, quiet: true, candidates: [] } : { unmatched: true, candidates: cands ?? [] };
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       return res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify(out) }], isError: false } })}\n\n`);
     }
@@ -346,6 +348,48 @@ test('the prompt hook: the worker says unfiled but the key path (a path location
   } finally { delete process.env.WORK_OS_KEY; delete process.env.WORK_OS_URL; mode = 'unfiled'; }
 });
 
+test('the marker says the server is new (ccIds) only when the start answer says so: a brief, an unfiled answer, and the key path; the hook sends protocol 7', async () => {
+  setFolders({ idApp001: app });
+  mode = 'ok'; seen.length = 0;
+  await start('m1', path.join(app, 'src'));
+  assert.equal(marker('m1').ccIds, true, 'a brief from a new server');
+  assert.equal(lib.HOOK_PROTOCOL, 7, 'protocol 7: injects Claude Code\'s own id, and only when the server says it is new');
+  mode = 'unf3';
+  await start('m2', path.join(app, 'src'));
+  assert.equal(marker('m2').ccIds, true, 'an unfiled answer from a new server');
+  newServer = false;
+  try {
+    mode = 'ok';
+    await start('m3', path.join(app, 'src'));
+    assert.equal(marker('m3').ccIds, undefined, 'a brief from an old server: no marker field');
+    mode = 'unf3';
+    await start('m4', path.join(app, 'src'));
+    assert.equal(marker('m4').ccIds, undefined, 'an unfiled answer from an old server');
+  } finally { newServer = true; }
+});
+
+test('refile by the key path: start_work carries Claude Code\'s own session id (session) and the folder path; the marker keeps the id the server gave, and ccIds only when the answer says so', async () => {
+  fs.rmSync(path.join(home, 'state.json'), { force: true });
+  for (const [sid, fresh] of [['kr1', true], ['kr2', false]]) {
+    mode = 'unfiled';
+    await start(sid, path.join(app, 'src'));
+    mode = 'unfkey';
+    newServer = fresh;
+    process.env.WORK_OS_KEY = 'wos_' + 'k'.repeat(40);
+    process.env.WORK_OS_URL = URL_;
+    try {
+      seen.length = 0;
+      const filed = text(await prompt(sid, path.join(app, 'src')));
+      assert.equal(filed, 'Filed under Demo; Work OS hooks are on for this session.');
+      const args = seen.find((x) => x.url === '/api/mcp' && x.body.params?.name === 'start_work').body.params.arguments;
+      assert.equal(args.session, sid, 'the call names the session by Claude Code\'s own id');
+      assert.equal(args.path, path.join(app, 'src'));
+      assert.equal(marker(sid).wos, 's-1', 'the record id the server answered');
+      assert.equal(marker(sid).ccIds, fresh ? true : undefined);
+    } finally { delete process.env.WORK_OS_KEY; delete process.env.WORK_OS_URL; newServer = true; mode = 'unfiled'; }
+  }
+});
+
 test('protocol 3: a folder no project owns is a session with no project: the unfiled text, the token kept, a marker that reports state', async () => {
   setFolders({ idApp001: app });
   mode = 'unf3'; seen.length = 0;
@@ -417,4 +461,19 @@ test('Identity step 6: a session outside any project is handed the messages for 
   const ev = seen.find((x) => x.url === '/api/agent/event');
   assert.equal(ev.auth, `Bearer ${TOKEN}`, 'the event goes with the no-project token');
   assert.equal(ev.body.deliver, true);
+});
+
+test('the prompt hook, key path: a brief that marked nothing (markedRead false) puts the unread ids on the Filed under line', async () => {
+  fs.rmSync(path.join(home, 'state.json'), { force: true });
+  mode = 'unfiled';
+  await start('kp9', path.join(app, 'src'));
+  mode = 'unfkey';
+  keyInbox = { unread: 1, markedRead: false, messages: [{ id: 'm_9', unread: true, kind: 'request', from: { name: 'Akash' }, body: 'SECRET-BODY' }] };
+  process.env.WORK_OS_KEY = 'wos_' + 'k'.repeat(40);
+  process.env.WORK_OS_URL = URL_;
+  try {
+    const filed = text(await prompt('kp9', path.join(app, 'src')));
+    assert.match(filed, /^Filed under Demo; Work OS hooks are on for this session\. Unread messages for this session: m_9; read each with message_status \{id\}\./);
+    assert.doesNotMatch(filed, /SECRET-BODY/);
+  } finally { keyInbox = null; delete process.env.WORK_OS_KEY; delete process.env.WORK_OS_URL; mode = 'unfiled'; }
 });

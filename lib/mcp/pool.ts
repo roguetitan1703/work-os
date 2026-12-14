@@ -2,7 +2,7 @@ import 'server-only';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createMcpServer } from './server';
 import type { Caller } from './policy';
-import { memberNames } from '../people';
+import { memberNames, orgName } from '../people';
 import { getOrgModes } from '../org-modes';
 
 // Building the MCP server registers ~60 tools and their schemas: real CPU on every call. The SDK allows
@@ -21,8 +21,8 @@ const pool = new Map<string, Idle[]>();
 // Every key belongs to a user in an organization (docs/ops/auth.md): a server is never shared across users,
 // organizations or keys, so nothing one caller's server holds can reach another's request.
 // The instructions name the key's owner and list the organization's modes, so a rename or a new mode builds new servers.
-function keyOf(baseUrl: string, caller: Caller, who: { name: string; modes: string[] }): string {
-  return JSON.stringify([baseUrl, caller.agent, caller.userId, caller.orgId, caller.keyId, caller.keyName, who.name, who.modes]);
+function keyOf(baseUrl: string, caller: Caller, who: { name: string; modes: string[]; org?: string }): string {
+  return JSON.stringify([baseUrl, caller.agent, caller.userId, caller.orgId, caller.keyId, caller.keyName, who.name, who.org, who.modes]);
 }
 
 /**
@@ -30,8 +30,8 @@ function keyOf(baseUrl: string, caller: Caller, who: { name: string; modes: stri
  * closes it without keeping it (a stream the client dropped while a tool may still run on it).
  */
 export async function acquireMcpServer(baseUrl: string, caller: Caller): Promise<{ server: McpServer; release: (discard?: boolean) => Promise<void> }> {
-  const [people, modes] = await Promise.all([memberNames(caller.orgId), getOrgModes(caller.orgId)]);
-  const who = { name: people[caller.userId] ?? '', modes: modes.map(m => m.name) };
+  const [people, modes, org] = await Promise.all([memberNames(caller.orgId), getOrgModes(caller.orgId), orgName(caller.orgId)]);
+  const who = { name: people[caller.userId] ?? '', modes: modes.map(m => m.name), org };
   const key = keyOf(baseUrl, caller, who);
   const list = pool.get(key);
   const now = Date.now();

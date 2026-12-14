@@ -174,7 +174,7 @@ try {
   // ---- e) unlinked folder, rate ----
   await rawDb.collection('workerFolders').updateOne({ _id: `${pc.id}:fold1` }, { $set: { missing: true } });
   const gone = await rel(sess.token);
-  check('e: a folder unlinked since the start: 404, no grant answered', gone.status === 404, `${gone.status} ${gone.text}`);
+  check('e: a folder unlinked since the start: the session keeps its project, release answers 200', gone.status === 200, `${gone.status} ${gone.text}`);
   await rawDb.collection('workerFolders').updateOne({ _id: `${pc.id}:fold1` }, { $set: { missing: false } });
   const sess3 = (await call('/api/agent/start', pc.key, { ...body0, ccSession: randomUUID() })).json;
   let last = null;

@@ -47,10 +47,10 @@ try {
 
   // one machine name
   const agent = await mkKey({ agent: 'claude-code', name: 'process agent' });
-  const sw = await mcpH(agent, 'start_work', { project: P, machine: 'process-pc-nickname', label: 'proc' }, { 'X-Work-OS-Session': sid });
+  const sw = await mcpH(agent, 'start_work', { project: P, machine: 'process-pc-nickname', label: 'proc' }, { 'X-Work-OS-Session': cc });
   const row = await rawDb.collection('presence').findOne({ _id: rowId });
   check('start_work naming the PC another way keeps the hook row on its device (one machine)', !sw.isError && row.machine === pc.id && row.machineName === 'Process-PC', `${sw.text.slice(0, 100)} ${JSON.stringify([row.machine, row.machineName])}`);
-  const sw2 = await mcpH(agent, 'start_work', { project: P, machine: 'process-pc', label: 'proc' }, { 'X-Work-OS-Session': sid });
+  const sw2 = await mcpH(agent, 'start_work', { project: P, machine: 'process-pc', label: 'proc' }, { 'X-Work-OS-Session': cc });
   const row2 = await rawDb.collection('presence').findOne({ _id: rowId });
   check('start_work naming the device (any case) keeps the device too', !sw2.isError && row2.machine === pc.id && row2.machineName === 'Process-PC', JSON.stringify([row2.machine, row2.machineName]));
   const other = await mcpH(agent, 'start_work', { project: P, machine: 'laptop-x', label: 'plain one' });

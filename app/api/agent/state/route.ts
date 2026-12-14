@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { projectOnDevice } from '@/lib/agent-sessions';
-import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf, noProject, readCapped } from '@/lib/agent-auth';
+import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf, noProject, projectGone, readCapped } from '@/lib/agent-auth';
 import { reserveAgent } from '@/lib/mcp/policy';
 import { scoped } from '@/lib/scope';
 import { agentActor } from '@/lib/actors';
@@ -23,7 +22,7 @@ import { InputError, NotFoundError } from '@/lib/data/errors';
 // and holdsNow: whether this session holds the State's Now (Lanes step 1). There is no commit field: every session's hook commits only the copy file itself.
 // Rate limited per session token, lib/mcp/policy.ts AGENT_PER_HOUR.state.
 //   200 { project, version, markdown, holdsNow, applied? } · 400 bad body or an edit refused · 401 no or bad credential
-//   404 the project has no folder on this computer any more · 413 body too large · 429 over the hourly limit
+//   404 the person can no longer read the session's project · 413 body too large · 429 over the hourly limit
 // proxy.ts lets this exact path through untouched: this route checks its own credential.
 
 export const runtime = 'nodejs';
@@ -53,6 +52,7 @@ export async function POST(req: Request): Promise<Response> {
     if (!auth) return unauthorized();
     const { s, device, session } = auth;
     const sessionProject = session.projectId;
+    if (session.refused) return projectGone();
     if (!sessionProject) return noProject(); // a session outside any project: its token takes only events and waits
     if (!(await reserveAgent('state', session.id))) {
       return reply(429, { error: 'Too many Work OS State calls from this session in the last hour; try again later.' }, { 'Retry-After': '600' });
@@ -77,8 +77,6 @@ export async function POST(req: Request): Promise<Response> {
     // src as MCP calls name a session (userId:sid): holds and line stamps compare it (Lanes step 1).
     const src = `${s.userId}:${session.id}`;
     return await runWithRequestContext({ userId: s.userId, tz, hook, sid: session.id, src }, async () => {
-      // Checked on every call: the folder may have been unlinked since the session began.
-      if (!(await projectOnDevice(s, device.id, sessionProject))) return reply(404, { error: 'This project has no folder on this computer any more.' });
       const projectId = sessionProject;
       let applied: { version: number; closedTasks: number[]; sentForReview: number[] } | undefined;
       if (b.edit) {

@@ -5,7 +5,7 @@ import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { resolveClaude } from './launch.mjs';
 import { projectsDirOf } from './clone.mjs';
-import { loadConfig, configPath, configDir, checkBaseUrl } from './config.mjs';
+import { loadConfig, configPath, configDir, checkBaseUrl, hostName } from './config.mjs';
 
 export const DEFAULT_SERVER = 'https://work.delpat.in';
 /** This worker's own worker.mjs (beside setup.mjs: the unpacked `worker` folder of a download, or the repo's). */
@@ -91,7 +91,7 @@ export async function runSetup({ argv, deps }) {
       if (/^(y|$)/i.test(await ask(`Use ${defaultServer}? (Y/n)`, 'Y'))) baseUrl = defaultServer;
     }
     checkBaseUrl(baseUrl);
-    deviceName = args.name || (had('deviceName') && cur.deviceName) || await ask('Device name', os.hostname());
+    deviceName = args.name || (had('deviceName') && cur.deviceName) || await ask('Device name', hostName());
     roots = args.roots.length ? args.roots : had('roots') && cur.roots.length ? cur.roots : null;
     if (!roots) {
       const r = await ask(`Folder to scan for projects (e.g. ${rootHint()})`, '');

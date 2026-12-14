@@ -35,8 +35,8 @@ try {
 
   // Works for any tool, not only the State ones
   await must(MCP, 'add_task', { title: 'Second thing', project: NAME });
-  const lt = await mcpH(cc, 'list_tasks', { project: NAME });
-  check('H1: any tool’s answer carries it (list_tasks), found by the key when no session id is passed', lt.json?.forYou?.some(l => /1 new task/.test(l)), lt.text.slice(0, 200));
+  const lt = await mcpH(cc, 'list_tasks', { project: NAME, session: s1 });
+  check('H1: any tool’s answer carries it (list_tasks), by the session id', lt.json?.forYou?.some(l => /1 new task/.test(l)), lt.text.slice(0, 200));
 
   // A new session's start_work lists the items
   const s2 = await must(cc, 'start_work', { project: NAME, machine: 'desktop', label: 'new session' });

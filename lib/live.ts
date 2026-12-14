@@ -35,13 +35,15 @@ type Conn = {
 };
 
 type Waiter = { id: number; key: string; done: (r: 'signal' | 'timeout' | 'bumped' | 'refused') => void };
-type Hub = { conns: Map<number, Conn>; next: number; closed: Map<string, number>; waiters: Map<string, Waiter>; nextWaiter: number };
+type Poll = { open: number; closedAt: number };
+type Hub = { conns: Map<number, Conn>; next: number; closed: Map<string, number>; waiters: Map<string, Waiter>; nextWaiter: number; polls: Map<string, Poll> };
 // On globalThis: route handlers, actions and pages can each load their own copy of this module in one process.
 const g = globalThis as unknown as { __workosLive?: Hub };
-const hub: Hub = (g.__workosLive ??= { conns: new Map(), next: 1, closed: new Map(), waiters: new Map(), nextWaiter: 1 });
+const hub: Hub = (g.__workosLive ??= { conns: new Map(), next: 1, closed: new Map(), waiters: new Map(), nextWaiter: 1, polls: new Map() });
 hub.closed ??= new Map();
 hub.waiters ??= new Map();
 hub.nextWaiter ??= 1;
+hub.polls ??= new Map();
 
 export const PAGE_CAP = 10;
 export const WORKER_CAP = 2;
@@ -141,6 +143,41 @@ export function waitFor(orgId: string, sessionKey: string, ms: number): Promise<
     };
     hub.waiters.set(key, w);
   });
+}
+
+/** A poll belongs to the row of the session on one project (a session on several projects has a row each; only the polled one is reachable now). */
+const pollKey = (orgId: string, sessionKey: string, projectId?: string | null) => `${waitKey(orgId, sessionKey)}|${projectId ?? ''}`;
+
+/** How long a poll that just ended still counts as open: the hook asks again at once after an answer. */
+export const POLL_GRACE_MS = 5_000;
+
+/**
+ * The wait route's poll record (lib/session/state.ts reachable): a session whose wait is being served by this process. Written at the
+ * route's entry, ended in its finally, so it also covers the gaps between the route's loop steps that hub.waiters does not. A second
+ * poll for the same key counts separately. Never stored in the database. Returns the function that ends this poll (once).
+ */
+export function pollStart(orgId: string, sessionKey: string, projectId?: string | null): () => void {
+  const key = pollKey(orgId, sessionKey, projectId);
+  const p = hub.polls.get(key) ?? { open: 0, closedAt: 0 };
+  p.open++;
+  hub.polls.set(key, p);
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    const q = hub.polls.get(key);
+    if (!q) return;
+    q.open = Math.max(0, q.open - 1);
+    q.closedAt = Date.now();
+    const cutoff = q.closedAt - POLL_GRACE_MS;
+    for (const [k, v] of hub.polls) if (v.open === 0 && v.closedAt < cutoff) hub.polls.delete(k);
+  };
+}
+
+/** Is a wait poll open for this session, or was one closed less than POLL_GRACE_MS ago? */
+export function pollOpen(orgId: string, sessionKey: string, projectId?: string | null, now: number = Date.now()): boolean {
+  const p = hub.polls.get(pollKey(orgId, sessionKey, projectId));
+  return !!p && (p.open > 0 || now - p.closedAt < POLL_GRACE_MS);
 }
 
 /** Tell these sessions (keys: userId:session) of an organization that something may be waiting for them. */

@@ -13,6 +13,7 @@ import {
 import { todayStr, weekStart } from '../dates';
 import { InputError, NotFoundError } from './errors';
 import { memberNames } from '../people';
+import { machineNames } from './machine-names';
 import { cleanCodeLocations, cleanMachine, codeCandidates, matchCodeLocation, MAX_CODE_LOCATIONS, normalizePath, type CodeQuery } from './code-locations';
 import { assigneesOf, unassignableFilter, unassignPull } from '../assignees';
 import type { CodeLocation } from '../types';
@@ -687,7 +688,7 @@ export async function findProjectByCode(s: Scope, q: CodeQuery): Promise<Project
   const c = await scoped(s);
   const docs = await c.projects.find({}, { projection: { name: 1, code: 1, status: 1 } }).toArray();
   const list = docs.map(d => ({ id: d._id, name: d.name, code: d.code }));
-  const m = matchCodeLocation(list, { ...q, by: s.userId });
+  const m = matchCodeLocation(list, { ...q, machines: await machineNames(s, q.machine), by: s.userId });
   if (m) {
     const doc = await c.projects.findOne({ _id: m.project.id });
     if (doc) return { matched: true, project: toProject(doc), how: m.how, location: m.location };

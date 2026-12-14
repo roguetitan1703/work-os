@@ -160,6 +160,9 @@ Om's decision, 2026-10-15 ("Yes, send names"): for ALL Claude Code sessions on a
 
 Work OS records which sessions, subagents, models, projects and days used a person's Claude (Work OS note a289ffec58); the `usage` tool reads it. There is no page yet (Om, 20 Nov: recording first; the page comes later, kept on branch `usage-ui`). The worker (`worker/usage.mjs`) reads, from each `type: "assistant"` record of the transcripts (`<sessionId>.jsonl` and `<sessionId>/subagents/agent-*.jsonl`), only `message.usage` (input, cache write, cache read, output tokens), `message.model` and the timestamp; never message text. Records repeat per content block, so they are deduped by message id and request id; model `<synthetic>` is skipped. It scans at most every 5 minutes, remembers each file's read offset, backfills 30 days on the first run, and sends whole-day totals per session, part (main or a subagent) and model in the status report (`usage: { rows, sessions }`, at most 300 rows); the server stores them in `claudeUsage` (owner only, 90 days) and a day's row is replaced, never added to. The day is the person's timezone from the worker config (`timezone`), else local. Server `lib/data/claude-usage.ts`; tool `usage`. Rows go when the computer is revoked or the member is removed. The share is weight = tokens x model ratio (Opus and Fable 5/3, Sonnet 1, Haiku 1/3) x kind ratio (input 1, cache write 1.25, cache read 0.1, output 5): an estimate, never "% of your limit". Tests: `worker/test/usage.test.mjs`, `tests/e2e/claude-usage.mjs`.
 
+## Hook fact headers
+Every hook call to `/api/mcp` also sends `x-work-os-host`, `x-work-os-model`, `x-work-os-account` and `x-work-os-account-id` (percent-encoded, empty ones left out; `hookFactHeaders` in `worker/hook-lib.mjs`). The hostname is read by `hostName()` in `worker/config.mjs` only. The server trusts them only with the `x-work-os-hook` header. `POST /api/agent/start` still sends the hostname as `machine` and nothing named `host`; the server adds it to the device's `hosts`. Reaches PCs with the next signed worker update.
+
 ## Claude area and Start flow (Om's side)
 
 - `/claude` (tabs Sessions and Set up via `?tab=`; the Queue tab went with the Claude items): Sessions has a summary line, a compact Needs you list (3 shown, tap to reply) and the named Sessions list grouped by computer (`lib/data/claude-overview.ts`), with Stop behind a confirm and Remove with Undo.
@@ -187,6 +190,13 @@ Start Claude on a project (or give a task to Claude) and, if the project's repo 
 - A session whose folder is no longer linked to the project shows as "ended · folder unlinked": no Resume (the server refuses it too), Remove only. If it is still starting or running it keeps Stop, so a live process is never unreachable.
 - Remove (stopped, failed, dead, or silent sessions only; refused for starting/running) sets `hidden: true` on the session doc. The doc is never deleted; the list just skips hidden sessions. The session must belong to the project.
 - A stop job the worker answers with `unknown session` or `session not running` marks the session `stopped` on the server (nothing is left to stop), instead of leaving it running until it goes silent.
+
+## The idle session's waiter (`worker/hook-wait.mjs`)
+
+- The waiter (the Stop and SessionStart hook that keeps `POST /api/agent/wait` open while the session is idle) lives as long as the Claude process and its hook timeout. It reaches PCs with the next signed worker update.
+- The session token ends while a wait is open: on a 401 the waiter renews it and asks again. The renew counts once until an answer comes (a 200 resets it), so a second expiry in the same wait renews again.
+- A 401 the renew did not mend (the renew failed, or the new token was refused too) backs off 30 s up to 5 min and asks again; it no longer ends the wait. Only a 404 or another 4xx (not 401, not 429) ends it.
+- Test: `worker/test/hook-h7.test.mjs`, "two token expiries in one wait".
 
 ## Marker file: `.workos.json`
 

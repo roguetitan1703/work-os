@@ -116,6 +116,18 @@ try {
   check('a message with no `to` and no project is refused', noTo.isError && /Say who it is for/.test(noTo.text), noTo.text.slice(0, 160));
   const self = await mcpH(kA, 'send_message', { to: ME.userId, project: 'M2S Project', kind: 'fyi', body: 'x' });
   check('a message cannot go to yourself as a person', self.isError, self.text.slice(0, 160));
+
+  // Migration step 1 (M0): the note never promises a wake; an ended row's note says it gets it when it starts again
+  await ev(tok, { event: 'stop' });
+  for (const min of [20, 60, 90, 180]) {
+    const then = new Date(Date.now() - min * 60_000);
+    await rawDb.collection('presence').updateOne({ session: sid }, { $set: { lastSeen: then, 'activity.at': then } });
+    const n = await must(kA, 'send_message', { to: sid, kind: 'request', body: `note check idle ${min}`, session: pSid });
+    check(`the note for a hook row idle ${min} minutes never says "wakes it"`, typeof n.target === 'string' && n.target.length > 0 && !/wakes it/.test(n.target), String(n.target).slice(0, 240));
+  }
+  await ev(tok, { event: 'end' });
+  const nEnd = await must(kA, 'send_message', { to: sid, kind: 'request', body: 'note check ended', session: pSid });
+  check('the note for an ended row never says "wakes it" and says it gets it when it starts again', !/wakes it/.test(nEnd.target ?? '') && /off, it ended; it gets this when it starts again/.test(nEnd.target ?? ''), String(nEnd.target).slice(0, 240));
 } catch (e) {
   check('messages-to-sessions (error)', false, e?.stack || String(e));
 }
