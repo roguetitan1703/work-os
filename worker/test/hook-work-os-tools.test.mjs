@@ -79,6 +79,8 @@ test('no injection: a foreign server, a dispatched call, no wos, a non-Work-OS t
   assert.equal(pre.sessionInput(call('Bash', { command: 'ls' })), null);
   mk('s2', { wos: undefined });
   assert.equal(pre.sessionInput(call('mcp__work-os__set_doing', {}, { session_id: 's2' })), null);
+  mk('s4', { wos: undefined });
+  assert.deepEqual(pre.sessionInput(call('mcp__work-os__set_doing', { session: 'other-sessions-cc-id' }, { session_id: 's4' })), { session: 's4' }, 'no wos: a typed other id is replaced by the session\'s own');
   mk('s3', { dispatched: 5 });
   assert.equal(pre.sessionInput(call('mcp__work-os__set_doing', {}, { session_id: 's3' })), null);
   process.env.WORK_OS_URL = '';

@@ -12,6 +12,7 @@
 // linked to Q, still take Q; 12 a model-typed id never moves another session: A types B's record id, over OAuth and over a static key, with start_work
 // {project: Q}: B stays on P, its rows stay open; 13 an unlinked row never stores a typed computer name, even one that is a real device's name;
 // 14 start_work {link, path} by a placed session moves it like the no-link call (no "moves at its next start" answer).
+// 15 a hook start of a session with no folder key on its record or rows (an old record) enters the folder: the folder's project wins.
 // Seed profile: none.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -258,6 +259,7 @@ try {
     check('12: over OAuth, A typing B\'s record id and start_work {project: Q}: B stays on P and its rows are as they were', !viaOauth.isError && (await snap()) === before, `${viaOauth.text.slice(0, 160)} ${before} -> ${await snap()}`);
     const viaKey = await mcpH(MCP, 'start_work', { project: Q, label: 'A typed B', session: bSid });
     check('12: over a static key too: B stays on P and its rows stay open', !viaKey.isError && (await rawDb.collection('agentIdentities').findOne({ _id: bSid }))?.projectId === pid && !!(await openRow(Bc, pid)), `${viaKey.text.slice(0, 160)} rec=${(await rawDb.collection('agentIdentities').findOne({ _id: bSid }))?.projectId}`);
+    check('12: over a static key B has no open row on Q (the typed record id is no id: the call gets its key row) and its rows are as they were', !(await rawDb.collection('presence').findOne({ session: bSid, projectId: qid, endedAt: { $exists: false } })) && (await snap()) === before, await snap());
     const own = await oauthCall('start_work', { project: Q, path: unfiled, label: 'B itself', session: Bc });
     check('12: control: B\'s own call (its Claude Code id) moves it to Q', !own.isError && (await rawDb.collection('agentIdentities').findOne({ _id: bSid }))?.projectId === qid, own.text.slice(0, 200));
   });
@@ -279,6 +281,20 @@ try {
     const r = await oauthCall('start_work', { project: Q, link: true, path: path.join(tmp, 'link14'), label: 'link 14', session: Cc });
     const rec = await rawDb.collection('agentIdentities').findOne({ _id: cSid });
     check('14: start_work {link, path} by a placed session moves it to Q, one open row, and does not promise a later move', !r.isError && rec?.projectId === qid && (await hookRows(Cc)).filter(open).length === 1 && !!(await openRow(Cc, qid)) && !/moves at its next start/.test(r.text), `${r.text.slice(0, 200)} rec=${rec?.projectId}`);
+  });
+
+  // 15. No folder key anywhere (an old record: neither the record nor a row kept one): a hook start cannot say it is the same folder, so it enters: the folder's project wins.
+  await safe('check 15', async () => {
+    const C15 = randomUUID();
+    const st = await call('/api/agent/start', pc.key, { folders: ['rpf11'], path: 'C:/code/rpf11', ccSession: C15, source: 'startup', machine: PC });
+    const sid15 = st.json?.brief?.session;
+    await oauthCall('start_work', { project: P, path: 'C:/code/rpf11', label: 'placed 15', session: C15 });
+    const keeps = await call('/api/agent/start', pc.key, { folders: ['rpf11'], path: 'C:/code/rpf11', ccSession: C15, source: 'compact', machine: PC });
+    check('15: control: the record keeps the folder key, so a compaction in the same folder leaves the session on P', keeps.status === 200 && (await rawDb.collection('agentIdentities').findOne({ _id: sid15 }))?.projectId === pid && !!(await rawDb.collection('agentIdentities').findOne({ _id: sid15 }))?.folderKey, `${keeps.status} ${keeps.text.slice(0, 120)}`);
+    await rawDb.collection('agentIdentities').updateOne({ _id: sid15 }, { $unset: { folderKey: '' } });
+    await rawDb.collection('presence').updateMany({ session: sid15 }, { $unset: { folderKey: '' } });
+    const r = await call('/api/agent/start', pc.key, { folders: ['rpf11'], path: 'C:/code/rpf11', ccSession: C15, source: 'compact', machine: PC });
+    check('15: with no folder key on the record or any row, the start enters the folder: the folder\'s project (Q) wins', r.status === 200 && (await rawDb.collection('agentIdentities').findOne({ _id: sid15 }))?.projectId === qid && !r.json?.elsewhere, `${r.status} ${r.text.slice(0, 160)}`);
   });
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

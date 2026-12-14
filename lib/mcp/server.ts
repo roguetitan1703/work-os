@@ -113,7 +113,7 @@ function handler<A>(fn: (args: A) => Promise<unknown>) {
 const LATER_IN_BRIEF = 5;
 
 /** Claude Code over OAuth with no session id (requestContext().noKey): the tools addressed to a session refuse. Not states.ts's NO_SESSION, which is about Now. */
-const NO_SESSION_ID = 'No session id: pass session, the id the Work OS hook printed (Session id: …), or call start_work first. A subagent has no session of its own: put what you found in your final message instead.';
+const NO_SESSION_ID = 'No session id: the Work OS hook fills it in on every call, so this PC\'s hook copy is old. Run `node worker.mjs hooks status` (then `hooks install` if it is old) and send this call again. A subagent has no session of its own: put what you found in your final message instead.';
 /** start_work's refusal for a record with no known computer. */
 const NO_HOST = "Work OS does not know this session's computer yet: restart this session (/clear) once so the hook reports it, then try again. Nothing was filed.";
 /** The slot's notes for a call with no session: a lease. */

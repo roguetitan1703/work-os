@@ -104,7 +104,7 @@ async function startBrief(input) {
     if (a.token && sid) keepToken(sid, a.token, a.until);
   } else if (a?.unfiled && a.quiet) return unfiledAnswer(sid, input, cwd, remote, folders, undefined, true, !!a.oldServer, a?.session); // the person said this folder is not Work OS: on the roster, nothing printed
   else if (process.env.WORK_OS_KEY) {
-    const text = await mcpCall('start_work', { ...where, ...keyIdentity, ...(run.project ? { project: run.project } : {}) }); // a cloud repo filed with --project starts on it
+    const text = await mcpCall('start_work', { ...where, ...keyIdentity, ...(sid ? { session: sid } : {}), ...(run.project ? { project: run.project } : {}) }); // a cloud repo filed with --project starts on it
     if (text) { try { r = JSON.parse(text); } catch { r = null; } }
     if (r?.quiet) return null;
     if (r?.unmatched) unfiled = { candidates: r.candidates };
@@ -143,7 +143,7 @@ export async function refile(input, timeoutMs = 2000) {
   }
   // The key path (a PC without the worker, or a path link made with start_work link): start_work decides by the folder's path.
   let k = null;
-  try { const t = await Promise.race([mcpCall('start_work', run.project ? { ...where, project: run.project } : where), new Promise((res) => setTimeout(() => res(null), timeoutMs))]); k = t ? JSON.parse(t) : null; } catch { return workerHome() ? { unfiled: true } : null; }
+  try { const t = await Promise.race([mcpCall('start_work', { ...where, session: sid, ...(run.project ? { project: run.project } : {}) }), new Promise((res) => setTimeout(() => res(null), timeoutMs))]); k = t ? JSON.parse(t) : null; } catch { return workerHome() ? { unfiled: true } : null; }
   if (!k) return workerHome() ? { unfiled: true } : null;
   if (k.quiet) return { unfiled: true, quiet: true };
   if (k.unmatched || !k.project) return { unfiled: true };

@@ -147,7 +147,9 @@ try {
   // The hook's session id, passed as `session` on an MCP call with a wos_ key of the same owner, is the same session (H3).
   const kSame = await mkKey({ agent: 'claude-code', name: 'agent-start same owner' });
   const toHook = await must(MCP, 'send_message', { project: 'Agent One', kind: 'fyi', body: 'to the hook session', to: sid });
-  const viaKey = await mcpH(kSame, 'list_tasks', { project: 'Agent One' }, { 'X-Work-OS-Session': sid });
+  const ccX = '0a1b2c3d-0000-4000-8000-00000000a5a5'; // the session's Claude Code id (what the hook puts into the call); its record id is typable and counts as no id
+  await rawDb.collection('agentIdentities').updateOne({ _id: sid }, { $addToSet: { ccSessions: ccX } });
+  const viaKey = await mcpH(kSame, 'list_tasks', { project: 'Agent One' }, { 'X-Work-OS-Session': ccX });
   check('the brief session id on an MCP call finds the same presence row (one row) and forYou names the message', (await rawDb.collection('presence').countDocuments({ session: sid, projectId: one })) === 1 && viaKey.json?.forYou?.some(l => /1 \w+ from me on project/.test(l)), JSON.stringify(viaKey.json?.forYou));
   check('…and the message is addressed to that session by its key', (await rawDb.collection('messages').findOne({ _id: toHook.id }))?.toSids?.[0] === `${A.userId}:${sid}`);
 

@@ -1,6 +1,6 @@
 import 'server-only';
 import { closeLeftBehind, reopenLeftBehind, restoreDoing, touchIdentity } from '../agent-sessions';
-import type { AgentIdentityDoc } from '../db';
+import { collections, type AgentIdentityDoc } from '../db';
 import { scoped, type Scope } from '../scope';
 
 /**
@@ -21,11 +21,20 @@ export async function placementOf(s: Scope, rec: { projectId: string | null }): 
  * or a changed working folder takes the folder's project. `fk` is the folder's key (folderKeyOf); with none, or with no folder key kept on any
  * row of the session, nothing says the folder changed.
  */
-export async function keepsPlacement(s: Scope, rec: { _id: string; projectId: string | null }, foundId: string, fk: string | null): Promise<boolean> {
+export async function keepsPlacement(s: Scope, rec: { _id: string; projectId: string | null; folderKey?: string }, foundId: string, fk: string | null): Promise<boolean> {
   if (!rec.projectId || rec.projectId === foundId || !(await placementOf(s, rec))) return false;
   if (!fk) return true;
+  if (rec.folderKey) return rec.folderKey === fk; // the folder of the session's last start (rememberFolder)
+  // An old record kept none: the rows' folder keys say where it worked. Neither has one: nothing says it worked here, so the start enters the folder's project.
   const rows = await (await scoped(s)).presence.find({ userId: s.userId, session: rec._id, folderKey: { $exists: true } }, { projection: { folderKey: 1 } }).toArray();
-  return rows.length === 0 || rows.some(r => r.folderKey === fk);
+  return rows.some(r => r.folderKey === fk);
+}
+
+/** Keeps the folder key of this hook start on the session record (the next start compares it, keepsPlacement). */
+export async function rememberFolder(identityId: string, fk: string | null): Promise<void> {
+  if (!fk) return;
+  const c = await collections(); // scope-ok: session records: found by the verified session's own id
+  await c.agentIdentities.updateOne({ _id: identityId }, { $set: { folderKey: fk } });
 }
 
 // Placing a hook session on a project: the one sequence both entrances use, the hook's start route (app/api/agent/start/route.ts) and

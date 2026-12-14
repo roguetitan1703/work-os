@@ -154,8 +154,9 @@ function onWorkOsServer(input) {
 
 /**
  * The session id the Work OS server must see on this call: an updatedInput (the call's own arguments with `session` set), or null.
- * Claude Code over OAuth carries no session id, so the hook puts the session's Work OS id (the marker's `wos`, the server's own answer)
- * into the call; the model never types it. A subagent's typed session is blanked (it has no session of its own), and its `slot` call
+ * Claude Code over OAuth carries no session id, so the hook puts Claude Code's own session id (input.session_id, which the server matches to the
+ * record's ccSessions) into every call of a main session, whatever the model typed (a session the marker has no `wos` for gets it only when
+ * the model typed one: another session's id readable from ~/.claude/projects must never pass through). A subagent's typed session is blanked (it has no session of its own), and its `slot` call
  * gets `parent`: the parent's id (the marker is the parent's), from which the server takes the computer. Never throws.
  */
 export function sessionInput(input) {
@@ -173,7 +174,9 @@ export function sessionInput(input) {
     // The id injected is Claude Code's own session id (the one the hook reported at start), not the record id the model is shown: the server
     // moves a session only for an id it matches to the record's ccSessions, so a record id typed by a model never moves another session.
     const own = typeof input.session_id === 'string' ? input.session_id : '';
-    if (typeof wos !== 'string' || !wos || !own || ti.session === own) return null;
+    if (!own || ti.session === own) return null;
+    const typed = typeof ti.session === 'string' && ti.session !== '';
+    if ((typeof wos !== 'string' || !wos) && !typed) return null; // nothing typed and no record id known: the call goes as it is (the server finds no session)
     return { ...ti, session: own };
   } catch { return null; }
 }

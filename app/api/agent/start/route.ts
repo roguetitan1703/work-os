@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { verifyDeviceKey, DEVICE_KEY_PREFIX } from '@/lib/devices';
 import { simulatedStampsAllowed } from '@/lib/cron-at';
-import { keepsPlacement, placeSession, placementOf } from '@/lib/session/placement';
+import { keepsPlacement, placeSession, placementOf, rememberFolder } from '@/lib/session/placement';
 import { hookStart } from '@/lib/session/start-args';
 import { AGENT_TOKEN_PREFIX, createAgentSession, dispatchedOfToken, dispatchedSession, findIdentity, identityById, projectFolderIds, projectRemotes, touchIdentity } from '@/lib/agent-sessions';
 import { normalizeRemote } from '@/lib/data/code-locations';
@@ -245,8 +245,9 @@ export async function POST(req: Request): Promise<Response> {
       });
       // Lanes step 6: the folder's key (sha1 of the computer and the path, never the path) goes on the row; another live session in it is the brief's sameFolder.
       let sameFolder: Awaited<ReturnType<typeof sameFolderOf>> = null;
+      const fk = folderKeyOf(device.id, b.path);
+      await rememberFolder(sidNow, fk);
       if (!elsewhere) {
-        const fk = folderKeyOf(device.id, b.path);
         await setFolderKey(s, { sid: session.id, projectId }, fk);
         sameFolder = await sameFolderOf(s, projectId, fk, hookRowId(s.userId, session.id, projectId));
       }

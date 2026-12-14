@@ -87,6 +87,13 @@ test('SessionStart prints the brief as Claude Code hook JSON, with repo facts an
   assert.equal(call.body.params.arguments.path, repo);
 });
 
+test('the key path start_work sends Claude Code\'s own session id as session, so the record, the marker and the injected id agree', async () => {
+  mode = 'ok'; seen.length = 0;
+  await start({ sid: 'keyp' });
+  const call = seen.find((c) => c.body?.params?.name === 'start_work');
+  assert.equal(call.body.params.arguments.session, 'skeyp');
+});
+
 test('the brief keeps Orders and State whole and leaves later sections out to fit the cap', async () => {
   const { formatBrief } = await import('../hook.mjs');
   const r = {

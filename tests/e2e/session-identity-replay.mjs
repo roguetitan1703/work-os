@@ -4,6 +4,7 @@
 //   1 start unfiled in the unlinked parent folder   2 cd into the project: the next prompt files it   3 resume in the parent, with and
 //   without the token   4 compaction from an unlinked sibling   5 /clear (same claude process, new Claude Code session id)
 //   6 a folder of another project   7 the token runs out, then a prompt: renew.
+// The calls that name the session carry its Claude Code id (C1, then C2 after the /clear), as the hook injects it; its record id (S) is typable and counts as no id.
 // The server of the suites is a production build, so AGENT_TOKEN_TTL_MS is ignored there; the token's expiry is set in the database.
 // Seed profile: none.
 import crypto from 'node:crypto';
@@ -91,9 +92,9 @@ try {
   check('2 the project folder files the session: the same id on the project, no 403', s2.status === 200 && s2.json?.brief?.session === S && s2.json?.brief?.project?.id === pidP, `${s2.status} ${s2.text.slice(0, 160)}`);
   await col('presence').updateOne({ session: S, projectId: pidP, endedAt: { $exists: false } }, { $set: { doing: { taskId, at: new Date() } } });
   await message(P, 'Replay message one');
-  const fy2 = (await mcpH(cc, 'list_tasks', { project: P }, hdr(S))).json;
+  const fy2 = (await mcpH(cc, 'list_tasks', { project: P }, hdr(C1))).json;
   check('2 the session sees the message in its forYou (an MCP call that names its id)', JSON.stringify(fy2.forYou ?? []).length > 2, JSON.stringify(fy2).slice(0, 300));
-  const need1 = await must(MCP, 'ask', { project: P, to: 'me', kind: 'decide', ask: 'Replay Need one: still mine?', options: [{ label: 'Yes now', means: 'go' }, { label: 'Later', means: 'wait' }], session: S }, hdr(S));
+  const need1 = await must(MCP, 'ask', { project: P, to: 'me', kind: 'decide', ask: 'Replay Need one: still mine?', options: [{ label: 'Yes now', means: 'go' }, { label: 'Later', means: 'wait' }], session: C1 }, hdr(C1));
   check('2 a Need asked as the session names it', !!need1.need && (await col('needs').findOne({ ask: /^Replay Need one/ }))?.from?.session === S);
   const ev = await call('/api/agent/event', T, { event: 'prompt' });
   const ev2 = await call('/api/agent/event', T, { event: 'tool' });
@@ -140,9 +141,9 @@ try {
   const ev7 = await call('/api/agent/event', r7.json?.token ?? '', { event: 'prompt' });
   check('7 an event with the renewed token lands on the row on Q', ev7.status === 200 && (await col('presence').findOne({ session: S, projectId: pidQ }))?.activity?.state === 'working', `${ev7.status} ${ev7.text.slice(0, 120)}`);
   await inv('7', { project: pidQ });
-  const fy7 = (await mcpH(cc, 'list_tasks', { project: Q }, hdr(S))).json;
+  const fy7 = (await mcpH(cc, 'list_tasks', { project: Q }, hdr(C2))).json;
   check('7 after the renew the session still sees the mail of Q in its forYou', JSON.stringify(fy7.forYou ?? []).length > 2, JSON.stringify(fy7.forYou));
-  const need2 = await must(MCP, 'ask', { project: Q, to: 'me', kind: 'decide', ask: 'Replay Need two: after the renew', options: [{ label: 'Yes now', means: 'go' }, { label: 'Later', means: 'wait' }], session: S }, hdr(S));
+  const need2 = await must(MCP, 'ask', { project: Q, to: 'me', kind: 'decide', ask: 'Replay Need two: after the renew', options: [{ label: 'Yes now', means: 'go' }, { label: 'Later', means: 'wait' }], session: C2 }, hdr(C2));
   check('7 a Need asked after the renew names the same session', !!need2.need && (await col('needs').findOne({ ask: /^Replay Need two/ }))?.from?.session === S);
 } catch (e) {
   check('session-identity-replay suite (error)', false, e?.stack || String(e));

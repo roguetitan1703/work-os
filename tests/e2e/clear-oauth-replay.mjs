@@ -216,14 +216,16 @@ try {
   check('a a static key given the Claude Code session id gets the record\'s facts', !wa.isError && ra?.model === 'hook-model-1' && ra?.machine === dev.id, JSON.stringify([wa.text.slice(0, 120), ra?.model, ra?.machine]));
 
   const wa2 = await rpc(MCP, 'start_work', { project: P, session: S, model: 'typed-model-2' });
-  const ra2 = await col('presence').findOne({ session: S, projectId: pidP, model: 'typed-model-2' });
-  check('a2 a static key typing the record id is not the session: no record facts, the record stays', !wa2.isError && (!ra2 || ra2.machine !== dev.id) && (await col('agentIdentities').findOne({ _id: S }))?.projectId === pidP, `${wa2.text.slice(0, 120)} ${JSON.stringify(ra2?.machine)}`);
+  const rowS1 = await col('presence').findOne({ _id: `${U}:s:${S}:${pidP}` });
+  const ra2 = await col('presence').findOne({ session: S, model: 'typed-model-2' });
+  check('a2 a static key typing the record id counts as no id: S\'s hook row keeps its hook model, computer and project, and no row of S carries the typed model', !wa2.isError && !ra2 && rowS1?.model === 'hook-model-1' && rowS1?.machine === dev.id && !rowS1?.endedAt && (await col('agentIdentities').findOne({ _id: S }))?.projectId === pidP, `${wa2.text.slice(0, 120)} ${JSON.stringify([rowS1?.model, rowS1?.machine, ra2?.session])}`);
 
-  // b. a chat typing another session's id is not placed and gets no record facts
+  // b. a chat typing a session's record id (S2: a chat can see it) or another session's Claude Code id (C2) is not placed and gets no record facts
   const chat = await mkOAuth({ userId: U, orgId: ME.orgId });
-  const wb = await oauthCall(chat, 'start_work', { project: P, session: C2, model: 'chat-model' });
+  const wb = await oauthCall(chat, 'start_work', { project: P, session: S2, model: 'chat-model' });
+  const wb2 = await oauthCall(chat, 'start_work', { project: P, session: C2, model: 'chat-model' });
   const rb = await col('presence').find({ session: S2, projectId: pidP }).toArray();
-  check('b a chat typing another session\'s id is not placed and gets no record facts', !wb.isError && !rb.some(x => x.model === 'hook-model-1' && !x.endedAt) && (await col('agentIdentities').findOne({ _id: S2 }))?.projectId == null, `${wb.text.slice(0, 150)} ${JSON.stringify(rb.map(x => [x.model, x.endedAt]))}`);
+  check('b a chat typing S2 (the record id) or C2 (its Claude Code id) is not placed and gets no record facts', !wb.isError && !wb2.isError && !rb.some(x => x.model === 'hook-model-1' && !x.endedAt) && (await col('agentIdentities').findOne({ _id: S2 }))?.projectId == null, `${wb.text.slice(0, 100)} ${wb2.text.slice(0, 100)} ${JSON.stringify(rb.map(x => [x.model, x.endedAt]))}`);
 
   // c. link + path with typed machine 'Victus' files the path under the record's host
   const CC = uid();
@@ -337,6 +339,13 @@ try {
   check('h the doing landed on X\'s row, not R\'s', !!doingX?.doing && JSON.stringify(await col('presence').findOne({ _id: `${U}:s:${R}:${pidP}` })) === rowR0, `${X} ${dh3.text.slice(0, 200)} ${JSON.stringify((await col('presence').find({ userId: U, doing: { $exists: true } }).toArray()).map(r => [r._id, r.session]))}`);
   const mh = await rpc(MCP, 'message_status', { session: R });
   check('h the same static key with session R still reads R\'s mail', !mh.isError, mh.text.slice(0, 160));
+
+  // k. the hook's key path (WORK_OS_KEY, no worker record): start_work carries Claude Code's own session id, and every later call carries the same id (what the hook injects), so set_doing lands on the start's row
+  const CK = uid();
+  const wk = await rpc(MCP, 'start_work', { project: P, session: CK });
+  const dk = await rpc(MCP, 'set_doing', { task: tref, session: CK });
+  const rowsK = await col('presence').find({ userId: U, session: CK, doing: { $exists: true }, endedAt: { $exists: false } }).toArray();
+  check('k a key-path start_work with the Claude Code id, then set_doing with it: one session, the doing on the start\'s row', !wk.isError && wk.json?.session === CK && !dk.isError && rowsK.length === 1 && rowsK[0].projectId === pidP, `${wk.text.slice(0, 100)} ${dk.text.slice(0, 100)} ${JSON.stringify(rowsK.map(r => r._id))}`);
 
   // i. State writes from a noKey call
   const stOf = async () => (await must(MCP, 'get_state', { project: P })).version;
