@@ -395,7 +395,7 @@ export const keepAck = (sid, r) => {
   const d = r?.status === 200 ? r.b?.deliver : null;
   const ids = [...(Array.isArray(d?.ids) ? d.ids : []), ...(Array.isArray(d?.needs) ? d.needs : []), ...(Array.isArray(d?.orders) ? d.orders : [])].filter((i) => typeof i === 'string').slice(0, 12);
   const m = sid && ids.length ? readMarker(sid) : null;
-  if (m) writeMarker(sid, { ...m, ack: ids });
+  if (m) writeMarker(sid, { ...m, ack: [...new Set([...(Array.isArray(m.ack) ? m.ack : []), ...ids])].slice(-24) });
 };
 export const deliverOut = (hookEventName, r, sid) => {
   const text = deliverText(r);
@@ -451,9 +451,10 @@ export function frameInbox(messages) {
  * nothing and is marked protocol 1 (it still gets the markdown in answers). 3 = the hook also sends the session's identity (its name,
  * Claude's title, the model, the tool) at the start and on change (Identity step 4). 4 = the session's last message goes to the server as the lane's `result` (Lanes step 3; sent by the Stop hook, never a subagent's), and a Bash or PowerShell call's start as `tool-start` (a running tool keeps the session working);
  * 5 = the sign-in also sends `proc` (the claude pid and start time) and may `renew` (session identity; a server that refuses these with 400 is an old one, see postStart);
- * the server still accepts 1 to 4.
+ * 6 = the start brief marks no message read; the hook lists the unread ids and the text comes by delivery (prompt, tool batch, the wait) or, on the key path, with message_status;
+ * the server still accepts 1 to 5.
  */
-export const HOOK_PROTOCOL = 5;
+export const HOOK_PROTOCOL = 6;
 export const hookHeaders = () => ({ 'x-work-os-hook': String(HOOK_PROTOCOL) });
 
 /**

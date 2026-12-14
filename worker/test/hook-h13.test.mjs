@@ -34,6 +34,7 @@ const TOKEN = 'wst_' + 't'.repeat(43);
 const seen = [];
 let mode = 'unfiled'; // ok | unfiled | quiet | http429 | hang
 let cands = null; // candidates the stub MCP answer carries
+let keyInbox = null; // an `inbox` the key-path start_work answer carries
 let eventDeliver = null; // a delivery the stub event answer carries (Identity step 6)
 const brief = { project: { id: 'p1', name: 'Demo' }, session: 's-1', orders: 'none', state: { now: { text: 'x' } }, stateVersion: 2 };
 const server = http.createServer((req, res) => {
@@ -53,7 +54,7 @@ const server = http.createServer((req, res) => {
       return json(200, { brief, token: TOKEN, expiresAt: new Date(Date.now() + 3600e3).toISOString() });
     }
     if (req.url === '/api/mcp') {
-      const out = mode === 'keyok' || mode === 'unfkey' ? { ...brief } : mode === 'keyquiet' ? { unmatched: true, quiet: true, candidates: [] } : { unmatched: true, candidates: cands ?? [] };
+      const out = mode === 'keyok' || mode === 'unfkey' ? { ...brief, ...(keyInbox ? { inbox: keyInbox } : {}) } : mode === 'keyquiet' ? { unmatched: true, quiet: true, candidates: [] } : { unmatched: true, candidates: cands ?? [] };
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       return res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify(out) }], isError: false } })}\n\n`);
     }
@@ -417,4 +418,19 @@ test('Identity step 6: a session outside any project is handed the messages for 
   const ev = seen.find((x) => x.url === '/api/agent/event');
   assert.equal(ev.auth, `Bearer ${TOKEN}`, 'the event goes with the no-project token');
   assert.equal(ev.body.deliver, true);
+});
+
+test('the prompt hook, key path: a brief that marked nothing (markedRead false) puts the unread ids on the Filed under line', async () => {
+  fs.rmSync(path.join(home, 'state.json'), { force: true });
+  mode = 'unfiled';
+  await start('kp9', path.join(app, 'src'));
+  mode = 'unfkey';
+  keyInbox = { unread: 1, markedRead: false, messages: [{ id: 'm_9', unread: true, kind: 'request', from: { name: 'Akash' }, body: 'SECRET-BODY' }] };
+  process.env.WORK_OS_KEY = 'wos_' + 'k'.repeat(40);
+  process.env.WORK_OS_URL = URL_;
+  try {
+    const filed = text(await prompt('kp9', path.join(app, 'src')));
+    assert.match(filed, /^Filed under Demo; Work OS hooks are on for this session\. Unread messages for this session: m_9; read each with message_status \{id\}\./);
+    assert.doesNotMatch(filed, /SECRET-BODY/);
+  } finally { keyInbox = null; delete process.env.WORK_OS_KEY; delete process.env.WORK_OS_URL; mode = 'unfiled'; }
 });

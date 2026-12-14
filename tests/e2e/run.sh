@@ -112,6 +112,7 @@ alerts-once|alerts-once.mjs|none|discord
 flow-b4|flow-b4.mjs|none|plain
 flow-hooks|flow-hooks.mjs|none|plain
 replay-no-sid|replay-no-sid.mjs|none|plain
+replay-read-printed|replay-read-printed.mjs|none|plain
 replay-placed-no-folder|replay-placed-no-folder.mjs|none|plain
 agent-start|agent-start.mjs|none|plain
 agent-renew|agent-renew.mjs|none|plain

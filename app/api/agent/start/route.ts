@@ -42,8 +42,8 @@ import type { Scope } from '@/lib/scope';
 // Body also takes head, dirty and worktrees (Where, written without a State version bump), ccSession (Claude Code's own session
 // UUID, kept on the session record and the presence row to find the session again), proc ({ pid, procStart }: the claude process, which links a
 // /clear to its session) and source (startup, resume, clear, compact: the session is then on, or working after a compaction). The row's machine
-// is the device itself, whatever hostname the body names. The X-Work-OS-Hook header marks the hook's protocol (new hooks send 4; none means 1,
-// which still gets the copy in save answers).
+// is the device itself, whatever hostname the body names. The X-Work-OS-Hook header marks the hook's protocol (new hooks send 6; none means 1,
+// which still gets the copy in save answers). A brief asked by a hook of 6 or newer marks no message read (`inbox.markedRead: false`): delivery hands them over.
 //   200 { brief, token?, expiresAt, dispatched?, elsewhere?, projectFolders? } · 400 bad body · 401 no or bad credential
 //   404 { error, unfiled: true, quiet? } no project with a folder on this computer owns this folder (quiet: the person marked it not Work OS) · 413 body too large · 429 over the hourly limit
 // dispatched (H15): the task ref, answered when this PC's own worker session row for ccSession says the task dispatcher started

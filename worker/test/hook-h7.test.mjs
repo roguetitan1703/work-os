@@ -471,3 +471,18 @@ test('wait: the parent is CLAUDE_PID when Claude Code gives it, without a proces
   assert.equal(waiter.parent.alive({ pid: process.pid }), true);
   assert.equal(waiter.parent.alive({ pid: 2 ** 22 + 12345 }), false);
 });
+
+test('keepAck merges into a pending ack (deduplicated, at most 24); a compact SessionStart keeps a pending ack', async () => {
+  reset();
+  assert.ok(await run('session-start', SID, { source: 'startup' }));
+  setMarker(SID, { ack: ['m_1', 'm_2'] });
+  lib.keepAck(SID, { status: 200, b: { deliver: { ids: ['m_2', 'm_3'], needs: [], orders: [] } } });
+  assert.deepEqual(marker(SID).ack, ['m_1', 'm_2', 'm_3']);
+  lib.keepAck(SID, { status: 200, b: { deliver: { ids: Array.from({ length: 12 }, (_, i) => `x_${i}`), needs: [], orders: [] } } });
+  lib.keepAck(SID, { status: 200, b: { deliver: { ids: Array.from({ length: 12 }, (_, i) => `y_${i}`), needs: [], orders: [] } } });
+  assert.equal(marker(SID).ack.length, 24);
+  assert.equal(marker(SID).ack.at(-1), 'y_11');
+  setMarker(SID, { ack: ['m_9'] });
+  assert.ok(await run('session-start', SID, { source: 'compact' }));
+  assert.deepEqual(marker(SID).ack, ['m_9'], 'a brief keeps the pending ack');
+});

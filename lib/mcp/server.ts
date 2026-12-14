@@ -529,6 +529,9 @@ export function nameNowLine(projectName: string, fromLabel: string): string {
   return `Name this session now: ${projectName} · ${role} · <what you take on>. Pass it as start_work's label and set the session's own title (desktop app: set_session_title; CLI: ask your person to /rename).`;
 }
 
+/** A hook of this protocol prints the brief's unread messages as ids only; their text reaches the session through delivery (`deliverFor` / `applyAck`), or with `message_status` on the key path. */
+export const HOOK_LISTS_INBOX = 6;
+
 export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | undefined, a: StartWorkArgs, matchedBy?: { how: string; location: unknown }) {
   const caller = ctx.caller;
   const s = sOf(ctx);
@@ -591,7 +594,9 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
   const orgOrders = served.find(o => o.layer === 'org');
   await setOrdersSeen(s, row._id, Object.fromEntries(served.map(o => [o.noteId, o.version])));
   // 3. The inbox: unread messages first (they become seen: the sender can tell they arrived).
-  const inb = await messageData.inbox(s, { project: project._id, limit: 15, reader: { key: sessionKey({ userId: s.userId, agent: caller.agent, keyId: caller.keyId, session: sid }), userId: s.userId, row } });
+  // A hook of protocol HOOK_LISTS_INBOX or newer prints this brief's unread messages as ids only: marking them read here would count a message seen that nobody saw (refile, plainStart, startCheck, a brief cut to fit). Delivery (deliverFor / applyAck) marks them when printed.
+  const held = (requestContext().hook ?? 0) >= HOOK_LISTS_INBOX;
+  const inb = await messageData.inbox(s, { project: project._id, limit: 15, markSeen: !held, reader: { key: sessionKey({ userId: s.userId, agent: caller.agent, keyId: caller.keyId, session: sid }), userId: s.userId, row } });
   // 4. The project's open tasks, in brief.
   const open = await tasks.listTasks(s, { project: project._id, open: true, archived: 'exclude', sort: 'priority' });
   const pn = await projects.projectNameMap(s);
@@ -659,7 +664,7 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     holdsNow: stateData.holdsNowOf(picked?.move?.moved ? (await stateData.getState(s, key)).state : state, rowKey(row)),
     lanes: await lanesFor(s, project._id, names, rowKey(row)),
     ...(await declutterData.briefField(s, project, state, ctx.caller.agent === 'claude-code')),
-    inbox: inb.messages.length ? { unread: inb.unread, messages: inb.messages.map(m => messageData.messageOut(m, s.userId, names, { cut: 500, unread: inb.unreadIds.has(m._id) })) } : 'no messages',
+    inbox: inb.messages.length ? { unread: inb.unread, markedRead: !held, messages: inb.messages.map(m => messageData.messageOut(m, s.userId, names, { cut: 500, unread: inb.unreadIds.has(m._id) })) } : 'no messages',
     openTasks: { total: open.length, tasks: open.slice(0, 25).map(t => briefTask(t, pn, { baseUrl: ctx.baseUrl, who })), ...(open.length > 25 ? { more: `${open.length - 25} more: list_tasks project:"${project.name}"` } : {}) },
     alsoHere: others.length ? others : 'nobody else in the last 30 minutes',
     stateVersion: state?.version ?? 0,

@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'messages-read-when-shown',
+    date: '2026-12-14',
+    title: 'Messages reach a session that was just filed',
+    line: 'A message to a Claude Code session counts as seen only once its text is in the session; one sent before a restart arrives with the next prompt or wakes the session.',
+    where: "Claude page, a session's Message",
+    href: '/claude',
+  },
+  {
     id: 'session-keeps-project-and-messages',
     date: '2026-11-22',
     title: 'A session keeps its project and gets messages',

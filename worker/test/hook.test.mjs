@@ -517,3 +517,23 @@ test('PostToolUse on end_work with markdown writes the copy and counts as a save
   assert.match(out.hookSpecificOutput.additionalContext, /v40/);
   assert.match(fs.readFileSync(copyFile, 'utf8'), /from end_work/);
 });
+
+test('a brief that says markedRead false lists unread messages as ids and frames only the read ones', async () => {
+  const { formatBrief } = await import('../hook.mjs');
+  const base = { project: { id: 'p1', name: 'Demo' }, session: 'sess-9', orders: 'none', state: 'none' };
+  const msgs = [
+    { id: 'm_u', kind: 'request', unread: true, from: { name: 'Akash' }, treat: 't', body: 'UNREAD-BODY' },
+    { id: 'm_r', kind: 'request', unread: false, from: { name: 'Akash' }, treat: 't', body: 'READ-BODY' },
+  ];
+  const b = formatBrief({ ...base, inbox: { unread: 1, markedRead: false, messages: msgs } }, { delivers: true });
+  assert.doesNotMatch(b, /UNREAD-BODY/);
+  assert.match(b, /READ-BODY/);
+  assert.match(b, /Unread, not shown here: m_u\. Their text comes with your next prompt\./);
+  const k = formatBrief({ ...base, inbox: { unread: 1, markedRead: false, messages: msgs } });
+  assert.match(k, /Unread, not shown here: m_u\. Read each with message_status \{id\}\./);
+  // an old server sends no markedRead: the section stays as it was
+  assert.match(formatBrief({ ...base, inbox: { unread: 1, messages: msgs } }), /UNREAD-BODY/);
+  // a Messages section left out to fit prints nothing, and (markedRead false) nothing was marked
+  const big = formatBrief({ ...base, orders: [{ layer: 'organisation', title: 'O', text: 'RULE '.repeat(1800) }], inbox: { unread: 1, markedRead: false, messages: msgs }, openTasks: { total: 0, tasks: [] } });
+  assert.doesNotMatch(big, /UNREAD-BODY/);
+});

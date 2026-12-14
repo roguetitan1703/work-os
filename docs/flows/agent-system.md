@@ -74,7 +74,7 @@ update_claude_items goes away (and its lines in the server instructions). Built 
 
 ## 5. How a session works
 1. **Start, and after every compaction** (hook): start_work for the folder. The brief puts the Orders, State,
-   handovers for this project, messages and "Declutter due" into context. A folder no project owns: the session asks
+   handovers for this project, messages and "Declutter due" into context (a protocol-6 hook's brief lists unread messages by id; their text arrives with the first prompt or wakes the idle session). A folder no project owns: the session asks
    once which project it is and links the folder (sections 11 and 16.13 add: or creates the project, or marks the
    folder not Work OS; section 11 wins). claude.ai chat and the API have no hooks: line one of the server
    instructions tells them to call start_work.
