@@ -88,6 +88,7 @@ flow-ms5|flow-ms5.mjs|none|plain
 flow-ms6|flow-ms6.mjs|none|plain
 messages-word|messages-word.mjs|none|plain
 detection|detection.mjs|none|plain
+state-replay|state-replay.mjs|none|plain
 worker-process|worker-process.mjs|none|plain
 hook-identity|hook-identity.mjs|none|plain
 unfiled-roster|unfiled-roster.mjs|none|plain

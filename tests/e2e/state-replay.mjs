@@ -1,0 +1,51 @@
+// case: groundwork-s1
+// Groundwork S1 (docs/plans/groundwork.md G1): one owner says what state a session is in, for the Sessions list and for the wait route.
+// A hook row with no activity and a call 2 minutes ago is idle (hook 3), and a row of an older hook (2) with no activity is idle while
+// a wait for it is open (the poll record, lib/live.ts); the wait route does not say busy for either. Seed profile: none.
+import { randomUUID } from 'node:crypto';
+import { B, MCP, ME, check, finish, mkDevice, rawDb } from './lib.mjs';
+import { must, sleep } from './flow-lib.mjs';
+
+const call = async (url, cred, body = {}) => {
+  const r = await fetch(B + url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', ...(cred ? { authorization: `Bearer ${cred}` } : {}) }, body: JSON.stringify(body) });
+  const text = await r.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not JSON */ }
+  return { status: r.status, text, json };
+};
+const ago = min => new Date(Date.now() - min * 60_000);
+
+try {
+  const P = 'State Replay';
+  const ONE = (await must(MCP, 'add_project', { name: P, code: [{ remote: 'acme/state-replay' }] })).project.id;
+  const pc = await mkDevice('state-pc');
+  await rawDb.collection('devices').updateOne({ _id: pc.id }, { $set: { ownerId: ME.userId, orgId: ME.orgId, name: 'state-pc' } });
+  await rawDb.collection('workerFolders').insertOne({ _id: `${pc.id}:fold1`, deviceId: pc.id, folderId: 'fold1', name: 'C:/code/fold1', git: true, remote: 'acme/state-replay', projectId: ONE, linkedAt: new Date(), seenAt: new Date(), missing: false, orgId: ME.orgId, ownerId: ME.userId });
+  const rowId = sid => `${ME.userId}:s:${sid}:${ONE}`;
+  const sess = async label => {
+    const r = await call('/api/agent/start', pc.key, { folders: ['fold1'], remote: 'https://github.com/acme/state-replay.git', branch: 'main', path: 'C:/code/fold1', label, ccSession: randomUUID(), source: 'startup', machine: 'state-pc' });
+    return { token: r.json.token, sid: r.json.brief.session };
+  };
+  const listState = async sid => (await must(MCP, 'list_sessions', { project: P, include_off: true })).sessions.find(x => x.session === sid)?.state;
+
+  // A hook 3 row with no activity and a call 2 minutes ago: idle for the list and for the wait route.
+  const A = await sess('replay-a');
+  await rawDb.collection('presence').updateOne({ _id: rowId(A.sid) }, { $unset: { activity: '', endedAt: '' }, $set: { hook: 3, lastSeen: ago(2) } });
+  check('hook 3, no activity, a call 2 minutes ago: idle in the Sessions list', (await listState(A.sid)) === 'idle');
+  const wa = await call('/api/agent/wait', A.token, {});
+  check('...and the wait route does not say busy', wa.status === 200 && !wa.json?.busy, wa.text.slice(0, 160));
+
+  // An older hook (2), no activity, a call 2 minutes ago: working by its calls, idle while its wait is open.
+  const W = await sess('replay-w');
+  await rawDb.collection('presence').updateOne({ _id: rowId(W.sid) }, { $unset: { activity: '', endedAt: '' }, $set: { hook: 2, lastSeen: ago(2) } });
+  const open = call('/api/agent/wait', W.token, {}); // parks up to 50 seconds
+  let seen = '';
+  for (let i = 0; i < 20 && seen !== 'idle'; i++) { await sleep(250); seen = await listState(W.sid); }
+  check('a row with no activity and an open wait is idle in the Sessions list', seen === 'idle', String(seen));
+  await must(MCP, 'send_message', { project: P, kind: 'fyi', body: 'wake up', to: 'replay-w' });
+  const woke = await open;
+  check('...and the message wakes that wait', woke.status === 200 && woke.json?.wake === true, woke.text.slice(0, 160));
+} catch (e) {
+  check('state replay (error)', false, e?.stack || String(e));
+}
+await finish();
