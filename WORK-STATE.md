@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 383. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 384. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -130,10 +130,10 @@ Copy of the Work OS state, version 383. WORK-STATE.md is a copy of the State, wr
 - Step 1 fixes (builder-b 0d9ca69, c1f2520, 15 Dec): the hook now injects Claude Code's own session id (ccSessions) instead of the record id; only those ids can move a session. In re-review. Incident: a temp worktree's node_modules junction removal emptied wos-b/node_modules (repaired with npm ci): builders must never git worktree remove --force a worktree with a junction.
 - Second node_modules wipe (15 Dec): the S1 builder put a node_modules junction in a temp worktree and `git worktree remove --force` followed it, emptying wos-s/node_modules (restored by robocopy). Twice now: builder.md now forbids junctions in temp worktrees (dev fbf5ff9). in temp worktrees (or remove the junction with rmdir first).
 - 8 e2e suites fail on the S1 base without its change (15 Dec): flow-h12, hook-identity, flow-b4, flow-hooks, replay-no-sid (fixed by step 1), discord-v4, activity-all, whats-new. Check each on dev after the step 1 merge; fix or record why.
-- worker/test/hook-context.test.mjs 'warns once per step' and hook-user-prompt 'post gives up after 600 ms' fail now and then under npm run check (timing). Make them deterministic so the gate is quiet.
+- Done 15 Dec (dev f487f2c): the flaky timing tests (hook-context warns once per step, hook-h7 post gives up after 600 ms, wait ack poll) now wait on events, not the clock; 50/50 alone, 10/10 full worker set under load. 'post gives up after 600 ms' fail now and then under npm run check (timing). Make them deterministic so the gate is quiet.
 - Step 1 re-review fixes done on builder-b 2c9668f (15 Dec): 8 findings fixed, 11 suites pass, npm run check 561/0. Third review: change (key-path OAuth no session, 4 e2e broken, rollout order); builder B fixing per Decision v381.
 - S1 review fixes done on builder-s 2c0d9e5 (15 Dec, check 557/0). Rebase on dev after step 1 merges, then one review of the whole S1 diff. whats-new e2e was stale before S1 (43 of 54 ids); now reads lib/whats-new.ts on pinned days (WN_BASE 2026-11-22); gap: entries dated after the pin are never shown by the test.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:88b450a16854a655b5e98c43ab88609d58d1d6d2 -->
+<!-- work-os-copy sha1:9fe95e89aa810e6bfaf7cb48d884e3dd56f25bb8 -->
