@@ -33,11 +33,13 @@ export type SessionState = StateResult & {
 };
 
 /**
- * The state of each row at `now`, loaded with the evidence of the organisation (the worker's list belongs to the row's own
- * person, as a session cannot claim someone else's computer; Needs are read through the scope `s`). Keys are row ids.
+ * The state of each row at `now`, loaded with the evidence of the organisation `org` (an organisation id, or a Scope for
+ * its orgId; no person is needed). The worker's list belongs to the row's own person, as a session cannot claim someone else's computer;
+ * open Needs are read organisation-wide, only to answer whether each given row has one. Keys are row ids.
  * `hours`: how far back the person's other rows of the same Claude session are read to find the one that owns the process.
  */
-export async function state(s: Scope, rows: PresenceDoc[], o: { now?: number; hours?: number } = {}): Promise<Map<string, SessionState>> {
+export async function state(org: string | Scope, rows: PresenceDoc[], o: { now?: number; hours?: number } = {}): Promise<Map<string, SessionState>> {
+  const orgId = typeof org === 'string' ? org : org.orgId;
   const out = new Map<string, SessionState>();
   if (!rows.length) return out;
   const now = o.now ?? Date.now();
@@ -51,7 +53,7 @@ export async function state(s: Scope, rows: PresenceDoc[], o: { now?: number; ho
   const subs = new Map<string, number>();
   if (check.length) {
     // A device counts only for the person who owns it.
-    const devs = await (await orgWide(s.orgId)).devices.find({ $or: check.map(r => ({ _id: r.machine, ownerId: r.userId })), revokedAt: null }, { projection: { claudeSessions: 1 } }).toArray();
+    const devs = await (await orgWide(orgId)).devices.find({ $or: check.map(r => ({ _id: r.machine, ownerId: r.userId })), revokedAt: null }, { projection: { claudeSessions: 1 } }).toArray();
     for (const d of devs) {
       const list = d.claudeSessions;
       if (!list || !listCurrent(list.at, connectedDevice(d._id), now)) continue;
@@ -66,13 +68,13 @@ export async function state(s: Scope, rows: PresenceDoc[], o: { now?: number; ho
   // the project, and including rows the caller cannot read); then the shown rows are judged (claimDaemon).
   const keys = [...new Map(rows.flatMap(r => (ccOf(r) ? [[`${r.userId}:${r.machine}:${ccOf(r)}`, { machine: r.machine, id: ccOf(r), userId: r.userId }] as const] : []))).values()];
   const all = keys.length
-    ? await (await orgWide(s.orgId)).presence
+    ? await (await orgWide(orgId)).presence
         .find({ lastSeen: { $gt: since }, $or: keys.map(({ machine, id, userId }) => ({ machine, userId, $or: [{ ccSession: id }, { session: id }] })) }, { projection: { userId: 1, machine: 1, ccSession: 1, session: 1, endedAt: 1, lastSeen: 1 } })
         .toArray()
     : [];
-  const needs = await openNeedRows(s, rows);
+  const needs = await openNeedRows(orgId, rows);
   for (const { row, daemon, subagents } of claimDaemon(all, rows, says, subs)) {
-    const polling = pollOpen(s.orgId, rowKey(row), now);
+    const polling = pollOpen(orgId, rowKey(row), row.projectId, now);
     const st = presenceState(row, { now, daemon, needs: needs.has(row._id), polling });
     out.set(row._id, { ...st, reachable: reachableOf(st.state, polling), waitingOn: needs.has(row._id), daemon, subagents });
   }
@@ -86,7 +88,7 @@ export async function state(s: Scope, rows: PresenceDoc[], o: { now?: number; ho
 export async function liveRows(s: Scope, filter: Filter<PresenceDoc>, o: { now?: number } = {}): Promise<{ row: PresenceDoc; st: SessionState }[]> {
   const now = o.now ?? Date.now();
   const rows = await (await scoped(s)).presence.find({ $and: [filter, { lastSeen: { $gt: new Date(now - LOAD_HOURS * 3_600_000) } }] }).sort({ lastSeen: -1 }).limit(300).toArray();
-  const sts = await state(s, rows, { now });
+  const sts = await state(s.orgId, rows, { now });
   return rows.flatMap(row => {
     const st = sts.get(row._id);
     return st && st.state !== 'off' ? [{ row, st }] : [];

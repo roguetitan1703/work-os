@@ -145,6 +145,9 @@ export function waitFor(orgId: string, sessionKey: string, ms: number): Promise<
   });
 }
 
+/** A poll belongs to the row of the session on one project (a session on several projects has a row each; only the polled one is reachable now). */
+const pollKey = (orgId: string, sessionKey: string, projectId?: string | null) => `${waitKey(orgId, sessionKey)}|${projectId ?? ''}`;
+
 /** How long a poll that just ended still counts as open: the hook asks again at once after an answer. */
 export const POLL_GRACE_MS = 5_000;
 
@@ -153,8 +156,8 @@ export const POLL_GRACE_MS = 5_000;
  * route's entry, ended in its finally, so it also covers the gaps between the route's loop steps that hub.waiters does not. A second
  * poll for the same key counts separately. Never stored in the database. Returns the function that ends this poll (once).
  */
-export function pollStart(orgId: string, sessionKey: string): () => void {
-  const key = waitKey(orgId, sessionKey);
+export function pollStart(orgId: string, sessionKey: string, projectId?: string | null): () => void {
+  const key = pollKey(orgId, sessionKey, projectId);
   const p = hub.polls.get(key) ?? { open: 0, closedAt: 0 };
   p.open++;
   hub.polls.set(key, p);
@@ -172,8 +175,8 @@ export function pollStart(orgId: string, sessionKey: string): () => void {
 }
 
 /** Is a wait poll open for this session, or was one closed less than POLL_GRACE_MS ago? */
-export function pollOpen(orgId: string, sessionKey: string, now: number = Date.now()): boolean {
-  const p = hub.polls.get(waitKey(orgId, sessionKey));
+export function pollOpen(orgId: string, sessionKey: string, projectId?: string | null, now: number = Date.now()): boolean {
+  const p = hub.polls.get(pollKey(orgId, sessionKey, projectId));
   return !!p && (p.open > 0 || now - p.closedAt < POLL_GRACE_MS);
 }
 

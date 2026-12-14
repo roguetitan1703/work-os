@@ -75,7 +75,9 @@ export async function POST(req: Request): Promise<Response> {
     const end = Date.now() + WAIT_MS;
     let batched = false;
     // A poll is open from here to the answer: state() reads it (lib/session/state.ts), so a row with no activity is idle, and a message to it wakes it now.
-    const endPoll = pollStart(s.orgId, key);
+    const endPoll = pollStart(s.orgId, key, projectId);
+    // The hook has gone (its call timed out or was cut): the poll ends with the request, not when the loop next looks.
+    req.signal.addEventListener('abort', endPoll, { once: true });
     try {
       for (;;) {
         const row = await sessionRow(s, sid, projectId);

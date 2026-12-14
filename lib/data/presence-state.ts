@@ -1,8 +1,8 @@
 import type { PresenceState } from '../db';
 
 // The one function that says what state a session is in (docs/flows/agent-system.md section 11; plan H6 D4).
-// Pure: no database, no server-only import, so tests and the client can use it. The roster (lib/data/roster.ts
-// workerState) calls it; list_sessions (H5) and the brief's alsoHere call it too once they are on this branch.
+// Pure: no database, no server-only import, so tests and the client can use it. state() in
+// lib/session/state.ts calls it with the evidence it loads; the callers still listed in docs/ARCHITECTURE.md (alive row) call it directly.
 //
 // A row that a Claude Code hook reports on has `activity` (state and time of the last event the server accepted):
 //   endedAt, activity off, or the worker daemon reporting the process stopped -> off at once
@@ -67,7 +67,8 @@ export function reachableOf(state: PresenceState, pollOpen: boolean): Reachable 
 
 /**
  * A row with hook protocol 3 or more and no `activity` is idle while alive, never Working (piece D), for every caller.
- * `polling`: a wait for this session is open right now (lib/live.ts pollStart), so a row with no activity is idle and alive.
+ * `polling`: a wait for this session on this row's project is open right now (lib/live.ts pollStart), so the process runs: a row with no
+ * activity is idle and alive, and a worker list saying 'stopped' does not make it off (an end event or endedAt still does).
  */
 export function presenceState(row: StateRow, o: { now: number; daemon?: DaemonSays; needs?: boolean; polling?: boolean }): StateResult {
   const r = judge(row, o);
@@ -82,7 +83,8 @@ function judge(row: StateRow, o: { now: number; daemon?: DaemonSays; needs?: boo
   const daemon = o.daemon ?? 'unknown';
   const a = row.activity ?? null;
   const since = a ? a.at : row.lastSeen;
-  if (row.endedAt || a?.state === 'off' || daemon === 'stopped') return { state: 'off', since };
+  // An open wait for this very session proves its process runs: a worker list saying 'stopped' (it may be a moment behind) does not beat it.
+  if (row.endedAt || a?.state === 'off' || (daemon === 'stopped' && !o.polling)) return { state: 'off', since };
   if (!a) {
     if (o.polling) return o.needs ? { state: 'waiting', why: 'need', since } : { state: 'idle', since };
     const ageMin = (o.now - row.lastSeen.getTime()) / 60_000;
@@ -95,7 +97,7 @@ function judge(row: StateRow, o: { now: number; daemon?: DaemonSays; needs?: boo
   }
   const ageMin = (o.now - a.at.getTime()) / 60_000;
   const quietMin = (o.now - Math.max(a.at.getTime(), row.lastSeen.getTime())) / 60_000;
-  const alive = daemon === 'running' || quietMin <= GONE_MIN;
+  const alive = daemon === 'running' || !!o.polling || quietMin <= GONE_MIN;
   if (a.state === 'waiting') return alive ? { state: 'waiting', why: a.why ?? 'need', since } : { state: 'off', since }; // question: a stop that asked its person (presence.ts recordState)
   if (a.state === 'working') {
     if (ageMin <= WORKING_MIN) return { state: 'working', since };

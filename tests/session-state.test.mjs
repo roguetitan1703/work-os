@@ -17,17 +17,17 @@ test('a real pollStart held open gives reachable now; 6 seconds after it ends, n
   assert.equal(reachableOf('idle', pollOpen('o1', 'u1:s1')), 'now');
   end();
   assert.equal(pollOpen('o1', 'u1:s1'), true, 'closed less than 5 seconds ago still counts');
-  assert.equal(pollOpen('o1', 'u1:s1', Date.now() + 6_000), false);
-  assert.equal(reachableOf('idle', pollOpen('o1', 'u1:s1', Date.now() + 6_000)), 'next-turn');
+  assert.equal(pollOpen('o1', 'u1:s1', undefined, Date.now() + 6_000), false);
+  assert.equal(reachableOf('idle', pollOpen('o1', 'u1:s1', undefined, Date.now() + 6_000)), 'next-turn');
 });
 
 test('a second poll for the same key counts separately; the record is per organization', () => {
   const a = pollStart('o2', 'u1:s2');
   const b = pollStart('o2', 'u1:s2');
   a();
-  assert.equal(pollOpen('o2', 'u1:s2', Date.now() + 60_000), true, 'the second poll is still open');
+  assert.equal(pollOpen('o2', 'u1:s2', undefined, Date.now() + 60_000), true, 'the second poll is still open');
   b();
-  assert.equal(pollOpen('o2', 'u1:s2', Date.now() + 60_000), false);
+  assert.equal(pollOpen('o2', 'u1:s2', undefined, Date.now() + 60_000), false);
   assert.equal(pollOpen('o3', 'u1:s2'), false);
   a(); // ending twice changes nothing
 });
@@ -78,4 +78,37 @@ test('a hook 3 row with no activity is idle for every caller; hook 2 is idle onl
   assert.equal(presenceState({ lastSeen: ago(1), hook: 2 }, { now, polling: true }).state, 'idle');
   assert.equal(presenceState({ lastSeen: ago(1), hook: 2 }, { now, polling: true, needs: true }).state, 'waiting');
   assert.equal(presenceState({ lastSeen: ago(1), endedAt: ago(1) }, { now, polling: true }).state, 'off');
+});
+
+test('a worker list saying stopped does not beat an open wait; an end still does', () => {
+  const idle = { lastSeen: ago(1), activity: { state: 'idle', at: ago(1) }, hook: 4 };
+  assert.equal(presenceState(idle, { now, daemon: 'stopped' }).state, 'off');
+  assert.equal(presenceState(idle, { now, daemon: 'stopped', polling: true }).state, 'idle', 'a hook row');
+  assert.equal(presenceState({ lastSeen: ago(1), hook: 2 }, { now, daemon: 'stopped', polling: true }).state, 'idle', 'a row with no activity');
+  assert.equal(presenceState({ ...idle, activity: { state: 'off', at: ago(1) } }, { now, daemon: 'stopped', polling: true }).state, 'off', 'an end event');
+  assert.equal(presenceState({ ...idle, endedAt: ago(1) }, { now, daemon: 'stopped', polling: true }).state, 'off', 'endedAt');
+});
+
+test('a poll belongs to the row on its project: the same session on another project is not polled', () => {
+  const end = pollStart('o4', 'u1:s4', 'projA');
+  assert.equal(pollOpen('o4', 'u1:s4', 'projA'), true);
+  assert.equal(pollOpen('o4', 'u1:s4', 'projB'), false);
+  assert.equal(pollOpen('o4', 'u1:s4', null), false);
+  end();
+  const none = pollStart('o4', 'u1:s5');
+  assert.equal(pollOpen('o4', 'u1:s5', null), true, 'a session with no project');
+  assert.equal(pollOpen('o4', 'u1:s5', undefined), true);
+  assert.equal(pollOpen('o4', 'u1:s5', 'projA'), false);
+  none();
+});
+
+test('state() takes only an organisation id: no person scope is needed (S2/S9 callers hold none)', async () => {
+  // state() loads from the database (covered by tests/e2e/state-replay.mjs); here its signature and its Needs read are pinned.
+  const src = (await import('node:fs')).readFileSync(new URL('../lib/session/state.ts', import.meta.url), 'utf8');
+  assert.match(src, /export async function state\(org: string \| Scope,/);
+  assert.match(src, /openNeedRows\(orgId, rows\)/);
+  assert.doesNotMatch(src, /openNeedRows\(s,/, 'Needs are read for the organisation, not through a person scope');
+  const needs = (await import('node:fs')).readFileSync(new URL('../lib/data/roster-needs.ts', import.meta.url), 'utf8');
+  assert.match(needs, /openNeedRows\(orgId: string,/);
+  assert.match(needs, /orgWide\(orgId\)/);
 });
