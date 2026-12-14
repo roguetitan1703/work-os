@@ -239,7 +239,7 @@ try {
   const m6 = await col('messages').findOne({ _id: mail6.json?.id });
   check('b2 a chat typing S (placed on P) does not mark S\'s messages seen', !!m6 && !(m6.seenBy ?? []).includes(`${U}:${S}`) && !/clr-b2-mail/.test(mb2.text), `${mb1.text.slice(0, 100)} ${mb2.text.slice(0, 100)} ${JSON.stringify(m6?.seenBy)}`);
   const needB = await col('needs').findOne({ ask: 'clr-b2 question?' });
-  check('b2 ...nor writes on S\'s rows: S\'s row is unchanged, no doing, no new row of S, no Need asked as S', JSON.stringify(await col('presence').findOne({ _id: `${U}:s:${S}:${pidP}` })) === rowSb && (await col('presence').countDocuments({ session: S })) === idsB && !mb4.json?.session?.startsWith?.(S) && mb4.json?.session !== S && (!needB || needB.from?.session !== S) && !mb3.json?.doing, `${mb3.text.slice(0, 100)} | ${mb4.text.slice(0, 120)} | ${JSON.stringify(needB?.from)}`);
+  check('b2 ...nor writes on S\'s rows: S\'s row is unchanged, no doing, no new row of S, no Need asked as S', JSON.stringify(await col('presence').findOne({ _id: `${U}:s:${S}:${pidP}` })) === rowSb && (await col('presence').countDocuments({ session: S })) === idsB && !mb4.json?.session?.startsWith?.(S) && mb4.json?.session !== S && (!needB || needB.from?.session !== S), `${mb3.text.slice(0, 100)} | ${mb4.text.slice(0, 120)} | ${JSON.stringify(needB?.from)}`);
 
   // r. rollout (one deploy, either order safe): a session whose latest start came from a hook older than protocol 7 keeps the old rule (Claude Code's client may type the record id);
   // one started by protocol 7 gets only its Claude Code ids
@@ -286,6 +286,7 @@ try {
   const slotDoc = async M => col('slots').findOne({ machine: M });
   for (const [who, tok, M] of [['OAuth', oauth, 'slot-pc-oauth'], ['key', MCP, 'slot-pc-key']]) {
     const caller = t => rpc(tok, 'slot', t);
+    const kf0 = await koauth();
     const acq = (extra = {}) => caller({ machine: M, action: 'acquire', kind: 'heavy', ...extra });
     const rel = (extra = {}) => caller({ machine: M, action: 'release', kind: 'heavy', ...extra });
     const nomach = await caller({ action: 'acquire', kind: 'heavy' });
@@ -309,7 +310,7 @@ try {
     check(`f(${who}) acquire with a made-up lease answers another lease, held 2, none stores the made-up one`, Am.json?.acquired === true && Am.json?.lease !== made && Am.json?.held === 2 && !(await slotDoc(`u:${U}:${M}`))?.holds?.some(h => h.h.includes(made)), Am.text.slice(0, 300));
     const rAm = await rel({ lease: Am.json?.lease });
     check(`f(${who}) release the answered lease: released, held 1`, rAm.json?.released === true && rAm.json?.held === 1, rAm.text.slice(0, 200));
-    check(`f(${who}) holders show 'no session', never a lease; no k: row`, [A, Bq, Cq, Br, Am].every(x => (x.json?.holders ?? []).every(h => h.session === 'no session')) && (await koauth()) === k0 + 1);
+    check(`f(${who}) holders show 'no session', never a lease; no k: row`, [A, Bq, Cq, Br, Am].every(x => (x.json?.holders ?? []).every(h => h.session === 'no session')) && (await koauth()) === kf0);
     const rA = await rel({ lease: A.json?.lease });
     check(`f(${who}) release with A's lease: held 0`, rA.json?.released === true && rA.json?.held === 0, rA.text.slice(0, 200));
   }

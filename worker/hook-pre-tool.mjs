@@ -155,15 +155,17 @@ function onWorkOsServer(input) {
 /**
  * The session id the Work OS server must see on this call: an updatedInput (the call's own arguments with `session` set), or null.
  * Claude Code over OAuth carries no session id, so the hook puts Claude Code's own session id (input.session_id, which the server matches to the
- * record's ccSessions) into every call of a main session, whatever the model typed (a session the marker has no `wos` for gets it only when
- * the model typed one: another session's id readable from ~/.claude/projects must never pass through). A subagent's typed session is blanked (it has no session of its own), and its `slot` call
+ * record's ccSessions) into every call of a main session, whatever the model typed, but only when the marker says the server is new (`ccIds`, from the
+ * start answer: an old server would file that id as a new session; the model's typed record id goes as typed there). Another session's id readable from
+ * ~/.claude/projects never passes through: it is always the call's own session_id. A subagent's typed session is blanked (it has no session of its own), and its `slot` call
  * gets `parent`: the parent's id (the marker is the parent's), from which the server takes the computer. Never throws.
  */
 export function sessionInput(input) {
   try {
     if (isDispatched(input) || !workOsToolOf(input.tool_name) || !onWorkOsServer(input)) return null;
     const ti = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
-    const wos = readMarker(input.session_id)?.wos;
+    const marker = readMarker(input.session_id);
+    const wos = marker?.wos;
     if (input.agent_id) {
       const out = { ...ti };
       let changed = false;
@@ -175,8 +177,8 @@ export function sessionInput(input) {
     // moves a session only for an id it matches to the record's ccSessions, so a record id typed by a model never moves another session.
     const own = typeof input.session_id === 'string' ? input.session_id : '';
     if (!own || ti.session === own) return null;
-    const typed = typeof ti.session === 'string' && ti.session !== '';
-    if ((typeof wos !== 'string' || !wos) && !typed) return null; // nothing typed and no record id known: the call goes as it is (the server finds no session)
+    // Only a server that said it is new (the start answer's ccIds, kept in the marker) matches that id; an old one would file it as a new session, and it still accepts the record id a model typed.
+    if (marker?.ccIds !== true) return null;
     return { ...ti, session: own };
   } catch { return null; }
 }

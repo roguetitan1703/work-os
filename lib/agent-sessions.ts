@@ -68,6 +68,26 @@ export async function findIdentity(s: Scope, deviceId: string, o: { ccSession?: 
 }
 
 /**
+ * Makes a session record (one person, one computer, one Claude Code session), or joins the one a start that raced this one made. The one way a
+ * record is made: the hook's sign-in with a device key (createAgentSession below) and the hook's start by a static key (start_work, no worker)
+ * both come here. `host`: the computer's name as the hook reports it.
+ */
+export async function insertIdentity(s: Scope, deviceId: string, projectId: string | null, o: { id: string; ccSession?: string; proc?: AgentProc; dispatched?: { taskId: string; ref: number } | null; host?: string }): Promise<AgentIdentityDoc> {
+  const c = await collections(); // scope-ok: session records: written for the verified caller's own person and organization
+  const now = new Date();
+  const rec: AgentIdentityDoc = { _id: o.id, orgId: s.orgId, ownerId: s.userId, deviceId, ccSessions: o.ccSession ? [o.ccSession] : [], projectId, ...(o.host ? { host: o.host } : {}), ...(o.proc ? { proc: o.proc } : {}), createdAt: now, lastSeen: now, ...(o.dispatched ? { dispatched: o.dispatched } : {}) };
+  try {
+    await c.agentIdentities.insertOne(rec);
+    return rec;
+  } catch (e) {
+    if (!isDup(e) || !o.ccSession) throw e;
+    const found = await findIdentity(s, deviceId, { ccSession: o.ccSession });
+    if (!found) throw e;
+    return found;
+  }
+}
+
+/**
  * A new token for a session of one computer, made with `deviceKey` (its hash is kept on the row and must still be the computer's key
  * when the token is used). With `identity` it is another key to that session; without, it makes the session (its id is the token's
  * `_id`) and its record; a start that races another for the same Claude Code session joins the record that won. Returns the token in
@@ -78,18 +98,7 @@ export async function createAgentSession(s: Scope, deviceId: string, projectId: 
   const hash = sha256(token);
   const now = new Date();
   const c = await collections(); // scope-ok: session tokens and records: written for the verified device's owner and organization
-  let identity = o.identity ?? null;
-  if (!identity) {
-    const rec: AgentIdentityDoc = { _id: idOf(hash), orgId: s.orgId, ownerId: s.userId, deviceId, ccSessions: o.ccSession ? [o.ccSession] : [], projectId, ...(o.proc ? { proc: o.proc } : {}), createdAt: now, lastSeen: now, ...(o.dispatched ? { dispatched: o.dispatched } : {}) };
-    try {
-      await c.agentIdentities.insertOne(rec);
-      identity = rec;
-    } catch (e) {
-      if (!isDup(e) || !o.ccSession) throw e;
-      identity = await findIdentity(s, deviceId, { ccSession: o.ccSession });
-      if (!identity) throw e;
-    }
-  }
+  const identity = o.identity ?? (await insertIdentity(s, deviceId, projectId, { id: idOf(hash), ccSession: o.ccSession, proc: o.proc, dispatched: o.dispatched }));
   const doc: AgentSessionDoc = { _id: idOf(hash), hash, sessionId: identity._id, keyHash: sha256(deviceKey), deviceId, orgId: s.orgId, ownerId: s.userId, projectId, ...(o.ccSession ? { ccSession: o.ccSession } : {}), createdAt: now, expiresAt: new Date(now.getTime() + tokenTtlMs()), ...(o.dispatched ? { dispatched: o.dispatched } : {}) };
   await c.agentSessions.insertOne(doc);
   return { token, id: identity._id, expiresAt: doc.expiresAt, identity };

@@ -26,6 +26,8 @@ export type RequestContext = {
   keyRow?: boolean;
   /** The caller's own session record, when the call's session is one (lib/session/resolve.ts): its device is the computer of a slot. */
   identity?: AgentIdentityDoc;
+  /** The Work OS hook's start by a static key (no worker): its Claude Code session id has no record yet, so start_work makes it (lib/session/resolve.ts). */
+  hookKeyStart?: boolean;
   /** Claude Code over OAuth that Work OS could not match to a hook session: start_work makes it a row of its own. */
   unlinked?: boolean;
   /** The session id, else the key id, of the MCP call: stamped on what it creates (tasks, State lines) so the "for you" line can skip a session's own items. */

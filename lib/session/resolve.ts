@@ -2,7 +2,7 @@ import 'server-only';
 import { collections, type AgentIdentityDoc } from '../db';
 import { isOauthCode } from '../data/presence';
 import { scoped, type Scope } from '../scope';
-import { sessionHeader } from '../request-context';
+import { requestContext, sessionHeader } from '../request-context';
 import type { Caller } from '../mcp/policy';
 import { noIdAnswer } from './no-id';
 
@@ -10,9 +10,12 @@ import { noIdAnswer } from './no-id';
 // hook (worker/hook-pre-tool.mjs sessionInput) puts the session's own id into every Work OS call, so the server never guesses. Rules:
 //   given id   Claude Code's client, or a static key that is not a dispatched run: the session record it names, but only by one of the record's
 //              Claude Code session ids (what the hook injects, worker/hook-pre-tool.mjs sessionInput): that call is the session's own and may move it.
-//              A record id (the one the hook prints, so a model can type it) never names the record: for every caller, a static key included, it counts
-//              as no id (the key's own row, or no session), so it never moves, closes or writes onto that session's rows. From Claude Code's client
-//              only, an unlinked row of that id (how: 'unlinked'); any other unknown id counts as no id. Any other caller keeps its id as before.
+//              A record id (the one the hook prints, so a model can type it) never names the record: for every caller, a static key and a chat
+//              included, it counts as no id (the key's own row, the chat's connector row, or no session), so it never moves, closes, reads or writes
+//              onto that session's rows. One exception, for the rollout (docs/ops/setup-pc.md): Claude Code's client typing the record id of a session
+//              whose latest start came from a hook older than HOOK_INJECTS (an old hook injects nothing, the model types the id from the brief) is
+//              accepted as before. From Claude Code's client only, an unlinked row of that id (how: 'unlinked'); any other unknown id counts as no id.
+//              A dispatched run and another OAuth app's unknown id keep their id as before.
 //   no id      a static key, another OAuth app or a dispatched run: as before. A claude.ai chat: its connector's session.
 //              Claude Code's client: start_work gets a row of its own that is never Working (unlinked); any other tool has no session (noKey):
 //              no row, no for-you line, no Now hold, and the tools addressed to a session refuse.
@@ -27,9 +30,22 @@ export type Resolved = {
   noKey?: true;
   /** A call with no usable id that keeps the row of its key (a chat, another OAuth app): start_work hands it no session id. */
   keyRow?: true;
+  /** The hook's own call by a static key (it sent the hook header) with a Claude Code session id that has no record: start_work makes the record (ccSessions [id]). */
+  hookKeyStart?: true;
 };
 
 const SEEN_MS = 7 * 86_400_000;
+/** Claude Code's own session id: a UUID. */
+const CC_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The first hook protocol that puts Claude Code's own session id into every Work OS call (and only when the start answer says the server is new, `ccIds`). An older hook injects nothing. */
+export const HOOK_INJECTS = 7;
+
+/** Did this session's latest start come from a hook that injects its Claude Code id? A session with no hook row counts as an older one (its model typed the id). */
+async function startedByInjector(s: Scope, rec: AgentIdentityDoc): Promise<boolean> {
+  const row = await (await scoped(s)).presence.findOne({ userId: s.userId, session: rec._id, hook: { $exists: true } }, { sort: { lastSeen: -1 }, projection: { hook: 1 } });
+  return (row?.hook ?? 0) >= HOOK_INJECTS;
+}
 
 /**
  * The session record a given id names, when it is one of this person's in this organization: by record id, else by one of its Claude Code
@@ -48,13 +64,18 @@ export async function resolveCallerSession(s: Scope, caller: Pick<Caller, 'agent
   const code = isOauthCode(caller);
   const oauth = !!caller.keyId?.startsWith('oauth_');
   if (given) {
-    if (code || (!oauth && !caller.dispatched)) {
+    if (code || !caller.dispatched) {
       const identity = await identityOf(s, given);
-      if (identity?.ccSessions.includes(given)) return { sid: identity._id, how: 'given', identity };
-      // A record id that is not one of its Claude Code session ids is no id for any caller: a model typed it, so it never reaches that session's rows.
-      if (identity && !code) return noIdAnswer({ oauth, code, dispatched: !!caller.dispatched, chat: caller.agent === 'claude' }, toolName);
+      const byCc = !!identity?.ccSessions.includes(given);
+      if (identity && byCc && (code || !oauth)) return { sid: identity._id, how: 'given', identity };
+      if (identity && !byCc) {
+        // The rollout: a session started by a hook older than the one that injects keeps the old rule for Claude Code's client (a typed record id is accepted).
+        if (code && !(await startedByInjector(s, identity))) return { sid: identity._id, how: 'given', identity };
+        // Otherwise a record id is no id for any caller: a model typed it, so it never reaches that session's rows.
+        if (!code) return noIdAnswer({ oauth, code, dispatched: !!caller.dispatched, chat: caller.agent === 'claude' }, toolName);
+      }
     }
-    if (!code) return { sid: given, how: 'given' }; // a static key with no record, a dispatched run, another OAuth app, a chat: as before
+    if (!code) return { sid: given, how: 'given', ...(!oauth && !caller.dispatched && requestContext().hook !== undefined && CC_ID_RE.test(given) ? { hookKeyStart: true as const } : {}) }; // a static key with no record, a dispatched run, another OAuth app, a chat: as before
     // Claude Code's client, no record: accepted only when it names an unlinked row, so a later start_work on it stays unlinked. Any other row is never adopted.
     const seen = await (await scoped(s)).presence.findOne({ userId: s.userId, session: given, unlinked: true, lastSeen: { $gt: new Date(Date.now() - SEEN_MS) } }, { projection: { _id: 1 } });
     if (seen) return { sid: given, how: 'unlinked' };
