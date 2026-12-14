@@ -2,6 +2,8 @@
 
 22 Nov 2026. Groundwork is the revamp and fixing of the Work OS codebase: migration M2 to M5 plus the enforcement of the rules. This is Fable's final plan v7.1, also Work OS note c16322f6f8. Build it in order, S1 to S10. Its step 0 is the step-1 fix in [groundwork-step-1-fix.md](groundwork-step-1-fix.md).
 
+Plan review: build. v7 had its final review (note cbbfb35df4), whose fixes are build instructions; Fable's v7.1 is the final plan, and Om closed plan rounds on 22 Nov (Decision "planning closed"). Each step still gets one independent diff review before its merge. Recorded by the lead, 14 Dec, when Groundwork resumed on Om's go.
+
 PLAN v7.1: migration M2 to M5 (by the author of audit 5e073d193f). The last planning round: plan v7 with its final review (note cbbfb35df4) settled, and the core idea checked against every reader in the code. Nothing was changed: no files in the repo, no commits, no Work OS writes.
 
 ANSWER IN SHORT
