@@ -13,6 +13,7 @@
 // {project: Q}: B stays on P, its rows stay open; 13 an unlinked row never stores a typed computer name, even one that is a real device's name;
 // 14 start_work {link, path} by a placed session moves it like the no-link call (no "moves at its next start" answer).
 // 15 a hook start of a session with no folder key on its record or rows (an old record) enters the folder: the folder's project wins.
+// Third review: 16 a session that started in an unfiled folder U (no project), placed on P by start_work, keeps P when U is linked to Q and a compaction starts in U.
 // Seed profile: none.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -81,7 +82,7 @@ try {
   };
 
   const call = async (url, cred, body = {}) => {
-    const r = await fetch(B + url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', 'x-work-os-hook': '5', ...(cred ? { authorization: `Bearer ${cred}` } : {}) }, body: JSON.stringify(body) });
+    const r = await fetch(B + url, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', 'x-work-os-hook': '7', ...(cred ? { authorization: `Bearer ${cred}` } : {}) }, body: JSON.stringify(body) });
     const text = await r.text();
     let json = null;
     try { json = JSON.parse(text); } catch { /* not JSON */ }
@@ -295,6 +296,22 @@ try {
     await rawDb.collection('presence').updateMany({ session: sid15 }, { $unset: { folderKey: '' } });
     const r = await call('/api/agent/start', pc.key, { folders: ['rpf11'], path: 'C:/code/rpf11', ccSession: C15, source: 'compact', machine: PC });
     check('15: with no folder key on the record or any row, the start enters the folder: the folder\'s project (Q) wins', r.status === 200 && (await rawDb.collection('agentIdentities').findOne({ _id: sid15 }))?.projectId === qid && !r.json?.elsewhere, `${r.status} ${r.text.slice(0, 160)}`);
+  });
+
+  // 16. A session that started in an unfiled folder U (no project: noProjectStart) and was placed on P by start_work keeps P when U is linked to Q later and a compaction starts there:
+  // the folder key of that start is on its record (it did not enter U's new project; Option A).
+  await safe('check 16', async () => {
+    await rawDb.collection('workerFolders').insertOne({ _id: `${pc.id}:rpf16`, deviceId: pc.id, folderId: 'rpf16', name: 'C:/code/rpf16', git: false, projectId: null, linkedAt: null, seenAt: new Date(), missing: false, orgId: ME.orgId, ownerId: ME.userId });
+    const C16 = randomUUID();
+    const st = await call('/api/agent/start', pc.key, { folders: ['rpf16'], path: 'C:/code/rpf16', ccSession: C16, source: 'startup', machine: PC });
+    const sid16 = st.json?.session;
+    check('16: setup: a start in the unfiled folder U is unfiled, and its record keeps the folder key', st.status === 200 && st.json?.unfiled === true && !!sid16 && !!(await rawDb.collection('agentIdentities').findOne({ _id: sid16 }))?.folderKey, `${st.status} ${st.text.slice(0, 160)}`);
+    const pl = await oauthCall('start_work', { project: P, path: 'C:/code/rpf16', label: 'placed 16', session: C16 });
+    check('16: setup: start_work placed it on P', !pl.isError && (await rawDb.collection('agentIdentities').findOne({ _id: sid16 }))?.projectId === pid, pl.text.slice(0, 160));
+    await rawDb.collection('workerFolders').updateOne({ _id: `${pc.id}:rpf16` }, { $set: { projectId: qid, linkedAt: new Date() } });
+    const r = await call('/api/agent/start', pc.key, { folders: ['rpf16'], path: 'C:/code/rpf16', ccSession: C16, source: 'compact', machine: PC });
+    const rows = (await hookRows(C16)).filter(open);
+    check('16: a compaction in U, now linked to Q, leaves the session on P (a brief for P, record on P, one open row, on P)', r.status === 200 && r.json?.elsewhere === true && (await rawDb.collection('agentIdentities').findOne({ _id: sid16 }))?.projectId === pid && rows.length === 1 && rows[0].projectId === pid, `${r.status} ${r.text.slice(0, 160)} rows=${JSON.stringify(rows.map(x => x.projectId))}`);
   });
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

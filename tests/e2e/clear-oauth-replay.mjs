@@ -78,8 +78,8 @@ async function oauthToken(browser) {
 }
 
 // ---- the hook ----
-const hook = async (path, cred, body = {}) => {
-  const r = await fetch(B + path, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', authorization: `Bearer ${cred}`, 'x-work-os-hook': '5' }, body: JSON.stringify(body) });
+const hook = async (path, cred, body = {}, protocol = '7') => {
+  const r = await fetch(B + path, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', authorization: `Bearer ${cred}`, 'x-work-os-hook': protocol }, body: JSON.stringify(body) });
   const text = await r.text();
   let json = null;
   try { json = JSON.parse(text); } catch { /* not JSON */ }
@@ -227,6 +227,38 @@ try {
   const rb = await col('presence').find({ session: S2, projectId: pidP }).toArray();
   check('b a chat typing S2 (the record id) or C2 (its Claude Code id) is not placed and gets no record facts', !wb.isError && !wb2.isError && !rb.some(x => x.model === 'hook-model-1' && !x.endedAt) && (await col('agentIdentities').findOne({ _id: S2 }))?.projectId == null, `${wb.text.slice(0, 100)} ${wb2.text.slice(0, 100)} ${JSON.stringify(rb.map(x => [x.model, x.endedAt]))}`);
 
+  // b2 (a chat typing a session's record id acts as no one): S is placed on P and has mail; the chat typing S neither reads it, nor writes onto S's rows
+  const mail6 = await rpc(MCP, 'send_message', { project: P, kind: 'fyi', body: 'clr-b2-mail', to: S, session: C1 });
+  const rowSb = JSON.stringify(await col('presence').findOne({ _id: `${U}:s:${S}:${pidP}` }));
+  const idsB = await col('presence').countDocuments({ session: S });
+  const mb1 = await oauthCall(chat, 'message_status', { id: mail6.json?.id, status: 'seen', session: S });
+  const mb2 = await oauthCall(chat, 'message_status', { session: S });
+  const mb3 = await oauthCall(chat, 'set_doing', { task: (await must(MCP, 'add_task', { title: 'clr-b2-task', project: P })).created?.ref, session: S });
+  const mb4 = await oauthCall(chat, 'start_work', { project: P, session: S, model: 'chat-typed-model', label: 'chat typed label' });
+  const mb5 = await oauthCall(chat, 'ask', { project: P, kind: 'question', ask: 'clr-b2 question?', session: S });
+  const m6 = await col('messages').findOne({ _id: mail6.json?.id });
+  check('b2 a chat typing S (placed on P) does not mark S\'s messages seen', !!m6 && !(m6.seenBy ?? []).includes(`${U}:${S}`) && !/clr-b2-mail/.test(mb2.text), `${mb1.text.slice(0, 100)} ${mb2.text.slice(0, 100)} ${JSON.stringify(m6?.seenBy)}`);
+  const needB = await col('needs').findOne({ ask: 'clr-b2 question?' });
+  check('b2 ...nor writes on S\'s rows: S\'s row is unchanged, no doing, no new row of S, no Need asked as S', JSON.stringify(await col('presence').findOne({ _id: `${U}:s:${S}:${pidP}` })) === rowSb && (await col('presence').countDocuments({ session: S })) === idsB && !mb4.json?.session?.startsWith?.(S) && mb4.json?.session !== S && (!needB || needB.from?.session !== S) && !mb3.json?.doing, `${mb3.text.slice(0, 100)} | ${mb4.text.slice(0, 120)} | ${JSON.stringify(needB?.from)}`);
+
+  // r. rollout (one deploy, either order safe): a session whose latest start came from a hook older than protocol 7 keeps the old rule (Claude Code's client may type the record id);
+  // one started by protocol 7 gets only its Claude Code ids
+  const CO = uid();
+  const sOld = await hook('/api/agent/start', dev.key, { ...unfiledBody(CO, 'clrFoldA', 7011), folders: ['clrFoldA'] }, '6');
+  const SO = (await col('agentIdentities').findOne({ ownerId: U, deviceId: dev.id, ccSessions: CO }))?._id;
+  check('r setup: a protocol 6 hook start made a record', sOld.status === 200 && !!SO && (await col('presence').findOne({ session: SO }))?.hook === 6, sOld.text.slice(0, 160));
+  const rOld = await oauthCall(oauth, 'start_work', { project: P, session: SO, model: 'typed-old' });
+  const rowOld = await col('presence').findOne({ _id: `${U}:s:${SO}:${pidP}` });
+  check('r protocol 6 session + a typed record id over OAuth: accepted as before (that session\'s row, the hook\'s facts)', !rOld.isError && rOld.json?.session === SO && rowOld?.model === 'hook-model-1' && rowOld?.machine === dev.id, `${rOld.text.slice(0, 160)} ${JSON.stringify([rowOld?.model, rowOld?.machine])}`);
+  const CN = uid();
+  const sNew = await hook('/api/agent/start', dev.key, { ...unfiledBody(CN, 'clrFoldA', 7012), folders: ['clrFoldA'] }, '7');
+  const SN = (await col('agentIdentities').findOne({ ownerId: U, deviceId: dev.id, ccSessions: CN }))?._id;
+  const rNew = await oauthCall(oauth, 'start_work', { project: P, session: SN, model: 'typed-new' });
+  const rowNew = await col('presence').findOne({ _id: `${U}:s:${SN}:${pidP}` });
+  check('r protocol 7 session + a typed record id over OAuth: no id (a row of its own, never Working; the session\'s row untouched)', sNew.status === 200 && !!SN && !rNew.isError && rNew.json?.session !== SN && !(await col('presence').findOne({ session: SN, model: 'typed-new' })) && rowNew?.model === 'hook-model-1', `${rNew.text.slice(0, 160)} ${JSON.stringify(rowNew && [rowNew.model, rowNew.endedAt])}`);
+  const rNew2 = await oauthCall(oauth, 'start_work', { project: P, session: CN });
+  check('r ...and its Claude Code id still names it', !rNew2.isError && rNew2.json?.session === SN, rNew2.text.slice(0, 160));
+
   // c. link + path with typed machine 'Victus' files the path under the record's host
   const CC = uid();
   const s3 = await hook('/api/agent/start', dev.key, { ...unfiledBody(CC, 'clrFoldC', 7003), folders: [] });
@@ -340,12 +372,17 @@ try {
   const mh = await rpc(MCP, 'message_status', { session: R });
   check('h the same static key with session R still reads R\'s mail', !mh.isError, mh.text.slice(0, 160));
 
-  // k. the hook's key path (WORK_OS_KEY, no worker record): start_work carries Claude Code's own session id, and every later call carries the same id (what the hook injects), so set_doing lands on the start's row
+  // k. the hook's key path (WORK_OS_KEY, no worker): the hook's start_work (protocol 7, the header it sends) carries Claude Code's own session id and makes the session's record
+  // (ccSessions [CK]); every later call carries the same id, over the static key or over OAuth (the PC's OAuth MCP entry, the real setup), so set_doing lands on the start's row
   const CK = uid();
-  const wk = await rpc(MCP, 'start_work', { project: P, session: CK });
-  const dk = await rpc(MCP, 'set_doing', { task: tref, session: CK });
-  const rowsK = await col('presence').find({ userId: U, session: CK, doing: { $exists: true }, endedAt: { $exists: false } }).toArray();
-  check('k a key-path start_work with the Claude Code id, then set_doing with it: one session, the doing on the start\'s row', !wk.isError && wk.json?.session === CK && !dk.isError && rowsK.length === 1 && rowsK[0].projectId === pidP, `${wk.text.slice(0, 100)} ${dk.text.slice(0, 100)} ${JSON.stringify(rowsK.map(r => r._id))}`);
+  const wk = await rpc(MCP, 'start_work', { project: P, session: CK }, { 'x-work-os-hook': '7' });
+  const recK = await col('agentIdentities').findOne({ ownerId: U, ccSessions: CK });
+  const dk = await oauthCall(oauth, 'set_doing', { task: tref, session: CK });
+  const rowsK = await col('presence').find({ userId: U, doing: { $exists: true }, endedAt: { $exists: false }, session: recK?._id ?? 'none' }).toArray();
+  check('k a key-path hook start_work makes the session record (ccSessions [CK]) and answers its id', !wk.isError && !!recK && wk.json?.session === recK._id && recK.projectId === pidP, `${wk.text.slice(0, 100)} ${JSON.stringify(recK)}`);
+  check('k then set_doing over OAuth with the Claude Code id: one session, the doing on the start\'s row, no No session id', !dk.isError && !/No session id/.test(dk.text) && rowsK.length === 1 && rowsK[0].projectId === pidP, `${dk.text.slice(0, 120)} ${JSON.stringify(rowsK.map(r => r._id))}`);
+  const dk2 = await rpc(MCP, 'set_doing', { task: tref, session: CK });
+  check('k and the same id over the static key reaches the same row', !dk2.isError, dk2.text.slice(0, 120));
 
   // i. State writes from a noKey call
   const stOf = async () => (await must(MCP, 'get_state', { project: P })).version;
