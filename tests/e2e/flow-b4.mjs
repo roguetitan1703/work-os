@@ -147,7 +147,7 @@ check('needs: the ask went through', !needR.isError, needR.text.slice(0, 200));
 const dry3 = await cron('&dry=1' + at('2026-11-24T05:00:00Z'));
 const t3 = (dry3.preview ?? []).join('\n');
 const i3 = ['Needs you', 'Today'].map(h => t3.indexOf(h));
-check('needs: "Needs you" is the first section of the digest, above Today, with its project and the buttons hint', i3[0] >= 0 && i3[1] > i3[0] && /B4 Alpha: B4 may I ship/.test(t3) && /\/today#need-/.test(t3) && /buttons below/.test(t3), t3.slice(0, 500));
+check('needs: "Needs you" is the first section of the digest, above Today, with its project (the buttons hint went with the Need buttons, 9cc6682)', i3[0] >= 0 && i3[1] > i3[0] && /B4 Alpha: B4 may I ship/.test(t3) && /\/today#need-/.test(t3), t3.slice(0, 500));
 await cron(at('2026-11-24T05:00:00Z'));
 const row3 = await rawDb.collection('notifications').findOne({ userId: ME.userId, kind: 'digest' }, { sort: { createdAt: -1 } });
 check('needs: the digest summary counts it', /1 needs? you/.test(row3?.body ?? ''), JSON.stringify(row3?.body));
