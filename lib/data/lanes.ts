@@ -1,5 +1,5 @@
 import type { PresenceState, StateLine } from '../db';
-import { GONE_MIN, presenceState, type StateRow } from './presence-state';
+import { presenceState, type StateRow } from './presence-state';
 
 // Lanes (R7, plan note 666b20a6e9 Step 0): pure helpers, no database. The Now holder and held lines build on these.
 
@@ -20,32 +20,31 @@ export type LaneRow = StateRow & {
 
 type Needs = { needs?: boolean };
 
-/** Busy: working, or waiting at a permission prompt (both block a take-over). */
-export function busy(row: StateRow, now: number, o: Needs = {}): boolean {
-  const s = presenceState(row, { now, needs: o.needs });
-  return s.state === 'working' || (s.state === 'waiting' && s.why === 'prompt');
+/** A judged state as the rules need it (lib/session/state.ts answers it; this file judges nothing itself). `gone`: off for 30 minutes or more. */
+export type Judged = { state: PresenceState; why?: 'need' | 'prompt' | 'question'; gone?: boolean };
+
+/** Busy: working, or waiting at a permission prompt (both block a take-over). A pure test of a judged state (Groundwork S7): never of a row. */
+export function busy(st: Pick<Judged, 'state' | 'why'>): boolean {
+  return st.state === 'working' || (st.state === 'waiting' && st.why === 'prompt');
 }
 
 /**
- * Who holds a Next line: a live session whose `doing` is the line's task ref comes first, else `line.hold`
- * unless that session is off for 30 minutes or more (or has no row). Returns the presence row key, or null.
- * `refOf(row)` gives the task ref a row is on.
+ * Who holds a Next line: a session whose `doing` is the line's task ref comes first (while it is not off), else `line.hold` while that
+ * session is not gone (off for 30 minutes or more). A hold whose key has no row among the rows is gone. The rows are judged (`st`, from state()).
+ * Returns the row, or null. `refOf(row)` gives the task ref a row is on.
  */
-export function lineHolder<R extends StateRow & { key: string }>(
+export function lineHolder<R extends { key: string; st: Judged }>(
   line: Pick<StateLine, 'ref' | 'hold'>,
-  liveRows: R[],
+  rows: R[],
   refOf: (row: R) => number | undefined,
-  now: number = Date.now(),
 ): R | null {
   if (line.ref != null) {
-    const doer = liveRows.find(r => refOf(r) === line.ref && presenceState(r, { now }).state !== 'off');
+    const doer = rows.find(r => refOf(r) === line.ref && r.st.state !== 'off');
     if (doer) return doer;
   }
   if (!line.hold) return null;
-  const held = liveRows.find(r => r.key === line.hold!.key);
-  if (!held) return null;
-  const s = presenceState(held, { now });
-  if (s.state === 'off' && (now - s.since.getTime()) / 60_000 >= GONE_MIN) return null;
+  const held = rows.find(r => r.key === line.hold!.key);
+  if (!held || held.st.gone) return null;
   return held;
 }
 
@@ -90,10 +89,11 @@ export function nowHeldText(h: { label: string; person: string; state: string; a
   return `Now is held by "${h.label}" (${h.person}, ${h.state}, ${ago(h.at, now)}). Nothing was written. Keep your lane instead: set_doing your task, log_progress, add_next or add_decision. Now passes to you once that session is not working, or your person changes it in the app.`;
 }
 
-/** A Next line is held by someone else. `nowHolder` is the Now holder's label. */
-export function lineHeldText(l: { id: string; text: string; label: string; state: string; ref?: number; nowHolder?: string }): string {
+/** A Next line is held by someone else. `nowHolder` is the Now holder's label when it is in force; `nowGone` the label of a Now holder that is gone (it can edit nothing: Now is free to take). */
+export function lineHeldText(l: { id: string; text: string; label: string; state: string; ref?: number; nowHolder?: string; nowGone?: string }): string {
   const text = l.text.length > 60 ? `${l.text.slice(0, 60)}…` : l.text;
   const on = l.ref != null ? `, on #${l.ref}` : '';
+  if (l.nowGone) return `Next line ${l.id} "${text}" is held by "${l.label}" (${l.state}${on}). Nothing was written. That session or a person in the app can finish or edit it. Now is free to take (its holder "${l.nowGone}" is gone): take it with set_now to edit the line, or add_next a new line, or send_message "${l.label}".`;
   const holder = l.nowHolder ? `the Now holder "${l.nowHolder}"` : 'the Now holder';
   return `Next line ${l.id} "${text}" is held by "${l.label}" (${l.state}${on}). Nothing was written. That session, ${holder} or a person in the app can finish or edit it; add_next a new line, or send_message "${l.label}".`;
 }

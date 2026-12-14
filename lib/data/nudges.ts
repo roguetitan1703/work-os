@@ -5,9 +5,9 @@ import { NotFoundError } from './errors';
 import { dueFor } from './declutter';
 import { nudgeEntry, nudgeTimeOk, nudgeText, type NudgeRow } from '../nudges-core';
 import { NO_DECLUTTER_TOOL } from '../declutter-core';
-import { lineHolder } from './lanes';
 import { memberNames } from '../people';
-import { holdKeyOf, stateOfProject } from './states';
+import { stateOfProject } from './states';
+import { holdKeyOf, holdsOf, holders } from '../session/holdings';
 
 // Nudges (note ce434ed759): Work OS asks a session that has work it can see to carry on, or to declutter. Three of them:
 //   the turn-end check  the Stop hook, when the last message asks the person something and Next has lines that wait on nobody
@@ -19,16 +19,6 @@ import { holdKeyOf, stateOfProject } from './states';
 
 const LINES_MAX = 3;
 
-/** What a session holds in a project's State: Now, a Next or Later line (hold), or a task (set_doing). */
-export function holdsOf(state: StateDoc, row: Pick<PresenceDoc, 'userId' | 'key' | 'doing'>): { now: boolean; line: boolean; doing: boolean } {
-  const me = holdKeyOf(row.userId, row.key);
-  return {
-    now: !!me && state.now?.hold?.key === me,
-    line: !!me && [...state.next, ...state.later].some(l => l.hold?.key === me),
-    doing: !!row.doing,
-  };
-}
-
 /**
  * Next lines that wait on nobody (no waits_on) and are not held by another session (a line this session holds, or nobody does, counts),
  * up to 3, each as nudgeEntry words: a line another person or their agent wrote carries its author and a short quote. Their words are
@@ -37,12 +27,12 @@ export function holdsOf(state: StateDoc, row: Pick<PresenceDoc, 'userId' | 'key'
 export async function freeLines(s: Scope, state: Pick<StateDoc, 'next'>, row: Pick<PresenceDoc, 'userId' | 'key' | 'projectId'>): Promise<string[]> {
   const me = holdKeyOf(row.userId, row.key);
   const cands = state.next.filter(l => !l.waitsOn);
-  if (!cands.length) return [];
-  const live = (await (await scoped(s)).presence.find({ projectId: row.projectId } as never).toArray()).map(r => ({ ...r, key: `${r.userId}:${r.key}` }));
-  const now = Date.now();
+  if (!cands.length || !row.projectId) return [];
+  // Who holds a line is the owner's answer (lib/session/holdings.ts), judged with the worker's evidence; it loads only the rows the holds name.
+  const hs = await holders(s, row.projectId, { next: state.next, later: [] });
   const free = cands.filter(l => {
     if (!l.hold) return true;
-    const h = lineHolder(l, live, () => undefined, now);
+    const h = hs.line({ hold: l.hold }).holder;
     return !h || h.key === me;
   }).slice(0, LINES_MAX);
   if (!free.length) return [];

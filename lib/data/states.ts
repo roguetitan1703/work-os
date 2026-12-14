@@ -6,8 +6,8 @@ import { inTransaction, inTransactionNow, type ArchivedLine, type DeclutterCache
 import { idProblems, moveLegacyLists } from '../state-lists-move';
 import { scoped, type Scope } from '../scope';
 import { isPerson, userActor, type Actor } from '../actors';
-import { busy, dispatchedText, lineHeldText, lineHolder, nowHeldText, stateWord } from './lanes';
-import { presenceState } from './presence-state';
+import { dispatchedText, lineHeldText, nowHeldText, stateWord } from './lanes';
+import { holdKeyOf, holdsNowOf, holders, type Holders } from '../session/holdings';
 import { InputError, NotFoundError } from './errors';
 import { placeIn, resolveProject } from './projects';
 import { decisionsInCopy } from './repo-visibility';
@@ -156,15 +156,6 @@ export async function statesOfProjects(s: Scope, ids: string[]): Promise<Record<
   return Object.fromEntries(rows.map(d => [String(d._id), { now: d.now ?? null, next: d.next ?? [], later: d.later ?? [] }])) as Record<string, Pick<StateDoc, 'now' | 'next' | 'later'>>;
 }
 
-/** A session's key as holds name it (`userId:key`): an MCP src already has the form, the hook's State route sends a bare session id. */
-export function holdKeyOf(userId: string, src: string | undefined | null): string | undefined {
-  if (!src) return undefined;
-  return src.startsWith(`${userId}:`) ? src : `${userId}:${src}`;
-}
-
-/** Does the session `key` (`userId:key`) hold this State's Now? */
-export const holdsNowOf = (d: Pick<StateDoc, 'now'> | null | undefined, key: string | undefined): boolean => !!key && d?.now?.hold?.key === key;
-
 /** Now is one sentence: a longer one is saved, with a note to the writer. */
 const NOW_ADVISED = 120;
 const nowLongNote = (n: number) => `Now is ${n} characters. Keep it one sentence, about ${NOW_ADVISED} at most; put the detail in Next or a note.`;
@@ -269,6 +260,9 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
     // The Now hold as it stands after the ops so far (a person's save keeps it as it is).
     let nowHold: NonNullable<StateDoc['now']>['hold'] | undefined = cur.now?.hold;
     let nowChecked = false;
+    // Who holds Now and each line, judged once per save, at the first call that needs it.
+    let holdersP: Promise<Holders> | null = null;
+    const holdersOf = () => (holdersP ??= holders(s, project._id, st0));
     const claimNow = async () => {
       if (person || nowChecked) return;
       nowChecked = true;
@@ -276,9 +270,11 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
       const t = Date.now();
       const mine = await rowOf(me);
       const h = st0.now?.hold;
-      const hRow = h && h.key !== me ? await rowOf(h.key) : null;
-      const hState = hRow ? presenceState(hRow, { now: t }) : null;
-      if (mine?.dispatched) throw new InputError(dispatchedText({ label: h && h.key !== me ? h.label || labelOf(hRow) : '', state: hState ? stateWord(hState) : 'off', ref: mine.dispatched.ref }));
+      // The holder, judged once per save with the worker's evidence (lib/session/holdings.ts): its row at any age, its state and whether it is busy.
+      const hs = h && h.key !== me ? (await holdersOf()).now : null;
+      const hRow = hs?.row ?? null;
+      const hState = hs?.st ?? null;
+      if (mine?.dispatched) throw new InputError(dispatchedText({ label: h && h.key !== me && hs && !hs.gone ? h.label || labelOf(hRow) : '', state: hState ? stateWord(hState) : 'off', ref: mine.dispatched.ref }));
       // Only a session Work OS knows (a presence row of the caller on this project) holds Now: a call that names no session, or one
       // that never started work here, would leave a hold nobody can see working.
       if (!mine) throw new InputError(NO_SESSION);
@@ -288,34 +284,13 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
         nowHold = { key: me, label: mine?.label || h.label, at: h.at };
         return;
       }
-      if (h && hRow && busy(hRow, t)) {
+      if (h && hRow && hs!.busy) {
         throw new InputError(nowHeldText({ label: h.label || labelOf(hRow), person: await nameOf(hRow.userId), state: stateWord(hState!), at: hState!.since }, t));
       }
       // No holder, or a holder that is not busy (or has no row on this project any more): the hold is the caller's. A holder whose
       // session has ended is not told (nobody would read it).
       if (h && hRow && !hRow.endedAt) took.from = { row: hRow, label: labelOf(mine), mine };
       nowHold = { key: me, label: labelOf(mine), at: now };
-    };
-    // Who may change a line: the row its hold names and the rows of sessions on its task (set_doing) on this project, each with the
-    // task ref it is on. Read per line, only the rows that line needs.
-    const lineRows = new Map<string, Promise<(PresenceDoc & { key: string; ref?: number })[]>>();
-    const rowsFor = (l: StateLine) => {
-      if (!lineRows.has(l.id)) {
-        lineRows.set(
-          l.id,
-          (async () => {
-            const out: (PresenceDoc & { key: string; ref?: number })[] = [];
-            if (l.ref != null) {
-              const task = await c.tasks.findOne({ ref: l.ref } as never, { projection: { _id: 1 } });
-              if (task) for (const r of await c.presence.find({ projectId: project._id, 'doing.taskId': task._id } as never).toArray()) out.push({ ...r, key: `${r.userId}:${r.key}`, ref: l.ref });
-            }
-            const held = l.hold ? await rowOf(l.hold.key) : null;
-            if (held && !out.some(r => r._id === held._id)) out.push({ ...held, key: `${held.userId}:${held.key}` });
-            return out;
-          })(),
-        );
-      }
-      return lineRows.get(l.id)!;
     };
     /**
      * Refuses the op unless the caller may change the line; returns whether another live session holds it (an edit then keeps that
@@ -325,17 +300,19 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
     const checkLine = async (l: StateLine, list: 'Next' | 'Later' | 'Parked', o2: { move?: boolean } = {}): Promise<boolean> => {
       if (person) return false;
       if (!l.hold && l.ref == null) return false;
-      const t = Date.now();
-      const live = await rowsFor(l);
-      const h = lineHolder(l, live, r => r.ref, t);
+      const hs = await holdersOf();
+      const lh = hs.line(l);
+      const h = lh.holder;
       if (!h || h.key === me) return false;
-      const hBusy = busy(h, t);
+      const hBusy = lh.busy;
       if (o2.move && (!hBusy || (me !== undefined && nowHold?.key === me))) return true;
       if (!o2.move && !hBusy) {
         if (me !== undefined && nowHold?.key === me) return true;
-        if (l.ref != null && live.some(r => r.key === me && r.ref === l.ref && presenceState(r, { now: t }).state !== 'off')) return true;
+        if (l.ref != null && lh.rows.some(r => r.key === me && r.ref === l.ref && r.st.state !== 'off')) return true;
       }
-      const text = lineHeldText({ id: l.id, text: l.text, label: labelOf(h), state: stateWord(presenceState(h, { now: t })), ref: l.ref, nowHolder: nowHold?.label });
+      // A Now holder that is gone edits nothing: the text says Now is free to take (Groundwork S7).
+      const nowGone = hs.now?.gone && hs.now.key === nowHold?.key ? nowHold?.label || hs.now.label : undefined;
+      const text = lineHeldText({ id: l.id, text: l.text, label: h.label || 'a session', state: stateWord(h.st), ref: l.ref, ...(nowGone ? { nowGone } : { nowHolder: nowHold?.label }) });
       throw new InputError(list === 'Next' ? text : text.replace(/^Next line/, `${list} line`));
     };
     const log: NonNullable<StateDoc['log']> = ops.map(op => ({ at: now, by, ...(rc.keyId ? { key: rc.keyId } : {}), ...(src ? { src } : {}), via: o.via, op: op.op, ...('id' in op && op.id ? { id: op.id } : {}) }));
@@ -914,8 +891,8 @@ export type DecisionOut = { id: string; at: string; by: string; via: string; tex
 
 export type StateOut = {
   version: number;
-  /** holder: label of the session that holds Now; holderState: its state word (working, idle, ...), set by the page (roster.withLaneMarks). */
-  now: { text: string; holder?: string; holderState?: string; at: string; writtenBy?: string } | null;
+  /** holder: label of the session that holds Now; holderState: its state word (working, idle, ...); holderGone: true when the hold is not in force (its session is gone: Now is free to take). The last two are set by the one join, roster.withLaneMarks, from lib/session/holdings.ts. */
+  now: { text: string; holder?: string; holderState?: string; holderGone?: boolean; at: string; writtenBy?: string } | null;
   /** holder: label of the session that holds the line (set by the page); left: where a released line stood, as one line of text. */
   next: { id: string; text: string; /** The day the line was last written, YYYY-MM-DD. */ at?: string; ref?: number; waitsOn?: string; holder?: string; left?: string; writtenBy?: string }[];
   later: { id: string; text: string; at?: string; waitsOn?: string; holder?: string; left?: string; writtenBy?: string }[];
@@ -1062,7 +1039,7 @@ export function stateCompact(o: StateOut): StateCompact {
     [l.id, l.at ?? '', l.waitsOn ?? '', `${l.ref && !l.text.includes(`#${l.ref}`) ? `#${l.ref} ` : ''}${l.text}${by(l.writtenBy)}`].join(' · ');
   return {
     version: o.version,
-    now: o.now ? `${o.now.text}${o.now.holder ? ` (held by ${o.now.holder})` : ''}${by(o.now.writtenBy)}` : null,
+    now: o.now ? `${o.now.text}${o.now.holderGone ? ` (holder ${o.now.holder ?? 'a session'} is gone; Now is free to take)` : o.now.holder ? ` (held by ${o.now.holder})` : ''}${by(o.now.writtenBy)}` : null,
     next: o.next.map(line),
     later: o.later.map(line),
     ...(o.parkedTotal > 0 ? { parked: `${o.parkedTotal} lines: list_parked` } : {}),

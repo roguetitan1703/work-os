@@ -3,7 +3,8 @@ import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken,
 import { reserveAgent } from '@/lib/mcp/policy';
 import { scoped } from '@/lib/scope';
 import { agentActor } from '@/lib/actors';
-import { editCopyLine, getState, holdsNowOf, setWhere, stateCopy } from '@/lib/data/states';
+import { editCopyLine, getState, setWhere, stateCopy } from '@/lib/data/states';
+import { holdsNowOf } from '@/lib/session/holdings';
 import { countCopyEdit, hookRowId } from '@/lib/data/presence';
 import { hookHeader, runWithRequestContext } from '@/lib/request-context';
 import { timezoneOf } from '@/lib/profile';

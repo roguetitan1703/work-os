@@ -49,12 +49,13 @@ async function whoWrote(orgId: string, guildId: string, m: RawMessage): Promise<
   return { name: authorName(m), userId: null };
 }
 
-/** A Work OS message from the project's Discord channel to its lead session (or, with none live, to the project's owner's next start). */
+/** A Work OS message from the project's Discord channel to its lead session (or, when there is none or the lead is gone, to the project's owner's next session: a message with no toSids). */
 async function tellLead(project: ProjectDoc, body: string, taskRef: number): Promise<void> {
   const s = ownerScope(project);
   try {
     const lead = await leadOf(s, project);
-    const target: SendTarget = lead ? { kind: 'session', rows: [lead], project } : { kind: 'reply', project, toSids: [] };
+    // A lead that is gone (off for 30 minutes or more) is not written to on its dead key: the notice reaches the owner's next session (decision 7, Groundwork S7).
+    const target: SendTarget = lead && !lead.gone ? { kind: 'session', rows: [lead.row], project } : { kind: 'reply', project, toSids: [] };
     await sendMessage(s, target, { kind: 'fyi', body: clipText(body, 1000), refs: { tasks: [taskRef] } }, { word: 'agent', ai: 'Work OS', actor: { kind: 'system' } }, { via: 'discord-issue' });
   } catch (e) {
     console.error('[discord] message to the lead failed:', e instanceof Error ? e.message : e);

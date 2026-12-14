@@ -14,7 +14,8 @@ export async function resolve(spec, ctx, next) {
 }`));
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
-const { busy, lineHolder, laneOut, nowHeldText, lineHeldText, dispatchedText } = await import(pathToFileURL(join(ROOT, 'lib/data/lanes.ts')).href);
+const { presenceState } = await import(pathToFileURL(join(ROOT, 'lib/data/presence-state.ts')).href);
+const { busy: busyOf, lineHolder: lineHolderOf, laneOut, nowHeldText, lineHeldText, dispatchedText } = await import(pathToFileURL(join(ROOT, 'lib/data/lanes.ts')).href);
 
 let failed = 0;
 const check = (name, ok, extra = '') => {
@@ -26,6 +27,10 @@ const NOW = Date.parse('2026-11-19T12:00:00Z');
 const minAgo = m => new Date(NOW - m * 60_000);
 const row = (state, ageMin, extra = {}) => ({ key: 'k', label: 'L', lastSeen: minAgo(ageMin), activity: { state, at: minAgo(ageMin), ...extra } });
 
+// Groundwork S7: busy and lineHolder take judged state (state() in lib/session/state.ts), so the rows here are judged with presenceState.
+const judge = (r, now = NOW) => ({ ...r, st: { ...presenceState(r, { now }), gone: presenceState(r, { now }).state === 'off' && Math.max(+(r.lastSeen ?? 0), +(r.activity?.at ?? 0), +(r.endedAt ?? 0)) <= now - 30 * 60_000 } });
+const busy = (r, now) => busyOf(judge(r, now).st);
+const lineHolder = (line, rows, refOf, now) => lineHolderOf(line, rows.map(r => judge(r, now)), refOf);
 // busy
 check('busy: working', busy(row('working', 2), NOW) === true);
 check('busy: working but stale is idle', busy(row('working', 15), NOW) === false);

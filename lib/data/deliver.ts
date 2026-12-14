@@ -11,7 +11,7 @@ import { addressed, frameBody, frameDeliveries, frameLine, markSeenFor, NO_APPRO
 import { markOrdersDelivered, ordersChangesFor, ordersFor, shortFormForSubagent, type OrdersChange } from './orders';
 import { hookRowId, sessionKey } from './presence';
 import type { Need } from './needs';
-import { sweepGone } from './pickup';
+import { handOffOn } from '../session/holdings';
 
 // Messages pushed into a Claude Code session (docs/flows/agent-system.md 5.6 and 16.12; plan note 6dfdb98f4f). The hook asks
 // through POST /api/agent/event (deliver: true, on a prompt, a tool batch or a stop) or POST /api/agent/wait (an idle
@@ -159,7 +159,7 @@ export async function deliverFor(s: Scope, sid: string, projectId: string | null
   const project = projectId ? await c.projects.findOne({ _id: projectId }, { projection: { name: 1, ownerId: 1 } }) : null;
   if (projectId && !project) return { delivery: null };
   // Lanes: the caller's own sessions that have been off for 30 minutes hand their Needs and messages on first, so they arrive in this turn.
-  if (mode === 'turn' && projectId) await sweepGone(s, projectId, row._id).catch(() => undefined);
+  if (mode === 'turn' && projectId) await handOffOn(s, projectId, row._id).catch(() => undefined);
   const reader = readerOf(s, sid, row);
   const unread = (await unreadFor(s, reader, { projectId })).reverse(); // oldest first
   const msgs = mode === 'turn' ? unread : unread.filter(m => wakeWorthy(m, reader, project?.ownerId));
