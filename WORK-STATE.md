@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 393. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 394. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -23,9 +23,9 @@ Copy of the Work OS state, version 393. WORK-STATE.md is a copy of the State, wr
 15. Fable's coding process (audit 5e073d193f, page Coding Process Fix): process half in place on dev, split over 5 places with no index page; builder.md:10 and :20 disagree with the Orders; code half M0, M2 to M6 missing, M1 is the no-sid fix on builder-b. Proposed order: fix builder.md, one index page, M0 three small fixes, then M2 to M6. — waits on Om: go on the proposed order
 16. Fable's migration (audit 5e073d193f), step 1 = M0 three fixes + M1 (builder-b no-sid work rebased) with the 7 projectOnDevice checks routed through the Placement owner, not a new helper; resolveTo ignores ended rows. Thinker writing the plan; then fresh review, replay, build, diff review, merge. — waits on thinker writing migration step 1 plan
 17. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
-18. Groundwork step 0 + 1 (14 Dec): builder B builds the step-1 fix (check-3, docs/plans/groundwork-step-1-fix.md) on builder-b; then review, merge step 1, push dev. P1 merged to dev ea2d30c (14 Dec). S1 fixed (2c0d9e5), S3 merged to dev c3b8af4 (15 Dec; hook-h7+renew 49/0). Then S1-S10 of docs/plans/groundwork.md, release after S3, S7, S10. (docs/plans/groundwork-step-1-fix.md), merge step 1 and P1, then S1-S10 of docs/plans/groundwork.md. — waits on Om
-19. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
-20. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
+18. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
+19. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
+20. Groundwork (docs/plans/groundwork.md): step 0, 1, S1, S3, S4 on dev; S2 merged 153865b (15 Dec, review: merge); S5 built on builder-a (b95b55a, c29de98, 999b710), in review; slot S on the S2 review follow-ups. Then S6, S7 (decision 6 is Om's), S8-S10. Release after S3, S7, S10, each with Om's yes.
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -135,7 +135,8 @@ Copy of the Work OS state, version 393. WORK-STATE.md is a copy of the State, wr
 - S1 review fixes done on builder-s 2c0d9e5 (15 Dec, check 557/0). Rebase on dev after step 1 merges, then one review of the whole S1 diff. whats-new e2e was stale before S1 (43 of 54 ids); now reads lib/whats-new.ts on pinned days (WN_BASE 2026-11-22); gap: entries dated after the pin are never shown by the test.
 - S1 follow-ups (review 15 Dec, non-blocking): whats-new e2e TRY_ONLY drops the query (compare pathname+search); presence-state.ts:50 comment says goneFor30 moved but pickup.ts:123 still has it (two 'gone' answers until S7); liveRows has no caller yet; live.ts polls is a second Map (plan said not); wait route 3 reads per loop; roster.ts:383 indent. Builder S fixes the first two with S2.
 - S4 follow-ups (review 15 Dec, non-blocking): two PCs with one default hostname pool as one device (plan rule; say it in setup-pc.md); machineNames misses a device name with a space (compare cleanMachine both sides); What's new S4 line claims too much; HANDOVER:177 code locations; startCheck network message lost; account header lacks the key-shaped test (S5 must reuse it); hook-facts test reads the real ~/.claude.json (set CLAUDE_CONFIG_DIR). Slot A fixes them with S5.
+- S2 review non-blocking (15 Dec): a Need wait or question stop is worded 'idle' in the sender note while Sessions says waiting (deliver.ts:296-305); plan line ~230 cap REASON contradicts 'flow-h7:259 stays' (code follows the test). Other S2 findings sent to slot S.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:1fac7157821945a0172ef3d86b48e9f19151f2de -->
+<!-- work-os-copy sha1:792fe5fc126994c13fd5db01034c8ad76087e76c -->
