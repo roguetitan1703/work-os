@@ -276,6 +276,11 @@ try {
   const row5 = U5 ? await col('presence').findOne({ userId: U, session: U5, doing: { $exists: true } }) : null;
   check('r3 an old key-path hook start (no record) + its id typed over OAuth: accepted as that session (the doing is on its row, not No session id)', !!U5 && !d5.isError && !/No session id/.test(d5.text) && !!row5, `${U5} ${d5.text.slice(0, 160)}`);
 
+  // r3b. a model's start_work labelled "Claude Code" never lowers that row's stored hook protocol (the exception stays on)
+  await oauthCall(oauth, 'start_work', { project: P, session: U5, label: 'Claude Code' });
+  const d5b = await oauthCall(oauth, 'set_doing', { task: (await must(MCP, 'add_task', { title: 'clr-r3b-task', project: P })).created?.ref, session: U5 });
+  check('r3b a model start_work labelled "Claude Code" keeps the old key-path row\'s hook (5): its id is still accepted', (await col('presence').findOne({ userId: U, session: U5 }))?.hook === 5 && !d5b.isError && !/No session id/.test(d5b.text), `${d5b.text.slice(0, 120)} ${(await col('presence').findOne({ userId: U, session: U5 }))?.hook}`);
+
   // r4. a model cannot bring the old rule back: a protocol 7 session, then the model's own start_work with label "Claude Code", then a typed record id from the non-injecting client: still no id
   await oauthCall(oauth, 'start_work', { project: P, session: CN, label: 'Claude Code' });
   const rNew3 = await oauthCall(oauth, 'start_work', { project: P, session: SN, model: 'typed-new-3' });
@@ -293,6 +298,27 @@ try {
   const wkU = await rpc(MCP, 'start_work', { remote: 'nowhere/clr-none-xyz', session: CU, machine: 'clr-host-u' }, { 'x-work-os-hook': '7' });
   const recU = await col('agentIdentities').findOne({ ownerId: U, ccSessions: CU });
   check('r6 a key-path hook start in an unmatched folder: answers unmatched and the record exists', wkU.json?.unmatched === true && !!recU, `${wkU.text.slice(0, 120)} ${JSON.stringify(recU)}`);
+
+  // r7. B1: a record id typed for a session whose latest start was protocol 7 is no id for anyone, even when an earlier protocol 6 start left a row (hook 6) on another project
+  const pidX = (await must(MCP, 'add_project', { name: 'Clear Replay X', code: [{ remote: 'acme/clear-x' }] })).project.id;
+  await col('workerFolders').insertOne(folder(dev, 'clrFoldX', pidX));
+  const CR = uid();
+  await hook('/api/agent/start', dev.key, { ...unfiledBody(CR, 'clrFoldA', 7021), folders: ['clrFoldA'] }, '6');
+  const SR = (await col('agentIdentities').findOne({ ownerId: U, ccSessions: CR }))?._id;
+  const rowRP = `${U}:s:${SR}:${pidP}`;
+  await hook('/api/agent/start', dev.key, { ...unfiledBody(CR, 'clrFoldX', 7022), folders: ['clrFoldX'], source: 'clear' }, '7');
+  const recR = await col('agentIdentities').findOne({ _id: SR });
+  const rpBefore = JSON.stringify(await col('presence').findOne({ _id: rowRP }));
+  const rr = await oauthCall(oauth, 'start_work', { project: P, session: SR });
+  check('r7 setup: the protocol 7 start moved R to X and ended its P row (hook 6)', !!SR && recR?.projectId === pidX && recR?.startHook === 7 && !!(await col('presence').findOne({ _id: rowRP }))?.endedAt && (await col('presence').findOne({ _id: rowRP }))?.hook === 6, `${SR} ${JSON.stringify([recR?.projectId, recR?.startHook])} ${rpBefore.slice(0, 160)}`);
+  check('r7 a typed record id of R (latest start protocol 7) over OAuth: no id, and R\'s ended P row stays unchanged', rr.json?.session !== SR && JSON.stringify(await col('presence').findOne({ _id: rowRP })) === rpBefore, `${rr.text.slice(0, 160)}`);
+
+  // r8. an older hook's start of an existing record (unfiled answer) stamps its protocol too
+  const CF = uid();
+  await hook('/api/agent/start', dev.key, { ...unfiledBody(CF, 'clrFoldA', 7023), folders: ['clrFoldA'] }, '7');
+  const SF = (await col('agentIdentities').findOne({ ownerId: U, ccSessions: CF }))?._id;
+  const old2 = await hook('/api/agent/start', dev.key, { ...unfiledBody(CF, 'clrFoldA', 7023), folders: [] }, '2');
+  check('r8 a protocol 2 start of an existing record with no project stamps startHook 2', old2.status === 404 && (await col('agentIdentities').findOne({ _id: SF }))?.startHook === 2, `${old2.status} ${(await col('agentIdentities').findOne({ _id: SF }))?.startHook}`);
 
   // c. link + path with typed machine 'Victus' files the path under the record's host
   const CC = uid();
