@@ -12,12 +12,12 @@ import { sessionAccount, hashAccount } from '../claude-account.mjs';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wos-facts-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-const ENV = ['WORK_OS_KEY', 'WORK_OS_URL', 'CLAUDE_CODE_USER_EMAIL', 'CLAUDE_CODE_ACCOUNT_UUID', 'CLAUDE_CONFIG_DIR'];
+const ENV = ['HOME', 'USERPROFILE', 'WORK_OS_KEY', 'WORK_OS_URL', 'CLAUDE_CODE_USER_EMAIL', 'CLAUDE_CODE_ACCOUNT_UUID', 'CLAUDE_CONFIG_DIR'];
 async function withStub(env, fetchImpl, fn) {
   const saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
   const realFetch = globalThis.fetch;
   for (const k of ENV) delete process.env[k];
-  Object.assign(process.env, { WORK_OS_KEY: 'wos_' + 'k'.repeat(40), WORK_OS_URL: 'http://127.0.0.1:9', ...env });
+  Object.assign(process.env, { HOME: dir, USERPROFILE: dir, WORK_OS_KEY: 'wos_' + 'k'.repeat(40), WORK_OS_URL: 'http://127.0.0.1:9', ...env });
   globalThis.fetch = fetchImpl;
   try { return await fn(); } finally {
     globalThis.fetch = realFetch;
@@ -53,6 +53,21 @@ test('a value outside Latin-1 does not throw: it is percent-encoded', async () =
 test('a fetch that throws answers null, like a network failure', async () => {
   const text = await withStub({}, async () => { throw new TypeError('bad header value'); }, () => mcpCall('start_work', {}));
   assert.equal(text, null);
+});
+
+test('a fetch that throws leaves its message in the optional third argument; other failures leave none', async () => {
+  const fail = {};
+  assert.equal(await withStub({}, async () => { throw new TypeError('connect refused'); }, () => mcpCall('start_work', {}, fail)), null);
+  assert.equal(fail.network, 'connect refused');
+  const f2 = {};
+  assert.equal(await withStub({}, async () => new Response('no', { status: 500 }), () => mcpCall('start_work', {}, f2)), null);
+  assert.equal('network' in f2, false);
+});
+
+test('the test is hermetic: with an empty env the account file is not read from the real home', async () => {
+  let h = null;
+  await withStub({}, async (_u, init) => { h = init.headers; return ok(); }, () => mcpCall('start_work', {}));
+  assert.equal('x-work-os-account' in h, false);
 });
 
 test('the start body carries no `host` key (an old server refuses fields it does not know)', () => {

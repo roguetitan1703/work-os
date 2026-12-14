@@ -507,7 +507,8 @@ export function hookBase() {
   return checkBaseUrl(workerHome() ? loadConfig(workerHome()).baseUrl : deps.userUrl() || (cloud && run.server) || DEFAULT_URL);
 }
 
-export async function mcpCall(name, args) {
+/** `fail` (optional object): when the fetch itself throws (network down, timeout, a bad header value), `fail.network` gets the message; the answer is null either way. */
+export async function mcpCall(name, args, fail) {
   const key = process.env.WORK_OS_KEY || '';
   if (!/^wos_[A-Za-z0-9_-]{8,}$/.test(key)) return null;
   const base = hookBase();
@@ -521,7 +522,7 @@ export async function mcpCall(name, args) {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
       signal: AbortSignal.timeout(ms),
     });
-  } catch { return null; } // a bad header value or a network failure: the same answer
+  } catch (e) { if (fail) fail.network = String(e?.message || e).slice(0, 120); return null; } // a bad header value or a network failure: the same answer
   if (!res.ok) return null;
   const t = await res.text();
   const line = t.split('\n').find((l) => l.startsWith('data:'));

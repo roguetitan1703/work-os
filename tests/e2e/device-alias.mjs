@@ -46,6 +46,13 @@ try {
   check('a slot by the device name still works', byName.json?.acquired === true && byName.json?.machine === pc2.id, byName.text.slice(0, 200));
   await mcpH(MCP, 'slot', { machine: 'Other-PC', action: 'release', kind: 'heavy', lease: byName.json?.lease });
 
+  // a device named with a space is found by its cleaned name (machineNames cleans the name before pickDevice compares), and its hosts come with it
+  const pc3 = await mkDevice('alias-pc-3');
+  await rawDb.collection('devices').updateOne({ _id: pc3.id }, { $set: { ownerId: ME.userId, orgId: ME.orgId, name: 'Spaced Name', hosts: ['spacedhost'] } });
+  const sp = await mcpH(MCP, 'slot', { machine: 'spaced-name', action: 'acquire', kind: 'heavy' });
+  check('a device named with a space is found by its cleaned name', sp.json?.acquired === true && sp.json?.machine === pc3.id, sp.text.slice(0, 200));
+  await mcpH(MCP, 'slot', { machine: 'spaced-name', action: 'release', kind: 'heavy', lease: sp.json?.lease });
+
   // at most 10 hosts per device, the newest kept
   for (let i = 0; i < 12; i++) await post('/api/agent/start', pc.key, { machine: `Host-${i}`, ccSession: randomUUID(), source: 'startup', path: 'C:/alias/none' });
   const hosts = (await rawDb.collection('devices').findOne({ _id: pc.id })).hosts ?? [];

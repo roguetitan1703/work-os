@@ -283,7 +283,9 @@ export async function startCheck(cwd) {
       }
     }
     if (!hasKey) return { ...no(why, tried ? 'worker' : null), ...(unfiled ? { unfiled, ...(folders[0] ? { folder: folders[0] } : {}) } : {}) };
-    const text = await mcpCall('start_work', run.project ? { ...where, project: run.project } : where);
+    const fail = {};
+    const text = await mcpCall('start_work', run.project ? { ...where, project: run.project } : where, fail);
+    if (!text && fail.network) return no(`network: ${fail.network}`);
     if (!text) return no(`${why ? why + '; and ' : ''}WORK_OS_KEY did not get a brief (key refused or not valid, or no network)`, 'key');
     let r; try { r = JSON.parse(text); } catch { return no('start_work answered something unreadable', 'key'); }
     return r?.project ? { ok: true, via: 'key', project: r.project.name } : { ...no('this folder is not filed in Work OS: no project owns it', 'key'), unfiled: r?.quiet ? 'quiet' : 'unfiled' };
