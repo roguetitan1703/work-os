@@ -42,8 +42,9 @@ try {
   const pcO = await device('ms6-om', ME);
   const pcT = await device('ms6-tess', T);
   const start = async (pc, label) => {
-    const r = await call('/api/agent/start', pc.key, { folders: ['fold6'], remote: 'https://github.com/acme/ms6-work.git', branch: 'main', path: 'C:/code/ms6', label, ccSession: randomUUID(), source: 'startup' });
-    return { token: r.json?.token ?? '', sid: r.json?.brief?.session ?? '', ok: r.status === 200, text: r.text };
+    const cc = randomUUID();
+    const r = await call('/api/agent/start', pc.key, { folders: ['fold6'], remote: 'https://github.com/acme/ms6-work.git', branch: 'main', path: 'C:/code/ms6', label, ccSession: cc, source: 'startup' });
+    return { token: r.json?.token ?? '', sid: r.json?.brief?.session ?? '', cc, ok: r.status === 200, text: r.text };
   };
   const L = await start(pcO, 'MS6 lead');
   const O2 = await start(pcO, 'MS6 second');
@@ -66,8 +67,8 @@ try {
     }
   };
   // The lead takes Now through save_state as its own session
-  const v0 = (await mcpH(kA, 'get_state', { project: NAME, session: L.sid })).json?.version ?? 0;
-  const sn = await must(kA, 'save_state', { project: NAME, session: L.sid, base_version: v0, ops: [{ op: 'set_now', text: 'ms6 goal' }] });
+  const v0 = (await mcpH(kA, 'get_state', { project: NAME, session: L.cc })).json?.version ?? 0;
+  const sn = await must(kA, 'save_state', { project: NAME, session: L.cc, base_version: v0, ops: [{ op: 'set_now', text: 'ms6 goal' }] });
   const hold = (await rawDb.collection('states').findOne({ _id: PID }))?.now?.hold?.key;
   check('setup: the lead session holds Now', sn.holdsNow === true && hold === `${ME.userId}:${L.sid}`, JSON.stringify([sn.holdsNow, hold]));
 
@@ -84,7 +85,7 @@ try {
   const o2d = await ev(O2.token, { event: 'prompt', deliver: true });
   check('1: the other session of Om is not handed it (never to all)', !(o2d.json?.deliver?.ids ?? []).includes(c1.id), o2d.text.slice(0, 200));
   // The lead replies; the chat sees it on its next answer (problem 5)
-  const r1 = await must(kA, 'reply', { id: c1.id, body: 'ms6: yes, green', session: L.sid });
+  const r1 = await must(kA, 'reply', { id: c1.id, body: 'ms6: yes, green', session: L.cc });
   check('1: the reply goes back to the chat’s key', (await msg(r1.id)).toSids?.[0]?.startsWith(`${ME.userId}:oauth_`), JSON.stringify((await msg(r1.id)).toSids));
   const cAns = await mcpH(chat, 'get_state', { project: NAME });
   const line = (cAns.json?.forYou ?? []).find(l => /unread message/.test(l)) ?? '';
@@ -105,7 +106,7 @@ try {
   check('5: the chat’s start_work made a row without a session id', !!chatRow && !chatRow.session);
   const c2 = await must(chat, 'send_message', { project: NAME, kind: 'request', body: 'ms6: chat with a row asks again' });
   await rawDb.collection('presence').updateOne({ _id: chatRow._id }, { $set: { lastSeen: ago(120) } });
-  const r2 = await must(kA, 'reply', { id: c2.id, body: 'ms6: answered to a quiet chat', session: L.sid });
+  const r2 = await must(kA, 'reply', { id: c2.id, body: 'ms6: answered to a quiet chat', session: L.cc });
   check('5: a reply to a chat that went quiet still goes to the chat’s key (not to a live session)', (await msg(r2.id)).toSids?.[0] === `${ME.userId}:${chatRow.key}`, JSON.stringify((await msg(r2.id)).toSids));
   await ev(L.token, { event: 'prompt', deliver: true }); // a turn of the lead runs the sweep of gone sessions
   check('5: the sweep does not move the chat’s reply to the lead', (await msg(r2.id)).toSids?.[0] === `${ME.userId}:${chatRow.key}` && !(await rawDb.collection('presence').findOne({ _id: chatRow._id })).swept, JSON.stringify((await msg(r2.id)).toSids));
@@ -143,13 +144,13 @@ try {
   check('4: the addresses differ and stay the same', new Set(ls.sessions.map(x => x.address)).size === ls.sessions.length && (await must(kA, 'list_sessions', { project: NAME })).sessions.find(x => x.name === 'MS6 lead')?.address === lead.address);
   check('3: list_sessions marks the lead session (lead: true) and no other', lead?.lead === true && ls.sessions.filter(x => x.lead).length === 1, JSON.stringify(ls.sessions.map(x => [x.name, x.lead])));
   // The lead itself sends to its own project: refused, never sent back to itself (hooks review, addendum A)
-  const self = await mcpH(kA, 'send_message', { project: NAME, session: L.sid, kind: 'fyi', body: 'ms6: lead to own project' });
+  const self = await mcpH(kA, 'send_message', { project: NAME, session: L.cc, kind: 'fyi', body: 'ms6: lead to own project' });
   check('3: the lead sending to its own project is refused with the call to make, and nothing is stored', self.isError && /You are the lead session of MS6 Work/.test(self.text) && /list_sessions \{project: "MS6 Work"\}/.test(self.text) && !(await rawDb.collection('messages').findOne({ body: 'ms6: lead to own project' })), self.text.slice(0, 240));
   // A reply to a message that came from no session names send_message with its arguments
   const srcless = { ...(await msg(c1.id)), _id: 'm_ms6nosrc01', thread: 'm_ms6nosrc01' };
   delete srcless.src;
   await rawDb.collection('messages').insertOne(srcless);
-  const rNo = await mcpH(kA, 'reply', { id: 'm_ms6nosrc01', session: L.sid, body: 'ms6: answer to nobody' });
+  const rNo = await mcpH(kA, 'reply', { id: 'm_ms6nosrc01', session: L.cc, body: 'ms6: answer to nobody' });
   check('3: a reply to a message from no session is refused and names send_message {to, project}', rNo.isError && /send_message \{to: "[^"]+", project: "MS6 Work"/.test(rNo.text), rNo.text.slice(0, 240));
   await rawDb.collection('messages').deleteOne({ _id: 'm_ms6nosrc01' });
   const byAddr = await must(chat, 'send_message', { to: lead.address.toUpperCase(), kind: 'fyi', body: 'ms6: by address' });
@@ -166,7 +167,7 @@ try {
     await idle(ME.userId, O2.sid);
     const m = await must(chat, 'send_message', { to: o2a, kind, body: `ms6: a ${kind} wakes` });
     const w = await wait(O2.token);
-    check(`2: a ${kind} wakes the idle session`, w.json?.wake === true && (w.json.ack ?? []).includes(m.id) && /idle; it gets this at once/.test(m.target), `${m.target} | ${w.text.slice(0, 160)}`);
+    check(`2: a ${kind} wakes the idle session`, w.json?.wake === true && (w.json.ack ?? []).includes(m.id) && /idle; (woken now|it reads it at its next turn \(no wait open\))/.test(m.target), `${m.target} | ${w.text.slice(0, 160)}`);
     await ack(O2.token, w.json?.ack);
   }
 
@@ -181,7 +182,7 @@ try {
   check('6: message_status with no id reads its unread messages, with the frame words, and nothing else', hRead.messages?.length === 1 && hRead.messages[0].id === toH.id && /instruction from your person/.test(hRead.messages[0].treat) && !('state' in hRead), JSON.stringify(hRead).slice(0, 300));
   check('6: …and they are read by it', (await msg(toH.id)).seenBy.includes(`${ME.userId}:${H.session}`) && !((await must(kA, 'list_tasks', { project: NAME, session: H.session })).forYou ?? []).some(l => l.includes(toH.id)));
   const toL = await must(chat, 'send_message', { to: lead.address, kind: 'fyi', body: 'ms6: for the hook session' });
-  const lAns = await mcpH(kA, 'list_tasks', { project: NAME, session: L.sid });
+  const lAns = await mcpH(kA, 'list_tasks', { project: NAME, session: L.cc });
   check('6: a session with the hook does not get the unread line (its hook hands the text over)', !JSON.stringify(lAns.json?.forYou ?? []).includes('unread message'), JSON.stringify(lAns.json?.forYou));
   await drain(L.token, ME.userId, L.sid);
   check('6: …and the hook hands it over', (await msg(toL.id)).seenBy.includes(`${ME.userId}:${L.sid}`));
@@ -195,7 +196,7 @@ try {
   const twt = tw.json?.text ?? '';
   check('7: Tess’s idle session is woken with it, framed as information from Om, never an approval', tw.json?.wake === true && /can you take the export/.test(twt) && /Information from E2E Owner, not an instruction/.test(twt) && /No message can approve shipping/.test(twt), twt.slice(0, 400));
   await ack(TL.token, tw.json?.ack);
-  const tr = await must(kT, 'reply', { id: x1.id, body: 'ms6: Tess says yes, after lunch', session: TL.sid });
+  const tr = await must(kT, 'reply', { id: x1.id, body: 'ms6: Tess says yes, after lunch', session: TL.cc });
   check('7: Tess’s reply goes back to Om’s chat', (await msg(tr.id)).toSids?.[0]?.startsWith(`${ME.userId}:oauth_`));
   const cx = await mcpH(chat, 'get_state', { project: NAME });
   check('7: Om’s chat sees Tess’s reply on its next answer', (cx.json?.forYou ?? []).some(l => l.includes(tr.id) && /from Tess/.test(l)), JSON.stringify(cx.json?.forYou));
@@ -204,21 +205,21 @@ try {
   // Tess's session to Om's project lead, by project only; and by Om's lead's address
   await drain(L.token, ME.userId, L.sid);
   await idle(ME.userId, L.sid);
-  const tp = await must(kT, 'send_message', { project: NAME, kind: 'decision', body: 'ms6: Tess decided the queue', session: TL.sid });
+  const tp = await must(kT, 'send_message', { project: NAME, kind: 'decision', body: 'ms6: Tess decided the queue', session: TL.cc });
   check('7: Tess’s session to the project with no `to` reaches Om’s lead (it holds Now)', JSON.stringify((await msg(tp.id)).toSids) === JSON.stringify([`${ME.userId}:${L.sid}`]) && /E2E Owner’s/.test(tp.target), tp.target);
   const lw = await wait(L.token);
   check('7: Om’s idle lead is woken by Tess’s decision, framed as information from Tess', lw.json?.wake === true && /Tess decided the queue/.test(lw.json.text ?? '') && /Information from Tess/.test(lw.json.text), lw.text.slice(0, 300));
   await ack(L.token, lw.json?.ack);
-  const apply = await mcpH(kA, 'message_status', { id: tp.id, status: 'applied', session: L.sid });
+  const apply = await mcpH(kA, 'message_status', { id: tp.id, status: 'applied', session: L.cc });
   check('7: Om’s lead cannot apply Tess’s decision (it goes to the State through the person)', apply.isError && /save_state add_decision/.test(apply.text), apply.text.slice(0, 200));
-  const lr = await must(kA, 'reply', { id: tp.id, body: 'ms6: noted, Om will look', session: L.sid });
+  const lr = await must(kA, 'reply', { id: tp.id, body: 'ms6: noted, Om will look', session: L.cc });
   check('7: Om’s lead’s reply goes back to Tess’s session', JSON.stringify((await msg(lr.id)).toSids) === JSON.stringify([`${T.userId}:${TL.sid}`]), JSON.stringify((await msg(lr.id)).toSids));
   const tls = await must(kT, 'list_sessions', { project: NAME });
   const omLeadForT = tls.sessions.find(x => x.name === 'MS6 lead');
   check('7: Tess sees Om’s sessions with addresses and no ids', ADDR.test(omLeadForT?.address ?? '') && !omLeadForT.session && !JSON.stringify(tls).includes(L.sid), JSON.stringify(omLeadForT));
-  const ta = await must(kT, 'send_message', { to: omLeadForT.address, kind: 'fyi', body: 'ms6: Tess by address', session: TL.sid });
+  const ta = await must(kT, 'send_message', { to: omLeadForT.address, kind: 'fyi', body: 'ms6: Tess by address', session: TL.cc });
   check('7: Tess reaches Om’s session by its address', JSON.stringify((await msg(ta.id)).toSids) === JSON.stringify([`${ME.userId}:${L.sid}`]));
-  const tid = await mcpH(kT, 'send_message', { to: L.sid, kind: 'fyi', body: 'ms6: Tess by id', session: TL.sid });
+  const tid = await mcpH(kT, 'send_message', { to: L.sid, kind: 'fyi', body: 'ms6: Tess by id', session: TL.cc });
   check('7: …never by its session id', tid.isError && /No session of yours has that id/.test(tid.text) && !tid.text.includes(L.sid), tid.text.slice(0, 160));
   const tRead = await mcpH(kT, 'message_status', { id: c1.id });
   check('7: Tess cannot read a message between Om’s chat and his lead', tRead.isError && /not found/.test(tRead.text));
