@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 396. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 397. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -136,7 +136,8 @@ Copy of the Work OS state, version 396. WORK-STATE.md is a copy of the State, wr
 - S4 follow-ups (review 15 Dec, non-blocking): two PCs with one default hostname pool as one device (plan rule; say it in setup-pc.md); machineNames misses a device name with a space (compare cleanMachine both sides); What's new S4 line claims too much; HANDOVER:177 code locations; startCheck network message lost; account header lacks the key-shaped test (S5 must reuse it); hook-facts test reads the real ~/.claude.json (set CLAUDE_CONFIG_DIR). Slot A fixes them with S5.
 - S2 review non-blocking (15 Dec): a Need wait or question stop is worded 'idle' in the sender note while Sessions says waiting (deliver.ts:296-305); plan line ~230 cap REASON contradicts 'flow-h7:259 stays' (code follows the test). Other S2 findings sent to slot S.
 - Release 46f028b (Groundwork step 0, 1, S1-S4) merged to master 15 Dec at Om's yes, pushing to origin and delpat; deploys 03:00 IST. After the deploy: a PC with no worker runs git pull and hooks install (hook protocol 7); check on prod that /clear, idle over 1 h and sender notes behave as planned.
+- S5 review (15 Dec): merge after fixes. Required: a key-path (no worker) session in an unfiled folder can no longer link it (no ccIds on the unmatched answer). Slot A fixing 9 points. Q5 (read-only prod query, plan line 202) must run before S5 merges. Not fixed: set_where and codeShape still take a typed machine (plan gap).
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:ac8f6dd3a39bbe1a456bb191e34c5d8c4edd4f8b -->
+<!-- work-os-copy sha1:3cde4d11e5aef055d6a3982744acaf641fa57167 -->
