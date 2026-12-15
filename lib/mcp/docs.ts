@@ -299,7 +299,7 @@ export const TOOLS: Record<ToolName, { title: string; description: string; write
   },
   reply: {
     title: 'Reply to a message',
-    description: 'Answer a message in its thread (kind fyi). It goes back to the sender’s session (a Claude chat too, which sees it on its next Work OS answer) at once if a wait for it is open, else at its next turn (up to the limit on replies in one chain). The answer says who is on the receiving end.',
+    description: 'Answer a message in its thread (kind fyi). It goes back to the sender’s session (a Claude chat too, which sees it on its next Work OS answer) at once if a wait for it is open, else at its next turn (up to the limit on replies in one chain). The answer says who is on the receiving end. A message from a project\u2019s Discord channel is answered with discord_reply, not with this.',
     writes: true,
     addressed: true,
     example: 'Reply: done, rebuilt the client',
@@ -478,7 +478,7 @@ export const TOOLS: Record<ToolName, { title: string; description: string; write
   discord_reply: {
     title: 'Discord: reply',
     description:
-      'Say one short line (140 characters at most) on Discord about a task that came from there (task number). The first line on a bug-channel issue replaces the bot\'s "Recorded #N" reply with "Recorded #N: <text>"; later lines are new replies under the original message. Use it for what you found or that it is fixed: complete_task reminds you. Never for a task that did not come from Discord. Nothing else is ever posted.',
+      'Say one short line (140 characters at most) on Discord about a task that came from there (task number). The first line on a bug-channel issue replaces the bot\'s "Recorded #N" reply with "Recorded #N: <text>"; later lines are new replies under the original message. Use it for what you found or that it is fixed: complete_task reminds you. Never for a task that did not come from Discord. Nothing else is ever posted. start_work lists reports with no line yet.',
     writes: true,
     example: 'Tell the channel #214 is fixed in the next release',
   },

@@ -17,6 +17,7 @@ import * as productionData from '../data/production';
 import * as contextWarnData from '../data/context-warn';
 import * as results from '../data/results';
 import { InputError, NotFoundError } from '../data/errors';
+import { unansweredReports } from '../discord/unanswered';
 import { markLiveText, productionAskText, serverInstructions, STATE_COPY, TOOLS, UNMATCHED_HINT, type InstructionsFor, type ToolName } from './docs';
 import { beforeTool, callerScope, checkBatch, notifyChanges, PolicyError, watchTarget, watchTasks, type Caller, type WatchTarget } from './policy';
 import { actorOut, agentActor } from '../actors';
@@ -691,6 +692,8 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     lanes: await lanesFor(s, project._id, names, rowKey(row)),
     ...(await declutterData.briefField(s, project, state, ctx.caller.agent === 'claude-code')),
     inbox: inb.messages.length ? { unread: inb.unread, markedRead: !held, messages: inb.messages.map(m => messageData.messageOut(m, s.userId, names, { cut: 500, unread: inb.unreadIds.has(m._id) })) } : 'no messages',
+    // Posts in the project's Discord channel that no session has answered there yet (source.noted): a notice reaches only sessions already open, so a later session reads them here. Not for a dispatched run, a subagent or a slot (as productionAsk).
+    ...(!(row.dispatched ?? dispatched) && !row.parent && !row.slot ? (() => { const u = unansweredReports(open); return u ? { discordReports: { ...u, say: 'Posts in the project\u2019s Discord channel that no session has answered there yet. Read each (get_task), then post one line with discord_reply {task, text}.' } } : {}; })() : {}),
     openTasks: { total: open.length, tasks: open.slice(0, 25).map(t => briefTask(t, pn, { baseUrl: ctx.baseUrl, who })), ...(open.length > 25 ? { more: `${open.length - 25} more: list_tasks project:"${project.name}"` } : {}) },
     alsoHere: others.length ? others : 'nobody else in the last 30 minutes',
     stateVersion: state?.version ?? 0,

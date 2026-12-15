@@ -294,6 +294,11 @@ export async function reply(s: Scope, id: string, body: string, from: From, read
   const owner = parent.projectId ? (await c.projects.findOne({ _id: parent.projectId }, { projection: { ownerId: 1 } }))?.ownerId : undefined;
   if (parent.from.userId !== s.userId && !addressed(parent, reader ?? { key: s.userId, userId: s.userId, row: null }, owner)) throw new NotFoundError(`Message ${String(id).slice(0, 40)} not found`);
   // A reply goes back to the sender's session, in the same thread: addressed by the session key, the label is for display. A message that came from no session (a person in the app, a chat) has no session to answer.
+  // A notice from the project's Discord channel is answered there, not in a session.
+  if (parent.via === 'discord-issue') {
+    const n = parent.refs?.tasks?.[0];
+    throw new InputError(`This message came from the project\u2019s Discord channel, so it is answered there with discord_reply {task: ${n ?? '<number>'}, text: "<one short line>"}.`);
+  }
   if (!parent.src) {
     const who = parent.from.userId === s.userId ? null : (await memberNames(s.orgId))[parent.from.userId];
     const pname = parent.projectId ? (await c.projects.findOne({ _id: parent.projectId }, { projection: { name: 1 } }))?.name : undefined;
