@@ -6,7 +6,7 @@ import { timezoneOf } from '../profile';
 import { scoped, type Scope } from '../scope';
 import { normalizeRemote } from './code-locations';
 import { InputError, NotFoundError } from './errors';
-import { branchInQuote, normQuote, quoteHash, quoteOk } from '../../worker/said.mjs';
+import { branchInQuote, branchOf, normQuote, quoteHash, quoteOk } from '../../worker/said.mjs';
 import type { AgentIdentityDoc } from '../db';
 import { liveOf, productionSummary, type Live, type ProductionConfig, type ProductionView } from '../production-view';
 
@@ -184,7 +184,7 @@ export async function productionForBrief(s: Scope, projectId: string, row?: { di
   const p = await (await scoped(s)).projects.findOne({ _id: projectId }, { projection: { code: 1, production: 1, live: 1, name: 1, ownerId: 1 } });
   if (!p) return null;
   const live = liveOf(p);
-  const owner = firstName((await memberNames(s.orgId))[p.ownerId]);
+  const owner = firstName((await memberNames(s.orgId))[p.ownerId]) || 'the owner';
   return { production: effectiveProduction(p), live, project: p.name, projectId: p._id, ask: live === 'unset' && !!row && !row.dispatched && !row.parent && !row.slot, owner, mine: p.ownerId === s.userId, summary: productionSummary({ ...configOf(p), live }) };
 }
 
@@ -209,10 +209,11 @@ export async function markLive(s: Scope, input: { branch: string; quote: string 
   const live = liveOf(p);
   const now = effectiveProduction(p) ?? configOf(p);
   const facts = { project: p.name, summary: productionSummary({ ...configOf(p), live }), url: o.url(p._id) };
+  const branch = branchOf(input.branch);
   if (!quoteOk(input.quote)) return { ok: false, code: 'quote', ...facts };
-  if (!branchInQuote(input.branch, input.quote) || input.branch.length > PRODUCTION_LIMITS.branch || /\s/.test(input.branch)) return { ok: false, code: 'branch', ...facts };
+  if (!branchInQuote(branch, input.quote) || branch.length > PRODUCTION_LIMITS.branch || /\s/.test(branch)) return { ok: false, code: 'branch', ...facts };
   if (live === 'yes') return { ok: false, code: 'live', ...facts };
-  const branches = live === 'unset' ? uniq([input.branch, ...now.branches]) : [input.branch];
+  const branches = live === 'unset' ? uniq([branch, ...now.branches]) : [branch];
   if (branches.length > PRODUCTION_LIMITS.branches) return { ok: false, code: 'many', ...facts };
   const { takeSaid } = await import('../agent-sessions');
   if (!(await takeSaid(s, o.sid, quoteHash(input.quote), p._id))) return { ok: false, code: 'unsaid', ...facts };

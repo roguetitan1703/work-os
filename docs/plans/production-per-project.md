@@ -1009,6 +1009,7 @@ the not-live answer's `allowed: false`).
   enumerated: mark_live".
   - T and X, through their own sessions and naming A's session, cannot mark A's project: refused, with nothing stored.
   - Control: A's own call with no record gets the "did not see these words" refusal.
+- A passing push carries the save_state note (the attended text), so the replays check "not refused" (`passes()`), not null.
 - **worker/test/hook-h8.test.mjs**: its brief (:271) carries project.id 'p1', so its markers now have projectId. Changed
   assertions: :360 ask {project: "Demo" becomes ask {project: "p1"; :496 save_state {project: "Demo" becomes save_state
   {project: "p1". Allowed by 6.5.4 (texts name the project id). The no-projectId case is covered by hook-live's 'marker

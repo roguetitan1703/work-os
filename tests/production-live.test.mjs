@@ -97,6 +97,9 @@ test('branchInQuote: case kept, a whole word of the quote', () => {
   assert.equal(said.branchInQuote('mai', 'it is live on main'), false);
   assert.equal(said.branchInQuote('dev', 'finish it on dev today'), true);
   assert.equal(said.branchInQuote('main', 'live on maintenance'), false);
+  assert.equal(said.branchOf('main.'), 'main');
+  assert.equal(said.branchOf('main!'), 'main');
+  assert.equal(said.branchOf('Main'), 'Main');
 });
 
 test('quoteHash: the same sha256 for the same normalised words on both sides', async () => {

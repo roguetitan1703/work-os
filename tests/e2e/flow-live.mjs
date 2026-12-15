@@ -332,6 +332,8 @@ try {
   check('a2: Tess on an unset project E2E owns gets E2E\'s answer and only E2E can mark it so', /E2E's answer to a release Need/.test(t5.brief?.productionAsk ?? '') && /only E2E can mark it so/.test(t5.brief?.productionAsk ?? ''), JSON.stringify(t5.brief?.productionAsk) + t5.text.slice(0, 200));
   const sP = await hookStart(pc, ME, 'lfold1p', 'acme/live-one', ONE);
   const placed = await mcpH(kOm, 'start_work', { project: 'Live Five' }, as(sP));
+  const noHook = await mcpH(kOm, 'start_work', { project: 'Live Five' });
+  check('a2: a start with no hook header has no productionAsk', !('productionAsk' in (noHook.json ?? {})) && !!noHook.json, noHook.text.slice(0, 300));
   check('a2: a placed start gets the ask naming Live Five and no reach sentence', /Live Five/.test(placed.json?.productionAsk ?? '') && !/as before/.test(placed.json?.productionAsk ?? ''), placed.text.slice(0, 400));
 
   // ---- c1 to c4, c13) a session cannot guard less, nor turn the guard off ----
@@ -339,7 +341,7 @@ try {
   const c1 = await mark(kOm, s2, 'main', MAIN);
   check('c1: no record, refused for that reason, nothing stored', /did not see these words/.test(c1.text) && !('live' in (await proj(SIX))), c1.text.slice(0, 300));
   const ev = await attest(s2, MAIN);
-  check('c2: the said event is accepted and charged (not answered as free)', ev.status === 200 && !!(await said(s2.sid)) && (await said(s2.sid)).projectId === SIX, JSON.stringify([ev.status, ev.text.slice(0, 200), await said(s2.sid)]));
+  check('c2: the said event is accepted (status 200) and stored on the session with its project', ev.status === 200 && !!(await said(s2.sid)) && (await said(s2.sid)).projectId === SIX, JSON.stringify([ev.status, ev.text.slice(0, 200), await said(s2.sid)]));
   const wrong = await mark(kOm, s2, 'dev', MAIN);
   check('c2: a branch that is not in the quote is refused and the record is not spent', wrong.isError && /branch/i.test(wrong.text) && !!(await said(s2.sid)) && !('live' in (await proj(SIX))), wrong.text.slice(0, 300));
   const good = await mark(kOm, s2, 'main', MAIN);
@@ -404,8 +406,8 @@ try {
   // c8b) the owner sets Live One Not live; a session turns it back on, and nothing a session sends turns it off
   const offAgain = await save(cookie, ONE, { live: 'no' });
   const sE = await hookStart(pc, ME, 'lfold9', 'acme/live-one', ONE);
-  await attest(sE, MAIN);
-  const m8 = await mark(kOm, sE, 'main', MAIN);
+  await attest(sE, 'It is live on main.');
+  const m8 = await mark(kOm, sE, 'main.', 'It is live on main.'); // the branch is stored as 'main', not 'main.' (M1)
   const one3 = await proj(ONE);
   check('c8b: from not live an attested mark_live turns it on with the one branch', offAgain.ok && m8.json?.live === true && one3.live === 'yes' && JSON.stringify(one3.production.branches) === '["main"]' && one3.productionVia === 'chat', m8.text.slice(0, 300) + JSON.stringify(one3.production));
 

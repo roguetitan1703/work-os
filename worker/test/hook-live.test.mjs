@@ -222,11 +222,17 @@ test('productionBlock: the header, elsewhere, another id, not live for this proj
   assert.equal(JSON.stringify(marker('p1')), before, 'the marker is unchanged');
   releaseAnswer = { allowed: false, live: false, project: 'A2', projectId: 'X' };
   libMod.run.prod = null;
+  const n0 = releases().length;
   assert.ok(passes(await raw('p1', 'git push origin master')), 'not live for this project (renamed): passes');
+  assert.equal(releases().length, n0 + 1, 'the route was asked once');
   assert.equal(libMod.run.prod, null, 'run.prod is cleared, so a timeout after the pass cannot refuse');
   assert.equal(preMod.timeoutAnswer(JSON.stringify({ session_id: 'p1', cwd: repo, tool_name: 'Bash', tool_input: { command: 'ls' } })), null);
   releaseAnswer = { allowed: true, project: 'A', projectId: 'X' };
-  assert.ok(passes(await raw('p1', 'git push origin master')), 'allowed for this project passes');
+  const n1 = releases().length;
+  const ok1 = await raw('p1', 'git push origin master');
+  assert.ok(passes(ok1), 'allowed for this project passes');
+  assert.equal(releases().length, n1 + 1, 'the route was asked once');
+  assert.doesNotMatch(JSON.stringify(ok1 ?? ''), /passes without a release Need/, 'passed on the grant, not as attended');
   releaseAnswer = { allowed: false, owner: 'Om' };
   const r2 = deny(await raw('p1', 'git push origin master'));
   assert.match(r2, /Call ask \{project: "X", kind: "approve", release: true/, 'an answer with no projectId refuses as today, naming the id');
@@ -243,7 +249,11 @@ test('productionBlock: a marker with no projectId sends no header and acts as to
   assert.match(r, /Call ask \{project: "A"/, 'the name, as today');
   assert.equal(releases()[0].project, undefined, 'no header');
   releaseAnswer = { allowed: true, project: 'B', projectId: 'Y' };
-  assert.ok(passes(await raw('p2', 'git push origin master')), 'allowed passes as today');
+  const n2 = releases().length;
+  const ok2 = await raw('p2', 'git push origin master');
+  assert.ok(passes(ok2), 'allowed passes as today');
+  assert.equal(releases().length, n2 + 1, 'the route was asked once');
+  assert.doesNotMatch(JSON.stringify(ok2 ?? ''), /passes without a release Need/, 'passed on the grant, not as attended');
   releaseAnswer = { allowed: false, owner: 'Om' };
 });
 

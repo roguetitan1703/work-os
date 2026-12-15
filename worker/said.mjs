@@ -47,8 +47,10 @@ export function quoteIn(quote, text) {
 }
 
 /** The branch, exactly as given (NFKC and an end trim, case kept), is a whole word of the quote. */
+export const branchOf = (b) => String(b ?? '').normalize('NFKC').replace(EDGE, '');
+
 export function branchInQuote(branch, quote) {
-  const b = String(branch ?? '').normalize('NFKC').replace(EDGE, '');
+  const b = branchOf(branch);
   if (!b) return false;
   return String(quote ?? '').normalize('NFKC').split(/\s+/).some((w) => w.replace(EDGE, '') === b);
 }

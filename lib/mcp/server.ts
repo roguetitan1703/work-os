@@ -697,7 +697,7 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     // What counts as production here, for the Work OS hook only (it decides locally whether a command is a production one).
     ...(a.hook ? await hookFields(ctx, project._id, pb) : {}),
     // Production is not set here: ask the person once (never for a dispatched run, a subagent or a slot). `reach`: only the hook's own start is guarded on this project.
-    ...(pb?.ask ? { productionAsk: productionAskText({ project: project.name, summary: pb.summary, hasRemote: pb.production !== null && pb.production.remotes.length > 0, owner: pb.owner, mine: pb.mine, url: `${ctx.baseUrl}/projects/${project._id}`, reach: a.viaHook === true }) } : {}),
+    ...(a.hook && pb?.ask ? { productionAsk: productionAskText({ project: project.name, summary: pb.summary, hasRemote: pb.production !== null && pb.production.remotes.length > 0, owner: pb.owner, mine: pb.mine, url: `${ctx.baseUrl}/projects/${project._id}`, reach: a.viaHook === true }) } : {}),
   };
 }
 
