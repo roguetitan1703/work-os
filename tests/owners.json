@@ -230,6 +230,39 @@
         }
       ]
     },
+    "production": {
+      "question": "Is this a production action on this project, and is the project live?",
+      "owners": [
+        "lib/data/production.ts",
+        "lib/production-view.ts",
+        "worker/hook-release.mjs"
+      ],
+      "target": [],
+      "scan": [
+        "lib",
+        "app",
+        "worker"
+      ],
+      "how": "Ask the owner: effectiveProduction, liveOf and checkRelease (lib/data/production.ts, lib/production-view.ts) for the server, prodAction (worker/hook-release.mjs) for a command; never read production.off, test .live or name the default branches yourself.",
+      "patterns": [
+        {
+          "name": "production off read",
+          "re": "\\bproduction\\??\\.off\\b|\\.off\\s*===?"
+        },
+        {
+          "name": "default branches",
+          "re": "\\bDEFAULT_PRODUCTION_BRANCHES\\b"
+        },
+        {
+          "name": "live value test",
+          "re": "\\.live\\s*[!=]==?\\s*['\"](yes|no|unset)['\"]"
+        },
+        {
+          "name": "main master pair",
+          "re": "['\"]main['\"]\\s*,\\s*['\"]master['\"]|['\"]master['\"]\\s*,\\s*['\"]main['\"]"
+        }
+      ]
+    },
     "typed-facts": {
       "question": "Can a model type a fact the server can know?",
       "owners": [],
@@ -288,6 +321,7 @@
     "typed-facts": {
       "lib/mcp/server.ts": 14,
       "lib/types.ts": 1
-    }
+    },
+    "production": {}
   }
 }
