@@ -327,8 +327,20 @@ async function suite(vp) {
     await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-hook4', label: 'Gone record hook row' }, { 'x-work-os-hook': '1' });
     await db.collection('presence').updateOne({ _id: `${ME.userId}:s:cp-hook4:${A}` }, { $set: { ccSession: sGone, machine: D1, lastSeen: new Date(), activity: { state: 'working', at: new Date() } }, $unset: { endedAt: '' } });
     await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
-    const sg = await stopSheet(`${D1}:${sGone}`, 'gone-record-live-hook');
-    check(T('a dead record no list shows, with a live hook row: its sheet has Stop and no Resume or Remove'), sg.stop === 1 && sg.resume === 0 && sg.remove === 0, JSON.stringify(sg));
+    const goneRow = p.locator(`[data-session-row="${D1}:${sGone}"]`);
+    let sg = null;
+    if ((await goneRow.count()) === 1) {
+      await click(goneRow.locator('button').first());
+      const gsh = p.locator(`[data-session-sheet="${D1}:${sGone}"]`);
+      await gsh.waitFor({ timeout: 6000 }).catch(() => {});
+      await p.waitForTimeout(600);
+      sg = { stop: await gsh.locator('[data-sheet-action="stop"]').count(), remove: await gsh.locator('[data-sheet-action="remove"]').count(), resume: await gsh.locator('[data-sheet-action="resume"]').count() };
+      await p.screenshot({ path: `${SP}/cl-${vp}-gone-record-live-hook.png` });
+      if (phone) await click(p.getByRole('dialog').locator('button[aria-label="Close"]').first());
+      else await p.keyboard.press('Escape');
+      await gsh.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {});
+    }
+    check(T('a dead record no list shows, with a live hook row: its sheet has Stop and no Resume or Remove'), !!sg && sg.stop === 1 && sg.resume === 0 && sg.remove === 0, JSON.stringify([sg, await p.locator('[data-session-row]').evaluateAll(es => es.map(e => e.getAttribute('data-session-row') + ':' + e.getAttribute('data-state')))]));
     await db.collection('presence').deleteOne({ _id: `${ME.userId}:s:cp-hook4:${A}` });
     await db.collection('workerSessions').deleteOne({ _id: sGone });
   }

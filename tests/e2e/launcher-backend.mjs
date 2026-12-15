@@ -257,6 +257,7 @@ const fs2 = await db.collection('workerSessions').findOne({ _id: sid2 }); check(
   const sent = await until(() => hints() > n0);
   check('two reports 3 minutes apart, same lastActiveAt (working then idle): the page gets a refresh hint', helloSeen && r2.status === 200 && sent, JSON.stringify({ helloSeen, status: r2.status, n0, text: text.slice(-300) }));
   // S8 round 5 (item 2b): the word has changed with time (the list is 3 minutes old); two reports that send no claudeSessions send no hint (parts the report did not send count as unchanged)
+  await db.collection('devices').updateOne({ _id: H.id }, { $set: { 'claudeSessions.at': new Date(Date.now() - 180_000) } }); // the list is 3 minutes old again: the word it showed has changed with time
   await new Promise(r => setTimeout(r, 800));
   const n1 = hints();
   const bare = () => api(H.key, 'POST', '/api/worker/status', { worker: { version: '0.5.0', os: 'win32' }, jobs: [], sessions: [] });
