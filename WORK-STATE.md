@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 424. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 425. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -24,7 +24,7 @@ Copy of the Work OS state, version 424. WORK-STATE.md is a copy of the State, wr
 16. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
 17. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
 18. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
-19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1-S4 released (46f028b). On dev: S2 follow-ups, S5, S6 (all, 97665c5), S7. S10 merged f3d6b82 (review: merge), S10 done: follow-ups 05c6ace, small fixes b391db0. S8 merged (review 5: merge); S8 follow-ups in slot S; full check and dev push next. S9 done (42f9282 + follow-ups). Then push dev, ask Om for release 2 and the one prod backfill run (docs/ops/hosting.md S6).
+19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1-S4 released (46f028b). On dev: S2 follow-ups, S5, S6 (all, 97665c5), S7. S10 merged f3d6b82 (review: merge), S10 done: follow-ups 05c6ace, small fixes b391db0. S8 merged b36df85 (review 5: merge). S1-S10 all on dev, pushed 4bdec4a (check passed). S8 follow-ups in slot S. Next: Om's yes for release 2. S9 done (42f9282 + follow-ups). Then push dev, ask Om for release 2 and the one prod backfill run (docs/ops/hosting.md S6).
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -152,4 +152,4 @@ Copy of the Work OS state, version 424. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:b03536b259a5009b18859df8fdeb62e3cc57e754 -->
+<!-- work-os-copy sha1:58929ca4ae8dd5f76377386aa2e126d1584cf9e1 -->
