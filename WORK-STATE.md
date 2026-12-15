@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 430. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 431. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -24,7 +24,7 @@ Copy of the Work OS state, version 430. WORK-STATE.md is a copy of the State, wr
 16. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
 17. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
 18. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
-19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1-S4 released (46f028b). S5-S10 all merged on dev and pushed 4bdec4a (npm run check passed). S8 follow-ups merged 38990a8 (review: merge); last small round (page-load refresh only when a hint was missed, hint edge cases, tests) in slot S. Then release 2 (merge dev into master) and the one prod backfill run (docs/ops/hosting.md S6). — waits on Om's yes for release 2 (asked in chat 15 Dec)
+19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1-S4 released (46f028b). S5-S10 all merged on dev and pushed 4bdec4a (npm run check passed). S8 follow-ups merged 38990a8 (review: merge); last small round 906abaf review: change (B1 teammate loses a hint when only the writer has a page open; B2 render stamp after the reads); 6 server e2e suites pass; round 6 fixes in slot S. Then release 2 (merge dev into master) and the one prod backfill run (docs/ops/hosting.md S6). — waits on Om's yes for release 2 (asked in chat 15 Dec)
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -153,4 +153,4 @@ Copy of the Work OS state, version 430. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:fd5f51aaabb2df1df989d960b6a6c57dcd75800c -->
+<!-- work-os-copy sha1:a4b2577de56db0a824844a28b7f80b1589b784c9 -->
