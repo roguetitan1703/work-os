@@ -116,6 +116,10 @@
         {
           "name": "open Need rows read",
           "re": "\\bopenNeedRows\\("
+        },
+        {
+          "name": "list currency read",
+          "re": "\\blistCurrent\\("
         }
       ]
     },
@@ -267,6 +271,7 @@
     "alive": {
       "lib/alerts.ts": 1,
       "lib/data/claude-overview.ts": 9,
+      "lib/data/dispatcher.ts": 1,
       "lib/data/lanes.ts": 1,
       "lib/data/messages.ts": 1,
       "lib/data/need-sessions.ts": 1,
