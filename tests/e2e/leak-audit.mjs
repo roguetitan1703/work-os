@@ -59,7 +59,10 @@ function scan(persona, label, text) {
 
 // ── calls ───────────────────────────────────────────────────────────────────
 let rid = 0;
+// Groundwork S5: a typed machine, model or account counts only on a call that carries the hook header (the oldest hook copy, protocol 1: its rows stay judged by their calls): a call here that types one stands for such a hook.
+const OLD_HOOK = { 'x-work-os-hook': '1' };
 async function mcpCall(key, name, args = {}, headers = {}) {
+  if (['machine', 'model', 'account'].some(k => k in args)) headers = { ...OLD_HOOK, ...headers };
   const r = await fetch(B + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(key ? { authorization: `Bearer ${key}` } : {}), ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: ++rid, method: 'tools/call', params: { name, arguments: args } }) });
   const raw = await r.text();
   let b = null;

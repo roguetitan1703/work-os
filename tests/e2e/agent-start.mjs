@@ -118,8 +118,9 @@ try {
   const vWhere = (await rawDb.collection('states').findOne({ _id: one })).version;
   const rw = await post(T1, { ...at('acme/agent-one'), machine: 'where-pc', head: 'a1b2c3d', dirty: true, worktrees: ['C:/code/agent-one [main]', 'C:/code/agent-one-b [builder-b]'] }, { headers: { 'x-work-os-hook': '2' } });
   const sdoc = await rawDb.collection('states').findOne({ _id: one });
-  const wp = sdoc.where?.['where-pc'];
-  check('head, dirty and worktrees in the start body fill Where for the machine, and the State version does not change', rw.status === 200 && wp?.head === 'a1b2c3d' && wp?.dirty === true && wp?.branch === 'main' && wp?.worktrees?.length === 2 && sdoc.version === vWhere && !sdoc.log.some(x => x.op === 'set_where'), JSON.stringify([rw.status, wp, sdoc.version, vWhere]));
+  const wp = sdoc.where?.['agent-pc-1']; // Groundwork S6: Where is keyed by the device name the token proves, not the hostname in the body ('where-pc')
+  check('head, dirty and worktrees in the start body fill Where for the device (under its name), and the State version does not change', rw.status === 200 && wp?.head === 'a1b2c3d' && wp?.dirty === true && wp?.branch === 'main' && wp?.worktrees?.length === 2 && sdoc.version === vWhere && !sdoc.log.some(x => x.op === 'set_where'), JSON.stringify([rw.status, wp, sdoc.version, vWhere]));
+  check('Where is never written under the hostname the hook reported (where-pc), only under the device name agent-pc-1 (Groundwork S6)', !('where-pc' in (sdoc.where ?? {})) && Object.keys(sdoc.where ?? {}).every(k => k !== 'where-pc'), JSON.stringify(Object.keys(sdoc.where ?? {})));
   check('the X-Work-OS-Hook: 2 header marks the session hook 2', (await rawDb.collection('presence').findOne({ session: sid }))?.hook === 2);
   check('a header that is not a version (x) is ignored, like no header: hook 1', (await post(T1, {}, { headers: { 'x-work-os-hook': 'x' } })).status === 200 && (await rawDb.collection('presence').findOne({ session: sid }))?.hook === 1);
   check('more than 20 worktrees: 400', (await post(T1, { worktrees: Array.from({ length: 21 }, (_, i) => `w${i}`) })).status === 400);
@@ -295,11 +296,11 @@ try {
   check('record: a new session makes its record (id = the first token row id, the Claude Code session, the project, the proc)', i1.status === 200 && !!idRec && idRec.ccSessions.includes(C1) && idRec.projectId === one && idRec.deviceId === pcI.id && idRec.proc?.pid === 4242 && !!(await rawDb.collection('agentSessions').findOne({ _id: sI, sessionId: sI })), `${i1.status} ${JSON.stringify(idRec)}`);
   const rowI = (await rowsOf(sI, { projectId: one }))[0];
   // token for P + a folder no project owns: stays on P, elsewhere, nothing written for the folder
-  const whereBefore = JSON.stringify((await rawDb.collection('states').findOne({ _id: one })).where?.ipc);
+  const whereBefore = JSON.stringify((await rawDb.collection('states').findOne({ _id: one })).where?.['agent-pc-i']);
   const i2 = await post(TI, { folders: ['nothere'], machine: 'ipc', head: 'bbb2222', branch: 'other', path: 'C:/code/parent', ccSession: C1, source: 'resume', proc: PROC }, { headers: H4 });
   const rowI2 = (await rowsOf(sI, { projectId: one }))[0];
   check('elsewhere: a token for P with a folder no project owns: same id, P, elsewhere: true and the folder ids of P on this PC', i2.status === 200 && i2.json?.brief?.session === sI && i2.json?.brief?.project?.id === one && i2.json?.elsewhere === true && JSON.stringify(i2.json?.projectFolders) === JSON.stringify(['ifold1']) && !('token' in (i2.json ?? {})), `${i2.status} ${i2.text.slice(0, 220)}`);
-  check('elsewhere: Where and the folder key are unchanged, and the brief has no sameFolder', JSON.stringify((await rawDb.collection('states').findOne({ _id: one })).where?.ipc) === whereBefore && rowI2?.folderKey === rowI?.folderKey && !('sameFolder' in (i2.json?.brief ?? {})));
+  check('elsewhere: Where and the folder key are unchanged, and the brief has no sameFolder', JSON.stringify((await rawDb.collection('states').findOne({ _id: one })).where?.['agent-pc-i']) === whereBefore && rowI2?.folderKey === rowI?.folderKey && !('sameFolder' in (i2.json?.brief ?? {})));
   // the same with the device key and no token (a restart): the same session through its Claude Code session id
   const i2b = await post(pcI.key, { folders: ['nothere'], path: 'C:/code/parent', ccSession: C1, source: 'resume', proc: PROC }, { headers: H4 });
   check('elsewhere: a restart with the device key and no token is the same session (by its Claude Code session id), a new token, one open row', i2b.status === 200 && i2b.json?.brief?.session === sI && i2b.json?.elsewhere === true && /^wst_/.test(i2b.json?.token ?? '') && (await openOf(sI)).length === 1, `${i2b.status} ${i2b.json?.brief?.session} ${sI}`);

@@ -6,6 +6,7 @@ import { eventState, presenceState, type EventKind, type EventName } from './pre
 import { scoped, type Scope } from '../scope';
 import { placeIn } from './projects';
 import { liveDevices, pickDevice } from './machine-names';
+import { keyShaped } from '../fact-headers';
 
 // Sessions working on a project (docs/archive/step-1.md section 5). A row per session, stamped with the project's placement
 // (so the door shows it to the project's readers only, and the placement cascade moves it with the project) and kept
@@ -234,7 +235,7 @@ export async function setIdentity(s: Scope, r: { sid: string; projectId: string 
   // The Claude account label (hooks review M9: it changes when the person logs in to another account mid-session). The same test as
   // the start route's: a label that looks like an email or a key is dropped.
   const account = id.account?.trim();
-  if (account && account.length <= 40 && !/@|^\s*(sk-|wkr_|wos_|ghp_|xox)/i.test(account) && !/[A-Za-z0-9_-]{32,}/.test(account) && account !== ex.account) set.account = account;
+  if (account && account.length <= 40 && !keyShaped(account) && account !== ex.account) set.account = account;
   if (!Object.keys(set).length) return false;
   await c.presence.updateOne({ _id, userId: s.userId }, { $set: set });
   return true;

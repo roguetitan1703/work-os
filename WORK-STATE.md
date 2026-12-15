@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 404. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 409. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -24,7 +24,7 @@ Copy of the Work OS state, version 404. WORK-STATE.md is a copy of the State, wr
 16. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
 17. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
 18. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
-19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1, S3, S4 on dev; S2 merged 153865b (15 Dec, review: merge); S5 built on builder-a (b95b55a, c29de98, 999b710), in review; slot S on the S2 review follow-ups. Then S6, S7 (decision 6 is Om's), S8-S10. Release after S3, S7, S10, each with Om's yes.
+19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1-S4 released (46f028b, 15 Dec). On dev, pushed b468a91 (15 Dec): S2 follow-ups, S7 (4b88409) and its review fixes (28e1340, review: merge). S5 merged f423f44 (review: merge). S6 merged 888eac0 (review: merge); its pre-prod-run fixes in slot B; S8 built on builder-s, review: fix first (header says less, no-hook sessions lose Working, stale list offers Resume), fixing in slot S; then, S9, S10. Release 2 after S7 with Om's yes.
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -143,7 +143,11 @@ Copy of the Work OS state, version 404. WORK-STATE.md is a copy of the State, wr
 - S5 second review (15 Dec): merge after fixes. Blocking: flow-h13, flow-w1, flow-s1, leak-audit still type facts with no hook header and would fail. Lead rulings: typed-fact-reads folded into typed-facts as a 2nd pattern (no new question); old key-path copies get a NO_COMPUTER text naming the way out (Q5: only Om's own old static hooks key is key-path). Slot A fixing 9 points.
 - S7 UI check (15 Dec, screenshots 390/1280 light/dark): header 'LABEL, gone' sits and truncates like its neighbours; gone line shows no holder. Mismatch for S8: the same gone holder's Sessions row says 'Off · last active 14 seconds ago' (row reads lastSeen, header reads state()); S8's surfaces-replay must cover it.
 - S7 merged to dev 4b88409 (15 Dec, review: merge; replay 23/0, 13 suites, check green; UI looked at). Follow-ups in slot S: Parked lines with a task lost a guard (holders.ts:68), idle open >24h judged gone (state() 24h window), 'nobody of PERSON' note can be false, lineHeldText promise, docs wording, Discord tellLead test, list_sessions/event-route reads, ARCHITECTURE handAnswer text.
+- S7 fixes review, 15 Dec, all low: state() reads all rows from 24 h only, so an old row can take a newer row's process; each Parked op re-reads holders(); old 'nobody of X is on Y now' wording left in R4b, messages.ts, holdings-replay.mjs; messages.ts:168 says no session holds Now when a gone one does; event-timing should run only when named; 'that session' unclear at lanes.ts:96 and docs.ts:278.
+- S5 review, 15 Dec, all low: ARCHITECTURE facts row wrongly says the a.machine reads pass to factsOf; plan needs a line for typed-facts 7 to 15; codeShape machine still typed (kept as project data); e2e header 1 is test-only; NO_COMPUTER_PATH names 'worker/hooks install' (real: node worker.mjs hooks install); dead key-shaped throw server.ts:546; extra factsOf read per start_work; docs.ts example 'my laptop, Opus'.
+- S5 review asks: did Q5 (15 Dec) cover non-Claude agents? If prod has hook-less non-Claude callers, their sessions lose machine, model and account and slot is refused (plan line 87 accepts this). Check in the next prod read.
+- S6 review, 15 Dec, before the prod backfill run: hosting.md backup/rollback lacks the Atlas URI (would dump the docker DB); 3-way merge test passes on old code (add bf-s9); same device name across people collides in Where; set_where {machine} still typed (HANDOVER says nothing writes a hostname key); race test uses a 1200 ms timer; dotted hostnames never move; HOST_OK/MAX_HOSTS copied. Fixes in slot B.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:a2d9894198eb4baff8394ccb608041c93766afaa -->
+<!-- work-os-copy sha1:915b1a1e65ea81ea1ee405131462d1bed3e30f88 -->

@@ -8,6 +8,9 @@ import { randomUUID } from 'node:crypto';
 import { B, ME, MCP, EMAIL, PW, SP, check, finish, launch, login, makeUser, mkKey, overflow, okO, rawDb } from './lib.mjs';
 import { createHash } from 'node:crypto';
 import { mcpH, must, sleep } from './flow-lib.mjs';
+
+// Groundwork S5: a typed machine, model and account count only on a call that carries the hook header (an old hook copy): these start_work calls stand for such a hook.
+const OLD_HOOK = { 'x-work-os-hook': '1' }; // protocol 1, the oldest copy: its rows stay judged by their calls (a protocol 2 or later row is judged by the hook's own events)
 // Another person's row is labelled by a one-way hash of its id (lib/data/roster.ts opaqueId).
 const opq = id => createHash('sha256').update(`worker-row:${id}`).digest('hex').slice(0, 16);
 
@@ -50,9 +53,9 @@ try {
   const empty = await html('/claude?tab=workers');
   check('W1: with nobody present the Workers tab says so', /data-workers-empty/.test(empty) && workers(empty).length === 0);
 
-  await must(cc, 'start_work', { project: NAME, machine: 'om-pc', label: 'orchestrator', model: 'Opus 4.7', account: 'om-max', branch: 'master', session: 'w1-orch' });
-  await must(cc, 'start_work', { project: NAME, machine: 'om-pc', label: 'builder A', model: 'Opus 4.7', account: 'om-max', branch: 'builder-a', parent: 'w1-orch', slot: 'A', session: 'w1-ba' });
-  await must(ag, 'start_work', { project: NAME, machine: 'laptop-x', label: 'builder S', model: 'Sonnet 5.5', account: 'om-api', branch: 'builder-s', parent: 'w1-orch', slot: 'S', session: 'w1-bs' });
+  await must(cc, 'start_work', { project: NAME, machine: 'om-pc', label: 'orchestrator', model: 'Opus 4.7', account: 'om-max', branch: 'master', session: 'w1-orch' }, OLD_HOOK);
+  await must(cc, 'start_work', { project: NAME, machine: 'om-pc', label: 'builder A', model: 'Opus 4.7', account: 'om-max', branch: 'builder-a', parent: 'w1-orch', slot: 'A', session: 'w1-ba' }, OLD_HOOK);
+  await must(ag, 'start_work', { project: NAME, machine: 'laptop-x', label: 'builder S', model: 'Sonnet 5.5', account: 'om-api', branch: 'builder-s', parent: 'w1-orch', slot: 'S', session: 'w1-bs' }, OLD_HOOK);
   for (const [k, sid, t] of [[cc, 'w1-orch', t1], [cc, 'w1-ba', t2], [ag, 'w1-bs', t3]]) await must(k, 'set_doing', { task: t, session: sid });
 
   const orchRow = await rawDb.collection('presence').findOne({ _id: `${ME.userId}:s:w1-orch:${PID}` });
@@ -111,7 +114,7 @@ try {
   await rawDb.collection('presence').updateOne({ _id: baId }, { $unset: { activity: '' } });
 
   // A gone worker that calls again is back, and keeps what it reported before
-  await must(ag, 'start_work', { project: NAME, machine: 'laptop-x', label: 'builder S', session: 'w1-bs' });
+  await must(ag, 'start_work', { project: NAME, machine: 'laptop-x', label: 'builder S', session: 'w1-bs' }, OLD_HOOK);
   const back = await rawDb.collection('presence').findOne({ _id: `${ME.userId}:s:w1-bs:${PID}` });
   check('W1: an off worker that calls start_work again is working, with its model, account and parent kept', row(workers(await html('/claude?tab=workers')), 'w1-bs').state === 'working' && back.model === 'Sonnet 5.5' && back.account === 'om-api' && back.parent === 'w1-orch', JSON.stringify([back.model, back.account, back.parent]));
 
@@ -135,8 +138,8 @@ try {
   // Security: a session id is chosen by the client, so it never crosses people
   const tess = await makeUser({ email: 'w1-tess@example.test', name: 'Tess W1', orgId: ME.orgId, role: 'member' });
   const kT = await mkKey({ agent: 'claude-code', userId: tess.userId, name: 'Tess Claude Code' });
-  await must(kT, 'start_work', { project: NAME, machine: 'tess-box', label: 'tess builder', parent: 'w1-ba', session: 'w1-tb' });
-  await must(kT, 'start_work', { project: NAME, machine: 'tess-box', label: 'tess twin', session: 'w1-orch' });
+  await must(kT, 'start_work', { project: NAME, machine: 'tess-box', label: 'tess builder', parent: 'w1-ba', session: 'w1-tb' }, OLD_HOOK);
+  await must(kT, 'start_work', { project: NAME, machine: 'tess-box', label: 'tess twin', session: 'w1-orch' }, OLD_HOOK);
   await snap();
   const tb = workers(htmlNow).find(w => w.id === opq(`${tess.userId}:s:w1-tb:${PID}`));
   check('W1: a builder whose parent names another person’s orchestrator stays top level', tb?.depth === 0, JSON.stringify(tb)?.slice(0, 300));
@@ -156,9 +159,11 @@ try {
   const doingDoc = (await rawDb.collection('presence').findOne({ _id: `${ME.userId}:s:w1-orch:${PID}` })).doing;
   check('W1: the worker row stores only the task id (no title)', doingDoc && Object.keys(doingDoc).sort().join() === 'at,taskId', JSON.stringify(doingDoc));
   for (const account of ['om@example.com', 'sk-ant-abcdef', 'wkr_abcdef', 'wos_abcdef', 'abcdefghijklmnopqrstuvwxyz0123456789']) {
-    const r = await mcpH(cc, 'start_work', { project: NAME, machine: 'om-pc', label: 'x', account, session: 'w1-acct' });
-    check(`W1: an account that looks like a secret (${account.slice(0, 8)}…) is refused`, r.isError, r.text.slice(0, 150));
+    const r = await mcpH(cc, 'start_work', { project: NAME, machine: 'om-pc', label: 'x', account, session: 'w1-acct' }, OLD_HOOK);
+    const stored = await rawDb.collection('presence').findOne({ $or: [{ session: 'w1-acct' }, { ccSession: 'w1-acct' }] });
+    check(`W1: an account that looks like a secret (${account.slice(0, 8)}…) is dropped, never stored: the hook\'s start still gets its brief`, !r.isError && !!stored && !stored.account && !JSON.stringify(stored ?? {}).includes(account), r.text.slice(0, 150));
   }
+  await rawDb.collection('presence').deleteMany({ $or: [{ session: 'w1-acct' }, { ccSession: 'w1-acct' }] }); // the starts above made live rows on the project; the checks below need none
 
   // Could be running and isn't
   await must(MCP, 'save_state', { project: NAME, ops: [{ op: 'add_next', text: 'Roster Next line one' }] });

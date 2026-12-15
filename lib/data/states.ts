@@ -12,6 +12,7 @@ import { InputError, NotFoundError } from './errors';
 import { placeIn, resolveProject } from './projects';
 import { decisionsInCopy } from './repo-visibility';
 import { memberNames } from '../people';
+import { machineKey } from './machine-match';
 import { completeTask, createTask, getTask, logChange } from './tasks';
 import type { Priority } from '../types';
 
@@ -99,7 +100,6 @@ export const ARCHIVED_KEEP = 300;
 export type Via = 'chat' | 'code' | 'app' | 'discord';
 
 const lid = () => `l_${randomBytes(4).toString('hex')}`;
-const machineKey = (m: string) => m.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40) || 'machine';
 
 export async function getState(s: Scope, key: string): Promise<{ project: ProjectDoc; state: StateDoc | null }> {
   const c = await scoped(s);

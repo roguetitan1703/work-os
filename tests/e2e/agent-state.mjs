@@ -73,6 +73,9 @@ try {
   const v0 = (await stateDoc(one)).version;
   const w = await st(T1, { where: { branch: 'builder-b', head: 'abc1234', dirty: true, worktrees: ['D:/wos-b [builder-b]'] } });
   const dw = await stateDoc(one);
+  const w2 = await st(T1, { where: { machine: 'SOME-HOSTNAME', branch: 'host-branch', head: 'def5678' } });
+  const dw2 = await stateDoc(one);
+  check('a state post from a device whose hostname differs from its Work OS name writes Where under the device name (Groundwork S6)', w2.status === 200 && dw2.where?.['state-pc-1']?.branch === 'host-branch' && !dw2.where?.['SOME-HOSTNAME'] && !dw2.where?.['some-hostname'], JSON.stringify(Object.keys(dw2.where ?? {})));
   check('where is written (branch, head, dirty, worktrees) and the version does not change', w.status === 200 && dw.version === v0 && w.json.version === v0 && Object.values(dw.where ?? {}).some(x => x.head === 'abc1234' && x.dirty === true && x.branch === 'builder-b' && x.worktrees?.[0] === 'D:/wos-b [builder-b]'), JSON.stringify(dw.where));
 
   // ---- an edit is applied ----

@@ -7,6 +7,8 @@ import { mcpH, must } from './flow-lib.mjs';
 const P = 'H5 Alpha';
 const Q = 'H5 Private';
 const hdr = sess => ({ 'X-Work-OS-Session': sess });
+// Groundwork S5: a typed machine counts only on a call that carries the hook header; the slot calls that type a machine stand for an old hook copy and send the header (protocol 1: the rows stay judged by their calls).
+const slotHdr = sess => ({ ...hdr(sess), 'x-work-os-hook': '1' });
 const notes = () => rawDb.collection('notes');
 const noteOf = id => notes().findOne({ _id: id });
 const feed = type => rawDb.collection('activity').find({ type }).sort({ at: 1 }).toArray();
@@ -20,7 +22,13 @@ try {
   const kX = await mkKey({ agent: 'claude-code', userId: X.userId, orgId: X.orgId, name: 'Xavier cc' });
   await must(cc, 'add_project', { name: P, visibility: 'org' });
   await must(cc, 'add_project', { name: Q, visibility: 'private' });
-  const start = (key, sess, extra = {}) => must(key, 'start_work', { project: P, session: sess, ...extra }, hdr(sess));
+  // Groundwork S5: a start_work with no hook header ignores the machine it types, so the row of a session that names a computer gets it written directly, as a hook's start would have written it
+  // (end_work's automatic Where reads the row). The session sends no hook header, so no hook protocol lands on the row (the rows stay judged by their calls).
+  const start = async (key, sess, extra = {}) => {
+    const r = await must(key, 'start_work', { project: P, session: sess, ...extra }, hdr(sess));
+    if (extra.machine) await rawDb.collection('presence').updateMany({ session: sess }, { $set: { machine: extra.machine } });
+    return r;
+  };
   const state = () => must(cc, 'get_state', { project: P });
 
   // ── 1. State first: none yet and no set_now → refused, nothing written
@@ -35,7 +43,7 @@ try {
 
   // ── 2. A stale base_version is a conflict: no note, no feed row, the slot is still held
   await start(cc, 'h5s2', { label: 'H5 builder S', machine: 'h5box', branch: 'builder-s' });
-  const acq = await must(cc, 'slot', { action: 'acquire', machine: 'h5box', session: 'h5s2' }, hdr('h5s2'));
+  const acq = await must(cc, 'slot', { action: 'acquire', machine: 'h5box', session: 'h5s2' }, slotHdr('h5s2'));
   const rowsBefore = (await feed('session_ended')).length;
   const stale = await must(cc, 'end_work', { project: P, base_version: 0, state: [{ op: 'set_now', text: 'stale goal' }], friction: 'stale', handover: { step: 'should not be written' }, session: 'h5s2' }, hdr('h5s2'));
   const slotDoc = await rawDb.collection('slots').find({}).toArray();
@@ -48,7 +56,7 @@ try {
   await must(cc, 'set_doing', { task: task.ref, session: 'h5s3' }, hdr('h5s3'));
   await must(cc, 'log_progress', { task: task.ref, progress: 20, note: 'started' }, hdr('h5s3'));
   const holds = async sess => (await rawDb.collection('slots').find({}).toArray()).some(d => d.holds.some(h => h.session === sess));
-  await must(cc, 'slot', { action: 'acquire', machine: 'h5box', session: 'h5s3' }, hdr('h5s3'));
+  await must(cc, 'slot', { action: 'acquire', machine: 'h5box', session: 'h5s3' }, slotHdr('h5s3'));
   const need = await must(cc, 'ask', { project: P, to: 'me', kind: 'decide', ask: 'H5 ship tonight or Monday?', options: [{ label: 'tonight', means: 'ship now' }, { label: 'Monday', means: 'wait' }], session: 'h5s3' }, hdr('h5s3'));
   const wBefore = (await rawDb.collection('presence').findOne({ session: 'h5s3' })).writesSinceSave;
   const handoverIn = { step: 'flow-h5 cases 1-8 pass; next: write the rest', in_flight: ['Sonnet agent "hook tests" on builder-b'], tried: ['marking pick-up on read_note: dropped'], rules: ['Om 19 Nov: questions go to me in chat'], check: ['tests/e2e/run.sh flow-h5'] };
