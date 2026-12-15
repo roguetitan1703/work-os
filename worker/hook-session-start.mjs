@@ -11,7 +11,7 @@
 //                 WORK_OS_URL (default: the worker config's baseUrl). The only way for a PC without the worker, and
 //                 the fallback on a PC with one when the worker gives no brief (folder not linked, key refused, no
 //                 network). That session has no token, so it sends no state events.
-import { identityKey, identityOf } from './hook-identity.mjs';
+import { cleanTitle, identityKey, identityOf } from './hook-identity.mjs';
 import { MAX_BRIEF, SESSION_TOKEN_RE, agentStart, cut, deps, folderCandidates, whereOf, readProc, frameInbox, git, keepProc, mcpCall, pruneOld, quickProcess, renewToken, postAgent, quietPath, readKept, readMarker, updateMarker, keepToken, withinDeadline, repoFacts, run, sizeOf, statusHash, str, unfiledText, workerHome, writeMarker } from './hook-lib.mjs';
 
 // The folder decides the project (H13): the body carries the ids of the worker folders that contain the session's folder
@@ -91,10 +91,13 @@ async function startBrief(input) {
   const ids = { ...(UUID_RE.test(sid || '') ? { ccSession: sid } : {}), ...(SOURCES.includes(input.source) ? { source: input.source } : {}) };
   // Protocol 3: who the session is. The worker route takes title, aiTitle, model and tool; start_work (the key path) takes the name as its label and the model.
   const identity = identityOf(input.transcript_path);
-  const keyIdentity = { ...(identity.title || identity.aiTitle ? { label: identity.title || identity.aiTitle } : {}), ...(identity.model ? { model: identity.model } : {}), ...(identity.account ? { account: identity.account } : {}) };
+  // The key path sends only the person's own title as the label: Claude's AI title is no name (the server would store it as an explicit one).
+  // The title the hook set itself (marker `titled`) is no one's rename: it is not sent back (the server would take it as the latest label and overwrite a newer name).
+  const ours = !!identity.title && identity.title === old?.titled;
+  const keyIdentity = { ...(identity.title && !ours ? { label: identity.title } : {}), ...(identity.model ? { model: identity.model } : {}), ...(identity.account ? { account: identity.account } : {}) };
   let a = null;
   if (workerHome()) {
-    try { a = await agentStart({ ...where, folders, ...repoFacts(cwd), ...ids, ...identity }, sid ? readKept(sid) : null, undefined, { fresh: true }); } catch { a = null; }
+    try { a = await agentStart({ ...where, folders, ...repoFacts(cwd), ...ids, ...identity, ...(ours ? { titleOurs: true } : {}) }, sid ? readKept(sid) : null, undefined, { fresh: true }); } catch { a = null; }
   }
   if (a?.unfiled && a.token && sid) keepToken(sid, a.token, a.until); // no project: the token opens only events and waits
   if (a?.brief) {
@@ -114,7 +117,11 @@ async function startBrief(input) {
   if (unfiled) return unfiledAnswer(sid, input, cwd, remote, folders, unfiled.candidates, false, !!a?.oldServer, a?.session, !!(a?.ccIds || r?.ccIds));
   if (!r || r.unmatched || !r.project) return null;
   if (sid) briefMarker(sid, input, cwd, old, r, reports, a?.brief ? a.dispatched : undefined, a?.brief ? a : {});
-  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: formatBrief(r, { delivers: reports }) } };
+  // The name Work OS holds for the session: set as its title when the transcript's current one differs (Claude Code writes it as a custom-title).
+  // The marker keeps it as `titled` (the prompt hook sets a later change, and sets this one once more if Claude Code's /clear reset ran after the start): a transcript title equal to it is reported as the hook's own, never as a /rename.
+  const held = cleanTitle(r.name?.label);
+  if (held && sid) updateMarker(sid, (m) => ({ ...m, titled: held, titleTry: 0 }));
+  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: formatBrief(r, { delivers: reports }), ...(held && held !== identity.title ? { sessionTitle: held } : {}) } };
 }
 
 /**

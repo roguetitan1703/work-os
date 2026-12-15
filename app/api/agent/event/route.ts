@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf, readCapped } from '@/lib/agent-auth';
 import { reserveAgent } from '@/lib/mcp/policy';
-import { isFreeEvent, recordEvent, setIdentity, setLastResult } from '@/lib/data/presence';
+import { heldName, isFreeEvent, recordEvent, setIdentity, setLastResult } from '@/lib/data/presence';
 import { EVENT_KINDS, EVENT_NAMES } from '@/lib/data/presence-state';
 import { hint } from '@/lib/live';
 import { applyAck, deliverFor, sessionRow, startTurn, type Delivery } from '@/lib/data/deliver';
@@ -83,7 +83,7 @@ const Body = z
     result: z.string().max(2000).optional(),
     // On a stop: the question the turn ended with, for its person (the desktop wrap-up's question). The session then reads Waiting on you until the next prompt. Cleaned like result, 200 characters kept.
     ask: z.string().max(400).optional(),
-    identity: z.object({ title: z.string().max(300).optional(), aiTitle: z.string().max(300).optional(), model: z.string().max(60).optional(), account: z.string().max(400).optional() }).strict().optional(),
+    identity: z.object({ title: z.string().max(300).optional(), /** The hook says `title` is the one it set itself: recorded as titleSeen, never applied as a /rename. */ ours: z.boolean().optional(), aiTitle: z.string().max(300).optional(), model: z.string().max(60).optional(), account: z.string().max(400).optional() }).strict().optional(),
   })
   .strict()
   .refine(b => (b.files === undefined && b.reminded === undefined) || b.event === 'stop', { message: 'files and reminded belong to a stop' })
@@ -126,10 +126,13 @@ export async function POST(req: Request): Promise<Response> {
     return await answer({ state: r.state, ...(r.ignored ? { ignored: true } : {}) });
 
     // The answer; a prompt starts a turn (its chain restarts), and a hook that asked for it is handed what is waiting for the session.
-    async function answer(out: { state: string | null; ignored?: boolean }): Promise<Response> {
+    async function answer(out: { state: string | null; ignored?: boolean; name?: string }): Promise<Response> {
       // What the hook printed from the last offer is acknowledged first: it is read, and a wake is charged and sets the chain the prompt keeps.
       if (ev.ack?.length) await applyAck(s, session.id, session.projectId, ev.ack);
       if (ev.event === 'prompt') await startTurn(s, session.id, session.projectId, ev.woke === true);
+      // A prompt's answer carries the name Work OS holds for the session (never Claude's own title): the hook sets it as the session's title once (worker/hook-user-prompt.mjs).
+      const held = ev.event === 'prompt' && out.state ? heldName(await sessionRow(s, session.id, session.projectId)) : null;
+      if (held) out = { ...out, name: held.label };
       // Nudges (a stop only, the token's own session and project): what the hook needs for the turn-end check and the Declutter nudge.
       let extra: { nudge?: StopNudge; holdsNow?: boolean } = {};
       if (ev.holds && out.state && session.projectId) {

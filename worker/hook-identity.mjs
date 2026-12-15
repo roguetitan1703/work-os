@@ -14,6 +14,9 @@ export const META_BYTES = 256 * 1024;
 export const MAX_TITLE = 120;
 const oneLine = (s, n) => String(s).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 
+/** A session title from the server (the held name): one line, at most MAX_TITLE characters, or ''. */
+export const cleanTitle = (v) => (typeof v === 'string' ? oneLine(v, MAX_TITLE) : '');
+
 /** The tail of a file as text (the cut first line dropped), or ''. */
 function tailText(file, bytes = META_BYTES) {
   let fd;

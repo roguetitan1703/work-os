@@ -284,7 +284,7 @@ export async function postEvent(sid, event, extra = {}, timeoutMs = 1500, opts =
       const acct = typeof m0.noAccountAt === 'number' && at - m0.noAccountAt < 86_400_000 ? null : sessionAccount()?.label;
       const meta = { ...transcriptMeta(m0.transcript), ...(acct ? { account: acct } : {}) };
       const k = identityKey(meta);
-      if (k !== (m0.ident ?? '')) ident = { key: k, send: { ...(meta.title ? { title: meta.title } : {}), ...(meta.aiTitle ? { aiTitle: meta.aiTitle } : {}), ...(meta.model ? { model: meta.model } : {}), ...(meta.account ? { account: meta.account } : {}) } };
+      if (k !== (m0.ident ?? '')) ident = { key: k, send: { ...(meta.title ? { title: meta.title } : {}), ...(meta.title && meta.title === m0.titled ? { ours: true } : {}), ...(meta.aiTitle ? { aiTitle: meta.aiTitle } : {}), ...(meta.model ? { model: meta.model } : {}), ...(meta.account ? { account: meta.account } : {}) } };
     }
     const body = (id) => ({ event, ...extra, ...(id && Object.keys(id).length ? { identity: id } : {}), ...(sent ? { ack: sent } : {}), at });
     try { r = await postAgent('/api/agent/event', token, body(ident?.send), ms); } catch {}
@@ -293,14 +293,20 @@ export async function postEvent(sid, event, extra = {}, timeoutMs = 1500, opts =
       const ms3 = withinDeadline(timeoutMs);
       if (t2 && ms3 >= 150) { token = t2; try { r = await postAgent('/api/agent/event', token, body(ident?.send), ms3); } catch { r = null; } }
     }
+    // A server rolled back below the title release refuses `ours` (its identity schema is strict): once more without it, before the account is blamed.
+    if (r?.status === 400 && ident?.send.ours) {
+      const { ours: _o, ...rest } = ident.send;
+      ident = { key: ident.key, send: rest };
+      const ms2 = withinDeadline(timeoutMs);
+      if (ms2 >= 150) { try { r = await postAgent('/api/agent/event', token, body(rest), ms2); } catch { r = null; } }
+    }
     let noAccount = false;
     if (r?.status === 400 && ident?.send.account) {
       // A new hook against an older server: once more without the account, and remember not to send it.
-      noAccount = true;
       const { account: _a, ...rest } = ident.send;
       ident = { key: identityKey(rest), send: rest };
       const ms2 = withinDeadline(timeoutMs);
-      if (ms2 >= 150) { try { r = await postAgent('/api/agent/event', token, body(rest), ms2); } catch { r = null; } }
+      if (ms2 >= 150) { noAccount = true; try { r = await postAgent('/api/agent/event', token, body(rest), ms2); } catch { r = null; } }
     }
     const ok = r?.status === 200;
     if (ok) extendToken(sid, r.b?.expiresAt);
@@ -563,8 +569,8 @@ const withProc = (body) => {
   return proc ? { ...body, proc } : body;
 };
 
-/** The body without the fields only a new server knows (`proc`, `renew`). */
-const withoutNew = ({ proc: _p, renew: _r, ...rest }) => rest;
+/** The body without the fields only a new server knows (`proc`, `renew`, `titleOurs`: a server rolled back below the title release refuses it). */
+const withoutNew = ({ proc: _p, renew: _r, titleOurs: _t, ...rest }) => rest;
 
 /**
  * POST /api/agent/start with `cred`; the body gets `proc`. An old server's start schema is strict and answers 400 to a field it does
@@ -576,9 +582,17 @@ export async function postStart(cred, body, timeoutMs = TIMEOUT_MS, skipNew = fa
   const first = skipNew ? withoutNew(body) : withProc(body);
   const r = await postAgent('/api/agent/start', cred, first, timeoutMs);
   if (skipNew) return r && { ...r, oldServer: true };
-  if (r?.status === 400 && first.proc && !first.renew) {
-    const ms = withinDeadline(timeoutMs);
+  if (r?.status === 400 && (first.proc || first.titleOurs) && !first.renew) {
+    let ms = withinDeadline(timeoutMs);
     if (ms < 150) return r;
+    // A server rolled back below the title release refuses only `titleOurs`: try without it first (keeping `proc`, so the session is not marked old and renew still works).
+    if (first.titleOurs) {
+      const { titleOurs: _t, ...noTitle } = first;
+      const r1 = await postAgent('/api/agent/start', cred, noTitle, ms);
+      if (r1?.status !== 400 || !first.proc) return r1;
+      ms = withinDeadline(timeoutMs);
+      if (ms < 150) return r1;
+    }
     const r2 = await postAgent('/api/agent/start', cred, withoutNew(first), ms);
     return r2 && { ...r2, oldServer: true };
   }

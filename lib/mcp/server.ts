@@ -39,7 +39,7 @@ import { machineKey as whereKey } from '../data/machine-match';
 import * as messageData from '../data/messages';
 import * as ordersData from '../data/orders';
 import { ordersChangesFor, ordersFor, ordersServed, ordersWrittenBy, shortFormForSubagent } from '../data/orders';
-import { cleanLabel, endPresence, namesOtherSession, rowKey, setOrdersSeen, othersPresent, presentRow, readerRow, registerPresence, resolveMachine, rowFor, sessionKey, setDoing, type Ident } from '../data/presence';
+import { cleanLabel, endPresence, heldName, namesOtherSession, rowKey, setOrdersSeen, othersPresent, presentRow, readerRow, registerPresence, resolveMachine, rowFor, sessionKey, setDoing, type Ident } from '../data/presence';
 import { state as sessionStates } from '../session/state';
 import { laneOut, type LaneOut } from '../data/lanes';
 import { clientWord, opaqueId, roster, taskInfo, withLaneMarks } from '../data/roster';
@@ -501,20 +501,20 @@ async function lanesFor(s: ReturnType<typeof sOf>, projectId: string, names: Rec
 }
 
 /** start_work's arguments after the project is found (the session id is decided by the caller). */
-export type StartWorkArgs = { hook?: number; /** A handover note id: take over the work of the session that wrote it (Lanes step 4). */ pick_up?: string; /** True for the hook's start route: such a session always gets a name. */ viaHook?: boolean; /** Claude Code's own session UUID and what began the session (the hook's start route only). */ ccSession?: string; source?: 'startup' | 'resume' | 'clear' | 'compact'; branch?: string; machine?: string; label?: string; /** The hook's identity (protocol 3): the session's own name (a /rename), Claude's title for it, and where it runs. */ title?: string; aiTitle?: string; tool?: string; model?: string; account?: string; parent?: string; slot?: string; /** H15: the task the dispatcher started this session for (the start route only): forces the label and marks the row. */ dispatched?: { taskId: string; ref: number }; /** Claude Code over OAuth that Work OS could not match to a hook session (lib/session/resolve.ts): a row of its own, never Working. */ unlinked?: boolean; /** True when this session's hook injects Claude Code's id into every call (its start protocol is HOOK_INJECTS or more): decides what sessionNote tells the model. start_work sets it from the header or the record; the hook's own start route says it by `hook`. */ injects?: boolean; /** `hook` was derived from the label "Claude Code", not the header. */ hookFromLabel?: boolean };
+export type StartWorkArgs = { hook?: number; /** A handover note id: take over the work of the session that wrote it (Lanes step 4). */ pick_up?: string; /** True for the hook's start route: such a session always gets a name. */ viaHook?: boolean; /** Claude Code's own session UUID and what began the session (the hook's start route only). */ ccSession?: string; source?: 'startup' | 'resume' | 'clear' | 'compact'; branch?: string; machine?: string; label?: string; /** The hook's identity (protocol 3): the session's own name (a /rename), Claude's title for it, and where it runs. */ title?: string; /** Set by the hook's start route only: `title` is the transcript's, so it is recorded as titleSeen. An OAuth start_work that passes the row's own title back never sets it. */ titleReported?: boolean; /** The hook says the title is the one it set itself (marker `titled`): it is recorded as titleSeen and never applied as a /rename. */ titleOurs?: boolean; aiTitle?: string; tool?: string; model?: string; account?: string; parent?: string; slot?: string; /** H15: the task the dispatcher started this session for (the start route only): forces the label and marks the row. */ dispatched?: { taskId: string; ref: number }; /** Claude Code over OAuth that Work OS could not match to a hook session (lib/session/resolve.ts): a row of its own, never Working. */ unlinked?: boolean; /** True when this session's hook injects Claude Code's id into every call (its start protocol is HOOK_INJECTS or more): decides what sessionNote tells the model. start_work sets it from the header or the record; the hook's own start route says it by `hook`. */ injects?: boolean; /** `hook` was derived from the label "Claude Code", not the header. */ hookFromLabel?: boolean };
 
 /**
  * The label a start writes and where it comes from (Identity step 4). A dispatched session: the forced label. Else the first that is there of
  * the session's own name, the label start_work was given, Claude's title; a hook session (it has a Claude Code id) with none of them gets
  * "<project> · Claude Code" so no row is just "Claude Code". An old hook's plain "Claude Code" label is no name.
  */
-function labelFor(projectName: string, a: StartWorkArgs, dispatched?: { ref: number } | null): { label?: string; labelSource?: 'title' | 'label' | 'ai' | 'fallback' | 'forced' } {
+function labelFor(projectName: string, a: StartWorkArgs, dispatched?: { ref: number } | null): { label?: string; labelSource?: 'title' | 'label' | 'ai' | 'fallback' | 'forced'; titleReport?: string; titleOurs?: boolean; altLabel?: { label: string; labelSource: 'label' | 'ai' | 'fallback' } } {
   if (dispatched) return { label: `${projectName} · worker · #${dispatched.ref}`.slice(0, 120), labelSource: 'forced' };
-  if (cleanLabel(a.title)) return { label: a.title, labelSource: 'title' };
-  if (cleanLabel(a.label)) return { label: a.label, labelSource: 'label' };
-  if (cleanLabel(a.aiTitle)) return { label: a.aiTitle, labelSource: 'ai' };
-  if (a.ccSession || a.viaHook) return { label: `${projectName} · Claude Code`, labelSource: 'fallback' };
-  return {};
+  // What the start writes when the title it reports is stale (registerPresence, titleSeen): the next of the chain.
+  const alt: { label: string; labelSource: 'label' | 'ai' | 'fallback' } | undefined = cleanLabel(a.label) ? { label: a.label!, labelSource: 'label' } : cleanLabel(a.aiTitle) ? { label: a.aiTitle!, labelSource: 'ai' } : a.ccSession || a.viaHook ? { label: `${projectName} · Claude Code`, labelSource: 'fallback' } : undefined;
+  // Only the hook's start route reports the transcript's title (titleSeen); an OAuth start_work passes the row's own title back, which is no report.
+  if (cleanLabel(a.title)) return { label: a.title, labelSource: 'title', ...(a.titleReported ? { titleReport: a.title, ...(a.titleOurs ? { titleOurs: true } : {}) } : {}), ...(alt ? { altLabel: alt } : {}) };
+  return alt ?? {};
 }
 
 /**
@@ -538,9 +538,9 @@ export async function registerUnfiledSession(ctx: BriefCtx, sid: string, a: Star
  * A session that just took a handover names itself (Orders v7): the handover's project and role, the rest left to the session.
  * The label of the session that wrote it reads "<Project> · <role> · <what>"; with no role in it the role is left open too.
  */
-export function nameNowLine(projectName: string, fromLabel: string): string {
+export function nameNowLine(projectName: string, fromLabel: string, held?: { label: string; source: string }): string {
   const role = fromLabel.split(' · ').map(x => x.trim())[1] || '<role>';
-  return `Name this session now: ${projectName} · ${role} · <what you take on>. Pass it as start_work's label and set the session's own title (desktop app: set_session_title; CLI: ask your person to /rename).`;
+  return `Name this session now: ${projectName} · ${role} · <what you take on>. ${held?.source === 'title' ? `Your person gave this session its own name, "${held.label}": it stands, and only a /rename changes it (a label typed to start_work is not applied).` : `Pass it as start_work's label; the Work OS hook then sets the session's own title from it (no hook: in the desktop app set_session_title, in the CLI ask your person to /rename).${held ? ` Work OS holds "${held.label}" for it until then.` : ''}`}`;
 }
 
 /** A hook of this protocol prints the brief's unread messages as ids only; their text reaches the session through delivery (`deliverFor` / `applyAck`), or with `message_status` on the key path. */
@@ -560,7 +560,8 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
   // A call with a run key (lib/run-keys.ts) is a dispatched run whatever it names, so its session is marked too.
   const runOf = caller.dispatched ? { taskId: caller.dispatched.taskId, ref: caller.dispatched.ref } : null;
   const dispatched = a.dispatched ?? runOf ?? (sid ? await dispatchedOfToken(sid) : null) ?? undefined;
-  const row = await registerPresence(s, { userId: s.userId, agent: caller.agent, keyId: caller.keyId, keyName: caller.keyName, session: sid }, project, { machine: mach.machine, machineName: mach.machineName, ...labelFor(project.name, a, dispatched), tool: a.tool, dispatched, unlinked: a.unlinked, model: a.model, account: a.account, parent: a.parent, slot: a.slot, branch: a.branch, hook: a.hook, hookFromLabel: a.hookFromLabel, ...(a.ccSession ? { ccSession: a.ccSession, activity: a.source === 'compact' ? ('working' as const) : ('on' as const), active: a.source !== 'resume' } : {}), ...(a.pick_up ? { active: true } : {}) });
+  const startLabel = labelFor(project.name, a, dispatched);
+  const row = await registerPresence(s, { userId: s.userId, agent: caller.agent, keyId: caller.keyId, keyName: caller.keyName, session: sid }, project, { machine: mach.machine, machineName: mach.machineName, ...startLabel, tool: a.tool, dispatched, unlinked: a.unlinked, model: a.model, account: a.account, parent: a.parent, slot: a.slot, branch: a.branch, hook: a.hook, hookFromLabel: a.hookFromLabel, ...(a.ccSession ? { ccSession: a.ccSession, activity: a.source === 'compact' ? ('working' as const) : ('on' as const), active: a.source !== 'resume' } : {}), ...(a.pick_up ? { active: true } : {}) });
   // The handovers left for this person (a fresh session takes the newest first; a re-call after compaction shows its own again).
   // With pick_up the named handover is the one taken (and the old session's work moves to this one); without it the newest one for this person is shown.
   const pickRefused: { text?: string } = {};
@@ -666,10 +667,12 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
       : {}),
     ...(picked ? { pickedUp: handovers.pickUpText(picked.move, picked.again) } : {}),
     ...(pickRefused.text ? { pickUp: { refused: pickRefused.text } } : {}),
+    // The name Work OS holds for this session (never Claude's own title or the fallback): the hook sets it as the session's title when the transcript's differs.
+    ...(heldName(row) ? { name: heldName(row)! } : {}),
     textRule: textRule(),
     sessionNote:
       (!sid ? 'This connector is your session: no id to pass. The unread count follows it on every call.' : a.unlinked ? 'This call carried no session id, so this is a separate row that is never Working. The Work OS hook puts your session id into every call; with no hook, pass this id as session.' : injects ? 'The Work OS hook puts your session id into every call, so you pass nothing (a client with no hook passes this id as session, or as the X-Work-OS-Session header). A session id typed by hand from this brief is no id. Messages for you are handed to the session by the Work OS hook; answer one with reply by its id.' : 'Pass this session id as session on every Work OS call (or as the X-Work-OS-Session header, if your client can). Messages for you are handed to the session by the Work OS hook; answer one with reply by its id.') +
-      (hv.shown.some(h => h.taken) ? ` ${nameNowLine(project.name, hv.shown.find(h => h.taken)!.label)}` : ''),
+      (hv.shown.some(h => h.taken) ? ` ${nameNowLine(project.name, hv.shown.find(h => h.taken)!.label, heldName(row) ?? undefined)}` : ''),
     orders: orders.length ? orders : 'no Orders set',
     ...(orders.length ? { ordersVersion: orders.map(o => `${o.layer} v${o.version}`).join(', ') } : {}),
     ...(changed.length ? { ordersChanged: changed } : {}),

@@ -301,6 +301,55 @@ try {
   await rawDb.collection('notes').updateOne({ _id: hAr.handover.id }, { $set: { archived: true } });
   const arch = await mcpH(ccC, 'start_work', { project: P, session: 'pkAr2', label: 'PK Ar2', pick_up: hAr.handover.id }, hdr('pkAr2'));
   check('pick_up (review fix): an archived handover is refused and not claimed', !arch.isError && /not an open handover/.test(arch.json?.pickUp?.refused ?? '') && !(await rawDb.collection('notes').findOne({ _id: hAr.handover.id })).handover.pickedUp, arch.text.slice(0, 200));
+
+  // ---- continuing sessions take the name Work OS holds (docs/plans/session-title.md) ----
+  const pt_dev = await mkDevice('pk-title-pc');
+  await rawDb.collection('workerFolders').insertOne({ _id: `${pt_dev.id}:pkfold`, deviceId: pt_dev.id, folderId: 'pkfold', name: 'C:/code/pk-alpha', git: true, remote: 'acme/pk-alpha', projectId: PID, linkedAt: new Date(), seenAt: new Date(), missing: false, orgId: ME.orgId, ownerId: ME.userId });
+  const pt_hookStart = (cc2, extra = {}) => call('/api/agent/start', pt_dev.key, { folders: ['pkfold'], path: 'C:/code/pk-alpha', machine: 'pk-title-pc', ccSession: cc2, ...extra });
+  const pt_rowCc = cc2 => rawDb.collection('presence').findOne({ ccSession: cc2 });
+  // named by start_work label, then the same session starts again after /clear: the brief carries the stored name
+  const pt_CC1 = randomUUID();
+  const ti1 = await pt_hookStart(pt_CC1, { source: 'startup' });
+  await must(cc, 'start_work', { project: P, session: pt_CC1, label: 'PK Alpha · builder · held name' }, hdr(pt_CC1));
+  const ti1b = await pt_hookStart(pt_CC1, { source: 'clear' });
+  check('name: the brief of a clear carries the stored name and its source', ti1b.json?.brief?.name?.label === 'PK Alpha · builder · held name' && ti1b.json?.brief?.name?.source === 'label', JSON.stringify([ti1b.status, ti1b.json?.brief?.name, (await pt_rowCc(pt_CC1))?.label]));
+  // a stale transcript title never overwrites a newer held name: X reported, label set to Y, resume with X keeps Y
+  const pt_CC2 = randomUUID();
+  const ti2 = await pt_hookStart(pt_CC2, { source: 'startup' });
+  await must(cc, 'start_work', { project: P, session: pt_CC2, label: 'PK Alpha · builder · X old title' }, hdr(pt_CC2));
+  await pt_hookStart(pt_CC2, { source: 'resume', title: 'PK Alpha · builder · X old title' }); // the title the hook set, reported back
+  check('stale title: X reported back (the hook\'s own title) is no /rename: the row stays a label', (await pt_rowCc(pt_CC2))?.label === 'PK Alpha · builder · X old title' && (await pt_rowCc(pt_CC2))?.labelSource === 'label' && (await pt_rowCc(pt_CC2))?.titleSeen === 'PK Alpha · builder · X old title', JSON.stringify(await pt_rowCc(pt_CC2)));
+  await must(cc, 'start_work', { project: P, session: pt_CC2, label: 'PK Alpha · builder · Y newer name' }, hdr(pt_CC2));
+  const ti2b = await pt_hookStart(pt_CC2, { source: 'resume', title: 'PK Alpha · builder · X old title' });
+  check('stale title: resume with X keeps Y on the row and in the brief', (await pt_rowCc(pt_CC2))?.label === 'PK Alpha · builder · Y newer name' && ti2b.json?.brief?.name?.label === 'PK Alpha · builder · Y newer name', JSON.stringify([(await pt_rowCc(pt_CC2))?.label, ti2b.json?.brief?.name]));
+  // a new /rename by the person (a title that differs from the one seen) still wins
+  const ti2c = await pt_hookStart(pt_CC2, { source: 'resume', title: 'PK Alpha · builder · Z renamed' });
+  check('stale title: a new /rename (a title not seen before) wins', (await pt_rowCc(pt_CC2))?.label === 'PK Alpha · builder · Z renamed' && ti2c.json?.brief?.name?.label === 'PK Alpha · builder · Z renamed', JSON.stringify([(await pt_rowCc(pt_CC2))?.label, ti2c.json?.brief?.name]));
+  // key path: an aiTitle alone never replaces a held explicit label
+  const ti3 = await pt_hookStart(pt_CC2, { source: 'resume', aiTitle: 'Some AI title' });
+  check('ai title: never replaces a held explicit name, and the brief names the held one', (await pt_rowCc(pt_CC2))?.label === 'PK Alpha · builder · Z renamed' && ti3.json?.brief?.name?.label === 'PK Alpha · builder · Z renamed', JSON.stringify([(await pt_rowCc(pt_CC2))?.label, ti3.json?.brief?.name]));
+  // review 1 (15 Dec): the real path of a title the hook set, the event path, a /rename back, and the MCP copy of a title
+  const pt_X = 'PK Alpha · builder · hook set X', pt_Y = 'PK Alpha · builder · newer Y';
+  const pt_CC4 = randomUUID();
+  const ti4 = await pt_hookStart(pt_CC4, { source: 'startup' });
+  await must(cc, 'start_work', { project: P, session: pt_CC4, label: pt_X }, hdr(pt_CC4));
+  const ti4p = await call('/api/agent/event', ti4.json?.token, { event: 'prompt' });
+  check('real path: a prompt answer carries the held name X', ti4p.json?.name === pt_X, JSON.stringify([ti4p.status, ti4p.json]));
+  await must(cc, 'start_work', { project: P, session: pt_CC4, label: pt_Y }, hdr(pt_CC4));
+  // a SessionStart before the next prompt: the transcript still holds the title the hook set (no event ever reported it)
+  const ti4r = await pt_hookStart(pt_CC4, { source: 'resume', title: pt_X, titleOurs: true });
+  const r4 = await pt_rowCc(pt_CC4);
+  check('real path: a start that reports the hook\'s own title X keeps Y on the row and in the brief; X is only titleSeen', r4?.label === pt_Y && r4?.labelSource === 'label' && r4?.titleSeen === pt_X && ti4r.json?.brief?.name?.label === pt_Y, JSON.stringify([r4?.label, r4?.labelSource, r4?.titleSeen, ti4r.json?.brief?.name]));
+  const ti4e = await call('/api/agent/event', ti4.json?.token, { event: 'stop', identity: { title: pt_Y, ours: true } });
+  const r4e = await pt_rowCc(pt_CC4);
+  check('event: the hook\'s own title Y is titleSeen only', ti4e.status === 200 && r4e?.label === pt_Y && r4e?.labelSource === 'label' && r4e?.titleSeen === pt_Y, JSON.stringify([ti4e.status, r4e?.label, r4e?.labelSource, r4e?.titleSeen]));
+  const ti4b = await call('/api/agent/event', ti4.json?.token, { event: 'prompt', identity: { title: pt_X } });
+  const r4b = await pt_rowCc(pt_CC4);
+  check('/rename back to X (seen before, not the hook\'s own) wins', ti4b.status === 200 && r4b?.label === pt_X && r4b?.labelSource === 'title', JSON.stringify([ti4b.status, r4b?.label, r4b?.labelSource, r4b?.titleSeen]));
+  await rawDb.collection('presence').updateOne({ ccSession: pt_CC4 }, { $set: { titleSeen: 'some other title' } });
+  await must(cc, 'start_work', { project: P, session: pt_CC4, label: 'ignored typed label' }, { ...hdr(pt_CC4), 'x-work-os-hook': '7' });
+  const r4m = await pt_rowCc(pt_CC4);
+  check('MCP start_work: titleSeen is not written from the row\'s own title', r4m?.titleSeen === 'some other title' && r4m?.label === pt_X, JSON.stringify([r4m?.titleSeen, r4m?.label]));
 } catch (e) {
   check('flow-pickup (error)', false, e?.stack || String(e));
 }
