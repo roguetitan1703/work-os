@@ -97,7 +97,7 @@ try {
   check('c: over 1 KB is 413', (await call(REL, sess.token, null, { raw: JSON.stringify({ what: 'push', name: 'y'.repeat(1100) }) })).status === 413);
   const none = await rel(sess.token);
   check('c: a release Need open and none answered: allowed false, open = its number, owner = first name only', none.status === 200 && none.json?.allowed === false && typeof none.json?.open === 'number' && none.json?.owner === 'E2E' && !('until' in none.json), none.text);
-  check('c: the answer is no-store and holds nothing else (no ids, no project, no Need text)', none.headers.get('cache-control') === 'no-store' && Object.keys(none.json).sort().join() === 'allowed,open,owner', none.text);
+  check('c: the answer is no-store and holds nothing else (the project is the one its token belongs to, which its brief already names with its id)', none.headers.get('cache-control') === 'no-store' && Object.keys(none.json).sort().join() === 'allowed,open,owner,project,projectId', none.text);
   const TWO = (await must(MCP, 'add_project', { name: 'H8 Two', code: [{ remote: 'acme/h8-two' }] })).project.id;
   await rawDb.collection('workerFolders').insertOne(folder(pc, ME, 'fold2', 'acme/h8-two', TWO));
   const st2 = await call('/api/agent/start', pc.key, { folders: ['fold2'], remote: 'https://github.com/acme/h8-two.git', branch: 'main', path: 'C:/code/h8-two', label: 'H8 two', ccSession: randomUUID(), source: 'startup' });
@@ -211,7 +211,7 @@ try {
     const row = p.locator('[data-part="production"]');
     await row.waitFor({ timeout: 20000 });
     const sum = await row.locator('[data-production-summary]').innerText();
-    check(`f: ${kind} ${scheme}: the row shows the default: branches, repositories, "Default"`, /^main or master on acme\/h8-one, acme\/h8-site$/.test(sum) && /Default/.test(await row.innerText()), sum);
+    check(`f: ${kind} ${scheme}: the row shows the default: branches, repositories, "Not set yet"`, /^main or master on acme\/h8-one, acme\/h8-site$/.test(sum) && /Not set yet, guarded as before until you say/.test(await row.innerText()), sum);
     const btnBox = await row.locator('[data-production-change]').boundingBox();
     check(`f: ${kind} ${scheme}: one Change button on the right, tap-sized on the phone`, !!btnBox && (!phone || btnBox.height >= 43.5) && btnBox.x > (phone ? 250 : 300), JSON.stringify(btnBox));
     await row.scrollIntoViewIfNeeded();
@@ -227,25 +227,29 @@ try {
       await sheet.locator('[data-production-save]').click();
       await p.locator('[data-production-sheet]').waitFor({ state: 'detached', timeout: 15000 });
       const set = (await rawDb.collection('projects').findOne({ _id: ONE })).production;
-      check(`f: ${kind}: Save stores what was typed (remotes kept, branch release, one target) and who set it`, JSON.stringify(set) === JSON.stringify({ remotes: ['acme/h8-one', 'acme/h8-site'], branches: ['release'], targets: ['prodref123'] }) && (await one()).productionBy === ME.userId, JSON.stringify(set));
-      check(`f: ${kind}: the row now reads the set value, without "Default"`, /^release on acme\/h8-one, acme\/h8-site, commands on prodref123$/.test(await row.locator('[data-production-summary]').innerText()) && /Set by you/.test(await row.innerText()));
+      check(`f: ${kind}: Save stores what was typed (remotes kept and following the code, branch release, one target), live yes and who set it`, JSON.stringify(set) === JSON.stringify({ remotes: ['acme/h8-one', 'acme/h8-site'], branches: ['release'], targets: ['prodref123'], remotesFromCode: true }) && (await one()).live === 'yes' && (await one()).productionBy === ME.userId, JSON.stringify(set));
+      check(`f: ${kind}: the row now reads the set value, as Live, set by you`, /^release on acme\/h8-one, acme\/h8-site, commands on prodref123$/.test(await row.locator('[data-production-summary]').innerText()) && /Live, set by you/.test(await row.innerText()));
       const brief = await mcpH(kOm, 'start_work', { project: 'H8 One' }, HOOK);
       check(`f: ${kind}: the hook's brief follows at once`, JSON.stringify(brief.json?.production) === JSON.stringify({ remotes: ['acme/h8-one', 'acme/h8-site'], branches: ['release'], targets: ['prodref123'] }), JSON.stringify(brief.json?.production));
       const f1 = await rawDb.collection('activity').find({ type: 'production', projectId: ONE, note: /^Production now:/ }).toArray();
       check(`f: ${kind}: the change is in the project feed, as the person`, f1.length >= 1 && f1[f1.length - 1].actor?.kind === 'user', JSON.stringify(f1.map(f => f.note)));
       await row.locator('[data-production-change]').click();
       await sheet.waitFor({ timeout: 10000 });
-      await sheet.locator('[data-production-off]').click();
+      await sheet.locator('[data-production-live]').click();
+      await p.getByRole('option', { name: 'Not live' }).click();
       await sheet.locator('[data-production-save]').click();
       await sheet.waitFor({ state: 'detached', timeout: 15000 });
-      check(`f: ${kind}: "No production here" is stored as off and reads "none"`, (await one()).production?.off === true && (await row.locator('[data-production-summary]').innerText()) === 'none');
+      const offDoc = await one();
+      check(`f: ${kind}: "Not live" is stored as live no with the lists kept and no off, and reads "Not live"`, offDoc.live === 'no' && !offDoc.production?.off && JSON.stringify(offDoc.production.branches) === '["release"]' && (await row.locator('[data-production-summary]').innerText()) === 'Not live');
       const brief2 = await mcpH(kOm, 'start_work', { project: 'H8 One' }, HOOK);
-      check(`f: ${kind}: off gives the hook no production at all (null)`, brief2.json && 'production' in brief2.json && brief2.json.production === null, JSON.stringify(brief2.json?.production));
+      check(`f: ${kind}: not live gives the hook no production at all (null)`, brief2.json && 'production' in brief2.json && brief2.json.production === null, JSON.stringify(brief2.json?.production));
       await row.locator('[data-production-change]').click();
       await sheet.waitFor({ timeout: 10000 });
-      await sheet.locator('[data-production-default]').click();
+      check(`f: ${kind}: the sheet has no "Use the default" and no "No production here"`, (await sheet.locator('[data-production-default]').count()) === 0 && (await sheet.locator('[data-production-off]').count()) === 0);
+      await sheet.locator('[data-production-save]').click(); // Not live saved again (the sheet starts on it)
       await sheet.waitFor({ state: 'detached', timeout: 15000 });
-      check(`f: ${kind}: Use the default unsets it, and the default is back`, (await one()).production === undefined && /^main or master on acme\/h8-one, acme\/h8-site$/.test(await row.locator('[data-production-summary]').innerText()));
+      // reset H8 One for the next pass: without it the variants loop would start the next light pass on Not live
+      await rawDb.collection('projects').updateOne({ _id: ONE }, { $unset: { live: '', production: '', productionBy: '', productionVia: '', productionAt: '', productionQuote: '' } });
       const bad = await mcpH(kOm, 'get_project', { project: 'H8 One' });
       check(`f: ${kind}: no MCP read shows the production field (it stays in the app and the hook brief)`, !bad.isError && !bad.text.includes('productionBy'), bad.text.slice(0, 120));
     }
