@@ -307,7 +307,7 @@ export function cdnAllowed(url: string): boolean {
  * Null: no such report, file or post (or Discord no longer lets the bot read it). Any other error is thrown. Behind /api/discord/file.
  */
 export async function freshFileUrl(s: Scope, messageId: string, n: number): Promise<string | null> {
-  const t = await findTaskBySourceMessage(s, messageId);
+  const t = await findTaskBySourceMessage(s, messageId, 'issue');
   const src = t?.source;
   if (!src || src.kind !== 'discord' || src.tracked !== 'issue') return null;
   let m: RawMessage;

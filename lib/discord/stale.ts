@@ -39,12 +39,15 @@ export async function closeStaleReports(orgIds: string[], opts: { now?: Date; ba
       try {
         const col = (await orgWide(orgId)).tasks;
         const docs = await col.find({ 'source.tracked': 'issue', status: 'Blocked', archived: false, updatedAt: { $lt: cutoff } }).sort({ updatedAt: 1 }).toArray();
+        // Only where the project still has this channel with "Every post is an issue" on: else a reporter's reply is never recorded (issues.ts onChannelMessage).
+        const chans = new Map((await (await orgWide(orgId)).projects.find({ 'discordChannel.everyPost': true }, { projection: { discordChannel: 1 } }).toArray()).map(p => [p._id, p.discordChannel?.channelId]));
         const closedAt = await needClosedAt(orgId, docs.map(d => d._id));
         const refs = staleReports(docs.map(d => ({ ...d, needClosedAt: closedAt.get(d._id) }) as ReportTask), cutoff);
         for (const ref of refs) {
           if (closed >= limit) break;
           const t = docs.find(d => d.ref === ref)!;
           try {
+            if (t.source?.kind !== 'discord' || !t.projectId || chans.get(t.projectId) !== t.source.channelId) continue;
             const s: Scope = { userId: t.ownerId, orgId };
             // Read again just before: a comment, a Need or a line since the query keeps it open (and two runs at once close it once).
             const fresh = await getTask(s, ref);
