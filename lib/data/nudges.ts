@@ -7,7 +7,6 @@ import { nudgeEntry, nudgeTimeOk, nudgeText, type NudgeRow } from '../nudges-cor
 import { NO_DECLUTTER_TOOL } from '../declutter-core';
 import { memberNames } from '../people';
 import { stateOfProject } from './states';
-import { state as sessionStates } from '../session/state';
 import { holdKeyOf, holdsOf, holders } from '../session/holdings';
 
 // Nudges (note ce434ed759): Work OS asks a session that has work it can see to carry on, or to declutter. Three of them:
@@ -104,10 +103,8 @@ export async function stopNudge(s: Scope, row: PresenceDoc, projectId: string | 
  * lib/nudges-core.ts nudgeTimeOk): a main session of a project (not dispatched), the project's switch, a session that holds Now, a line
  * or a task, and at least one Next line that waits on nobody. The nudge is claimed on the row first (a second waiter or a retry does not send it twice).
  */
-export async function idleNudge(s: Scope, row: PresenceDoc, projectId: string | null, now: number = Date.now()): Promise<string | null> {
-  if (!projectId || row.dispatched || !row.activity || row.endedAt) return null; // nudgeTimeOk says no to these too: skip the state read
-  const st = (await sessionStates(s.orgId, [row], { now })).get(row._id);
-  if (!st) return null;
+export async function idleNudge(s: Scope, row: PresenceDoc, projectId: string | null, st: { state: string; why?: string }, now: number = Date.now()): Promise<string | null> {
+  if (!projectId) return null;
   const t = nudgeTimeOk(row as NudgeRow, now, st);
   if (!t.ok) return null;
   const project = await projectOf(s, projectId);

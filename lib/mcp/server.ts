@@ -1894,7 +1894,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
           state: w.state,
           // now: it gets a message inside its turn or a wait it holds open; next-turn: at its next turn; no: only when it starts again (state(), lib/session/state.ts).
           reachable: w.reachable,
-          ...(w.waitingOn ? { why: w.waitingOn } : {}), // for waiting: need (an open Need), prompt or question (your own sessions only)
+          ...(w.waitingOn ? { why: w.waitingOn } : {}), // for waiting: your own sessions prompt, question or need (an open Need it asked); a teammate's always need (roster.ts masks it)
           minutesAgo: Math.round((now - new Date(w.lastSeen).getTime()) / 60_000),
           ...(w.parent ? { parent: w.parent } : {}),
         })),

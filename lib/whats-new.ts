@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'same-session-word',
+    date: '2026-12-15',
+    title: 'Needs and search say the same session word',
+    line: 'A session shows the same word (working, waiting, idle or off) on a Need row, in search and in Sessions, so a session waiting on a Need you asked reads Waiting everywhere.',
+    where: 'Needs, search, Claude › Sessions',
+    href: '/needs',
+  },
+  {
     id: 'facts-from-the-hook',
     date: '2026-12-15',
     title: 'Sessions show facts from the hook, not typed ones',

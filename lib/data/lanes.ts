@@ -64,7 +64,8 @@ export type LaneOut = {
 /** One session as briefs and get_state show it. `s` is the row's judged state (state(), lib/session/state.ts): this file judges nothing. */
 export function laneOut(row: LaneRow, s: Pick<Judged, 'state' | 'why'>, o: { writtenBy?: boolean } = {}): LaneOut {
   const out: LaneOut = { label: row.label, person: row.person ?? '', state: s.state, writtenBy: !!o.writtenBy };
-  if (s.why) out.why = s.why;
+  // A teammate's prompt or question is theirs: others see only that it waits on a person (as the roster does).
+  if (s.why) out.why = row.person !== 'me' && (s.why === 'prompt' || s.why === 'question') ? 'need' : s.why;
   if (row.branch) out.branch = row.branch;
   if (row.slot) out.slot = row.slot;
   if (row.doing != null) out.task = row.doing;

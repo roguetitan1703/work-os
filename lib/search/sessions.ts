@@ -22,8 +22,7 @@ export async function searchSessions(ctx: Ctx): Promise<KindResult> {
   const tasks = doingIds.length ? ((await c.tasks.find({ _id: { $in: doingIds } }, { projection: { ref: 1, title: 1 } }).toArray()) as { _id: string; ref: number; title: string }[]) : [];
   const taskOf = new Map(tasks.map(t => [t._id, t]));
   const now = Date.now();
-  const sts = await sessionStates(s.orgId, rows, { now });
-  const hits: Hit[] = [];
+  const found: { r: (typeof rows)[number]; task: { ref: number; title: string } | undefined; machine: string; project: string; label: string }[] = [];
   for (const r of rows) {
     const task = r.doing ? taskOf.get(r.doing.taskId) : undefined;
     const machine = r.machineName ?? r.machine;
@@ -31,7 +30,14 @@ export async function searchSessions(ctx: Ctx): Promise<KindResult> {
     const label = r.label || 'Session';
     const mineRow = r.userId === s.userId; // a session's last line is its owner's alone
     if (!matchesAll([label, project, r.branch, machine, task?.title, task ? `#${task.ref}` : null, mineRow ? r.lastResult?.text : null], words)) continue;
-    const st = sts.get(r._id)?.state ?? 'off';
+    found.push({ r, task, machine, project, label });
+  }
+  // The state is asked only for the rows that matched.
+  const sts = found.length ? await sessionStates(s.orgId, found.map(f => f.r), { now }) : new Map();
+  const hits: Hit[] = [];
+  for (const { r, task, machine, project, label } of found) {
+    const mineRow = r.userId === s.userId;
+    const st: PresenceState = sts.get(r._id)?.state ?? 'off';
     hits.push({
       kind: 'sessions',
       id: r._id,

@@ -34,7 +34,7 @@ try {
 
   // The reader: another session of the same person starts work on the project.
   const brief = await must(cc, 'start_work', { project: P, label: 'brief-b', session: 'brief-b' }, hdr('brief-b'));
-  // start_work touches nothing of A; put the row back exactly as set (a start of B must not move it, but make sure).
+  // B's start must not move A's row: read A's state through list_sessions.
   const sessions = (await must(MCP, 'list_sessions', { project: P, include_off: true })).sessions;
   const listed = sessions.find(x => x.session === A.sid);
   check('list_sessions: the asker is waiting', listed?.state === 'waiting', JSON.stringify(listed));
