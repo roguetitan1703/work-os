@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 409. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 410. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -147,7 +147,8 @@ Copy of the Work OS state, version 409. WORK-STATE.md is a copy of the State, wr
 - S5 review, 15 Dec, all low: ARCHITECTURE facts row wrongly says the a.machine reads pass to factsOf; plan needs a line for typed-facts 7 to 15; codeShape machine still typed (kept as project data); e2e header 1 is test-only; NO_COMPUTER_PATH names 'worker/hooks install' (real: node worker.mjs hooks install); dead key-shaped throw server.ts:546; extra factsOf read per start_work; docs.ts example 'my laptop, Opus'.
 - S5 review asks: did Q5 (15 Dec) cover non-Claude agents? If prod has hook-less non-Claude callers, their sessions lose machine, model and account and slot is refused (plan line 87 accepts this). Check in the next prod read.
 - S6 review, 15 Dec, before the prod backfill run: hosting.md backup/rollback lacks the Atlas URI (would dump the docker DB); 3-way merge test passes on old code (add bf-s9); same device name across people collides in Where; set_where {machine} still typed (HANDOVER says nothing writes a hostname key); race test uses a 1200 ms timer; dotted hostnames never move; HOST_OK/MAX_HOSTS copied. Fixes in slot B.
+- S6 review 2 (15 Dec, later): two people's computers with the same name share one Where key in a shared project (live writers and set_where); make the key owner-aware or refuse an org-duplicate device name. Old Where keys of revoked devices stay as unmapped.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:915b1a1e65ea81ea1ee405131462d1bed3e30f88 -->
+<!-- work-os-copy sha1:0cbad988eb6f2f39d41af5ca43c25bb1a01e0d07 -->
