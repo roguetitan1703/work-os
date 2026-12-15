@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 443. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 444. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -21,7 +21,7 @@ Copy of the Work OS state, version 443. WORK-STATE.md is a copy of the State, wr
 13. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
 14. Groundwork release 2 pushed (master c0e693c on origin and delpat, npm run check passed; deploys 03:00 IST 16 Dec). After deploy: confirm it is live, then the one prod backfill run (scripts/backfill-device-names.mjs, docs/ops/hosting.md S6) on Om's yes; PCs without a worker git pull + hooks install; check on prod /clear, idle over 1 h, sender notes, Resume guard. — waits on 03:00 IST deploy, then Om's yes for the backfill run
 15. Fable's coding process, what is left after Groundwork: builder.md:21 says a fresh builder at 150K but the Working plan says 100K; no process index page; M6 (lib/rules.ts, check:rules) not built. Proposed: fix the line, one index page, then M6. Asked Om in chat 15 Dec. — waits on Om's answer (asked in chat 15 Dec)
-16. Bug (Om 15 Dec): continuing sessions (pick up / resume) sometimes don't rename themselves even though Work OS has their name; the name nudge misses them. Cause found (one name line only on a fresh handover take; brief never carries the held name; hooks never set sessionTitle; key path sends aiTitle as label). Plan docs/plans/session-title.md (last set wins; hook titles fine in the desktop list), in plan review; then builder. — waits on diagnosis by a thinker
+16. Bug (Om 15 Dec): continuing sessions (pick up / resume) sometimes don't rename themselves even though Work OS has their name; the name nudge misses them. Cause found (one name line only on a fresh handover take; brief never carries the held name; hooks never set sessionTitle; key path sends aiTitle as label). Plan docs/plans/session-title.md (last set wins; hook titles fine in the desktop list), plan v2 after review (stale title fix); building in slot B. — waits on diagnosis by a thinker
 17. Prod is NOT on release 1 or 2: the box runs db193b7 (22 Nov). GitHub Actions has been locked over billing since 22 Nov (Server build runs fail in 7 s: account locked), so f80615a, 46f028b and c0e693c have no build; the 03:00 update said 'no build'. PC build of c0e693c (worker 20261215.085805 signed) uploaded to manual-builds 15 Dec, sha256 c93169f3; the box fetches it (200), 4.7 GB free; deploy/ diff is doc paths only. 03:00 IST 16 Dec deploys it. Om to fix GitHub billing for later releases. — waits on PC build and upload; Om fixes GitHub billing
 
 ## Later
@@ -153,4 +153,4 @@ Copy of the Work OS state, version 443. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:f020df8611c66f1dffc77d871707bb1b9cf47821 -->
+<!-- work-os-copy sha1:715cd544bf86a5600cac96ec982c72927c663200 -->
