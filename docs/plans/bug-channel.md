@@ -565,3 +565,24 @@ Low
 9. Closing edits the Recorded reply, which in the Unclear path holds the question (reply.ts:49, :61), so the question
    disappears; `settleDone` does the same for Done (buttons.ts:96). Accept; say so in "After the close".
 10. Cut Build 4 Replay step 6 (401s): passes on dev, proxy.ts:108-114 and leak-audit's N persona cover it.
+
+## Builds 4-5: plan review 3, final (16 Dec)
+
+Plan review: build. Review-2 findings resolved or soundly set aside; v3's costs are true; no owned question answered
+outside its owner (do not name a constant `STALE_MS`: it matches the liveness pattern in tests/owners.json). Build-time
+findings, taken into the build:
+1. (Medium) A Need answered after the 7 days does not move `updatedAt` (`answerNeed`, needs.ts:504-511; `syncTaskNeed`,
+   needs.ts:184-190; `logChange` writes activity only, tasks.ts:382-400), so the next run would drop the report. Add
+   `needClosedAt?` to `ReportTask` and `!(needClosedAt && new Date(needClosedAt) >= cutoff)` to `staleReports`; stale.ts
+   loads the newest Need `closedAt` per task (`orgWide(orgId).needs`, `taskId $in`), also on the re-read. Entrance: a
+   Need answered, withdrawn or closed restarts the 7 days. Unit case: Need closed 2 days ago → not listed. Replay step 7:
+   answer Control C's Need, `cron()` → still Blocked.
+2. (Medium) A Discord reply to a later bot line (a second discord_reply, or the Closed line) is dropped: `recordReply`
+   matches only `messageId`, `replyId`, `seenIds` (issues.ts:153, :203). reply.ts:68 becomes `{ $set: { 'source.noted':
+   true, updatedAt: new Date() }, $push: { 'source.seenIds': { $each: [id], $slice: -300 } } }`; step c.4 pushes the
+   Closed line's id the same way. Replay step 3b: back-date keep.u, relay a reply to the line rk posted in step 3,
+   `waitFor` the comment, `cron()` → still Blocked (fails on dev).
+3. (Low) One failing task stops its org's other closes every run: `try/catch` per task too, push the error, continue.
+4. (Low) A browser without the session cookie gets `{"error":"unauthorized"}` (proxy.ts:108-114), possibly the phone
+   app's links. Seen on production: open a file link from the phone app as well.
+5. (Lead, before merge) Count Blocked bug-channel reports in every project, not only Work OS.
