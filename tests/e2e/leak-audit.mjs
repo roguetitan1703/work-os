@@ -1341,7 +1341,7 @@ function AUDIT() {
   const M = (tool, args, o = {}) => ({ kind: 'mcp', ok: mcpOk, call: ({ cred, o: t, ctx }) => mcpCall(cred, tool, typeof args === 'function' ? args(t, ctx) : args), ...o });
   const Mc = (tool, args, o = {}) => ({ ...M(tool, args, o), kind: 'mcp-code' });
   const aim = (keys, o = {}) => ({ aim: true, aimKeys: keys, ...o });
-  const act = (name, args, o = {}) => ({ kind: 'action', ok: actOk, call: ({ p, o: t, ctx }) => action(name, typeof args === 'function' ? args(t, ctx, p) : args, { cookie: p.cookie }), ...o });
+  const act = (name, args, o = {}) => ({ kind: 'action', ok: actOk, call: async ({ p, o: t, ctx }) => action(name, typeof args === 'function' ? await args(t, ctx, p) : args, { cookie: p.cookie }), ...o });
   const page = (url, o = {}) => ({ kind: 'page', ok: pageOk, call: async ({ p, o: t, ctx }) => req('GET', typeof url === 'function' ? url(t, ctx) : url, { cookie: p.cookie }), ...o });
   const route = (method, url, o = {}) => ({ kind: 'route', ok: r => two(r.status), call: async ({ p, o: t, ctx }) => req(method, typeof url === 'function' ? url(t, ctx) : url, { cookie: p.cookie, ...(o.useKey ? { bearer: p.chat } : {}), body: typeof o.body === 'function' ? o.body(t, ctx) : o.body }), ...o });
   const worker = (method, url, body, o = {}) => ({ kind: 'worker', ok: r => two(r.status), call: async ({ p, o: t, ctx }) => req(method, url, { bearer: p.wkr, body: typeof body === 'function' ? body(t, ctx) : body }), ...o });
@@ -1507,7 +1507,9 @@ function AUDIT() {
   add(`action ${A_}editCommentAction`, act(A_ + 'editCommentAction', t => [t.comment, 'lkq edited'], aim(['comment'])));
   add(`action ${A_}deleteCommentAction`, act(A_ + 'deleteCommentAction', t => [t.comment], aim(['comment'], { stage: 2 })));
   add(`action ${A_}createProjectAction`, act(A_ + 'createProjectAction', [{ name: `lkq own project ${hex(3)}`, visibility: 'private' }]));
-  add(`action ${A_}setProductionAction`, act(A_ + 'setProductionAction', t => [t.project, null], aim(['project'])), act(A_ + 'setProductionAction', ['constructor', null], { label: 'prototype key', aim: true, aimKeys: [], control: false }));
+  // Not live, with what the sheet saw (the stale check reads the project's current productionAt and code remotes just before the call).
+  const prodNo = async id => { const d = await rawDb.collection('projects').findOne({ _id: String(id) }); return { live: 'no', seenAt: d?.productionAt ? new Date(d.productionAt).toISOString() : null, seenCode: (d?.code ?? []).map(l => String(l.remote ?? '').replace(/^https?:\/\/[^/]+\//, '').replace(/\.git$/, '').toLowerCase()).filter(Boolean) }; };
+  add(`action ${A_}setProductionAction`, act(A_ + 'setProductionAction', async t => [t.project, await prodNo(t.project)], aim(['project'])), act(A_ + 'setProductionAction', ['constructor', { live: 'no', seenAt: null, seenCode: [] }], { label: 'prototype key', aim: true, aimKeys: [], control: false }));
   add(`action ${A_}setNudgesAction`, act(A_ + 'setNudgesAction', t => [t.project, true], aim(['project'])), act(A_ + 'setNudgesAction', ['constructor', true], { label: 'prototype key', aim: true, aimKeys: [], control: false }));
   add(`action ${A_}setDiscordChannelAction`, act(A_ + 'setDiscordChannelAction', t => [t.project, null, true], aim(['project'])), act(A_ + 'setDiscordChannelAction', ['constructor', null, true], { label: 'prototype key', aim: true, aimKeys: [], control: false }));
   add(`action ${A_}setContextWarnAction`, act(A_ + 'setContextWarnAction', t => [t.project, 150], aim(['project'])), act(A_ + 'setContextWarnAction', ['constructor', 150], { label: 'prototype key', aim: true, aimKeys: [], control: false }));

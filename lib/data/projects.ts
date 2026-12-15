@@ -18,7 +18,7 @@ import { cleanCodeLocations, cleanMachine, codeCandidates, matchCodeLocation, MA
 import { assigneesOf, unassignableFilter, unassignPull } from '../assignees';
 import type { CodeLocation } from '../types';
 import { userActor, type Actor } from '../actors';
-import { productionKeptOnCodeChange as productionKept } from './production';
+import { productionKeptOnCodeChange as productionKept, refreshCodeRemotes } from './production';
 
 export function slugify(name: string): string {
   return (
@@ -467,14 +467,15 @@ export async function updateProject(s: Scope, id: string, patch: Partial<Project
   if (data.description !== undefined) set.description = data.description;
   if (data.status !== undefined) set.status = data.status;
   let codeChanged = false;
+  let kept: ProjectDoc['production'];
   if (data.code !== undefined) {
     set.code = cleanCodeLocations(data.code);
     // Who set the repo: a PC clones it, and trusts the clone only when its owner set it (lib/data/turbo.ts).
     if (JSON.stringify(set.code) !== JSON.stringify(cur.code ?? [])) {
       set.codeBy = s.userId;
       codeChanged = true;
-      // An agent cannot switch the production block off by emptying the code list (H8): the default is saved first.
-      const kept = productionKept(cur, set.code, actor);
+      // An agent cannot switch the production block off by emptying the code list (H8): the lists as they are are saved first.
+      kept = productionKept(cur, set.code, actor);
       if (kept) set.production = kept;
     }
   }
@@ -513,6 +514,8 @@ export async function updateProject(s: Scope, id: string, patch: Partial<Project
     throw err;
   }
   if (moving && !cut) await setProjectPlacement(c, cur, next);
+  // A production setting that follows the code keeps its stored remotes current (unless the agent's change above saved them as they were).
+  if (codeChanged && !kept && set.code) await refreshCodeRemotes(c, id, set.code);
   // The feed: written after everything moved, placed like the project is now (someone who lost access never sees it).
   const now = { ...cur, ...set };
   const feed = await import('./tasks');

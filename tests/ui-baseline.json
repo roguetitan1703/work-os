@@ -108,8 +108,8 @@
     "btn": 0
   },
   "app/(app)/projects/[id]/production-setting.tsx": {
-    "px": 10,
-    "btn": 3
+    "px": 0,
+    "btn": 2
   },
   "app/(app)/projects/[id]/project-header.tsx": {
     "px": 2,

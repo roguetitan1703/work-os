@@ -8,6 +8,7 @@ import { applyAck, deliverFor, sessionRow, startTurn, type Delivery } from '@/li
 import { stopNudge, type StopNudge } from '@/lib/data/nudges';
 import { holdsOf } from '@/lib/session/holdings';
 import { stateOfProject } from '@/lib/data/states';
+import { productionForBrief, type ProductionConfig } from '@/lib/data/production';
 import { collections } from '@/lib/db';
 
 // The Work OS hook's session-state route (docs/flows/agent-system.md section 11; the worker's hook files report to it).
@@ -52,6 +53,8 @@ import { collections } from '@/lib/db';
 // No State, feed, activity or Needs writes. The owner's own pages are told to refresh only when the state changes.
 // Rate limited per session token, lib/mcp/policy.ts AGENT_PER_HOUR.event (300 an hour). Free: an event that repeats the stored state
 // within a minute (answered with no write) and a notification kind that changes nothing; so many tool calls never use it up.
+//   production, productionProject, productionProjectId  (a prompt's answer, token's own project only, left out when the session has no project): what counts as production there
+//            now (the brief's `production`: null when the project is not live), the project's name (for texts) and its id (the one a hook compares).
 //   200 { state, expiresAt } (state is null when the session's row is gone; `ignored: true` for an event that changes nothing; expiresAt: when the
 //       token ends, moved forward by every call that finds under 23 hours left, lib/agent-auth.ts)
 //   400 bad body · 401 no or bad credential · 413 body too large · 429 over the hourly limit
@@ -126,13 +129,18 @@ export async function POST(req: Request): Promise<Response> {
     return await answer({ state: r.state, ...(r.ignored ? { ignored: true } : {}) });
 
     // The answer; a prompt starts a turn (its chain restarts), and a hook that asked for it is handed what is waiting for the session.
-    async function answer(out: { state: string | null; ignored?: boolean; name?: string }): Promise<Response> {
+    async function answer(out: { state: string | null; ignored?: boolean; name?: string; production?: ProductionConfig | null; productionProject?: string; productionProjectId?: string }): Promise<Response> {
       // What the hook printed from the last offer is acknowledged first: it is read, and a wake is charged and sets the chain the prompt keeps.
       if (ev.ack?.length) await applyAck(s, session.id, session.projectId, ev.ack);
       if (ev.event === 'prompt') await startTurn(s, session.id, session.projectId, ev.woke === true);
       // A prompt's answer carries the name Work OS holds for the session (never Claude's own title): the hook sets it as the session's title once (worker/hook-user-prompt.mjs).
       const held = ev.event === 'prompt' && out.state ? heldName(await sessionRow(s, session.id, session.projectId)) : null;
       if (held) out = { ...out, name: held.label };
+      // A prompt's answer also carries what counts as production for the token's own project (null when it is not live), with the project's name (for texts) and id: a running session follows a change made in the app. Left out when the session has no project or it is not found.
+      if (ev.event === 'prompt' && out.state && session.projectId) {
+        const pb = await productionForBrief(s, session.projectId);
+        if (pb) out = { ...out, production: pb.production, productionProject: pb.project, productionProjectId: pb.projectId };
+      }
       // Nudges (a stop only, the token's own session and project): what the hook needs for the turn-end check and the Declutter nudge.
       let extra: { nudge?: StopNudge; holdsNow?: boolean } = {};
       if (ev.holds && out.state && session.projectId) {
