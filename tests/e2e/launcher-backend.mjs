@@ -185,15 +185,15 @@ check('A completes its job + session running', jd.doneAt && jd.ok === true && sd
 check('device worker info stored', (await db.collection('devices').findOne({ _id: A.id })).worker?.os === 'win32');
 check('junk entries in status ignored (200)', (await api(A.key, 'POST', '/api/worker/status', { jobs: [null, 1, 'x'], sessions: [null, 3, { sessionId: 'nope', state: 'running' }, { sessionId: sid, state: 'weird' }] })).status === 200);
 check('session state unchanged by weird state', (await db.collection('workerSessions').findOne({ _id: sid })).state === 'running');
-// S8 follow-up 6: endedAt is the first time the record goes dead or stopped; a later dead -> stopped bump keeps it (state() reads it as the death time).
+// S8 follow-up 6: diedAt is the first time the record goes dead or stopped; a later dead -> stopped bump keeps it (state() reads it as the death time).
 {
   await api(A.key, 'POST', '/api/worker/status', { sessions: [{ sessionId: sid, folderId: 'f_good1', state: 'dead' }] });
   const d1 = await db.collection('workerSessions').findOne({ _id: sid });
   await new Promise(r => setTimeout(r, 30));
   await api(A.key, 'POST', '/api/worker/status', { sessions: [{ sessionId: sid, folderId: 'f_good1', state: 'stopped' }] });
   const d2 = await db.collection('workerSessions').findOne({ _id: sid });
-  check('S8 follow-up 6: the record going dead stores endedAt; a later dead to stopped bump keeps it and moves updatedAt', d1.state === 'dead' && d1.endedAt instanceof Date && d2.state === 'stopped' && d2.endedAt?.getTime() === d1.endedAt.getTime() && d2.updatedAt.getTime() > d1.updatedAt.getTime(), JSON.stringify([d1.endedAt, d2.endedAt, d1.updatedAt, d2.updatedAt]));
-  await db.collection('workerSessions').updateOne({ _id: sid }, { $set: { state: 'running' }, $unset: { endedAt: '' } });
+  check('S8 follow-up 6: the record going dead stores diedAt; a later dead to stopped bump keeps it and moves updatedAt', d1.state === 'dead' && d1.diedAt instanceof Date && d2.state === 'stopped' && d2.diedAt?.getTime() === d1.diedAt.getTime() && d2.updatedAt.getTime() > d1.updatedAt.getTime(), JSON.stringify([d1.diedAt, d2.diedAt, d1.updatedAt, d2.updatedAt]));
+  await db.collection('workerSessions').updateOne({ _id: sid }, { $set: { state: 'running' }, $unset: { diedAt: '' } });
 }
 check('jobs not array -> 400', (await api(A.key, 'POST', '/api/worker/status', { jobs: 'x' })).status === 400);
 const sid2 = randomUUID();

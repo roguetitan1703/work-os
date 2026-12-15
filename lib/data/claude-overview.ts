@@ -3,7 +3,7 @@ import { scoped } from '../scope';
 import { deviceMap, derivedState, ownedDeviceIds, reopenPrompts, WAITING_MS, type DeviceScope, type ReopenPrompt, type SessionView } from './launcher';
 import { friendlyError } from '../worker-errors';
 import type { SessionOrigin } from '../db';
-import { state as judge, listedStateOf, listedUnsure, listDropped, listCurrentFor, wordOf } from '../session/state';
+import { state as judge, listedStateOf, listedMayRun, listedUnsure, listDropped, listCurrentFor, wordOf } from '../session/state';
 import type { SessionState } from '../session-item';
 
 // The Claude area (/claude) reads everything Claude-related across projects in one go: every Claude Code session on
@@ -195,6 +195,7 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
         stopped = own.state === 'stopped';
         unsure = false; // the launcher's own record says what happened
       }
+      const mayRun = listedMayRun(listed, st); // the owner's answer, also the server's refusal (sessionMayRun): no second process
       const waitingPrompt = state === 'waiting' && st?.why === 'prompt';
       if (stale && state !== 'off' && state !== 'failed') state = 'unknown';
       // The session's own start_work (its hook row) names its project; the folder name is only a guess (a `cd` into a subfolder breaks it).
@@ -228,8 +229,8 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
         // lives in the app: opening it in VS Code as well would run one conversation in two places.
         canVscode: dev.online && !doc?.dispatched && it.origin !== 'desktop',
         canStop: !!own?.projectId && (isLive || state === 'unknown' || unsure || listed.mayRun),
-        canResume: !!own?.projectId && linked && !isLive && state !== 'unknown' && !unsure && !listed.mayRun,
-        canRemove: !!own?.projectId && !isLive && state !== 'unknown' && !unsure && !listed.mayRun,
+        canResume: !!own?.projectId && linked && !isLive && state !== 'unknown' && !mayRun,
+        canRemove: !!own?.projectId && !isLive && state !== 'unknown' && !mayRun,
       });
     }
   }

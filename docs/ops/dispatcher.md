@@ -161,8 +161,8 @@ transaction), B1 (a hook deny list), C (no cloud work: #267 and #268 are their o
   paths. The start job is made after the commit, with the same rollback. Stress: `dispatcher-backend-2` (20 parallel polls over 3 devices,
   cap 2, 3 rounds) beside the older check in `dispatcher-backend`.
 - **Presence supervision: put back once, then ask.** A running claim whose session ended on its own with the task not Done, Blocked, Dropped or
-  archived (the worker reports it dead; its own SessionEnd reached Work OS; or the computer and the session's hooks were both silent for 15
-  minutes: a quiet worker beside a session that still reports is left alone) is put back in the queue **once** (`claude.revived = 1`, a comment
+  archived (the worker reports it dead; its own SessionEnd reached Work OS; or the computer was silent for 15 minutes and the session read off by state()'s 30 quiet minutes, where its last event, `activity.at` included,
+  counts: a quiet worker beside a session that still reports is left alone) is put back in the queue **once** (`claude.revived = 1`, a comment
   on the task, status restored, no alert, the old session stopped if it may still run). The second time the claim ends as stopped (the
   `claude_stopped` alert stays) and the person who gave the task gets one app-only decide Need ("Claude stopped on #ref: its session ended
   twice"), options **Give to Claude again** and **Take back** (`needs.dispatch {taskId}`, no task title in the ask). The answer acts as the

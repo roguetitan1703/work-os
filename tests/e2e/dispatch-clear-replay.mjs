@@ -79,7 +79,7 @@ try {
   await rawDb.collection('workerSessions').insertOne({ _id: cc4, orgId: ME.orgId, ownerId: ME.userId, deviceId: pc.id, folderId: 'fold1', projectId: ONE, state: 'running', startedAt: new Date(Date.now() - 600_000), updatedAt: new Date(Date.now() - 3 * 60_000) });
   const stateOf5 = async () => (await must(MCP, 'list_sessions', { project: P, include_off: true })).sessions.find(x => x.session === sid5)?.state;
   const before5 = await stateOf5();
-  await rawDb.collection('workerSessions').updateOne({ _id: cc4 }, { $set: { state: 'dead', updatedAt: new Date(Date.now() - 60_000), endedAt: new Date(Date.now() - 60_000) } });
+  await rawDb.collection('workerSessions').updateOne({ _id: cc4 }, { $set: { state: 'dead', updatedAt: new Date(Date.now() - 60_000), diedAt: new Date(Date.now() - 60_000) } });
   const after5 = await stateOf5();
   check('S8 follow-up 4: after /clear the row (cc5) reads off once its Work OS record (cc4) is dead, and not before', before5 && before5 !== 'off' && after5 === 'off', JSON.stringify([before5, after5, sid5]));
 } catch (e) {

@@ -48,7 +48,7 @@ export async function mintRunKey(s: Scope, deviceId: string, sessionId: string):
   const expiresAt = new Date(now.getTime() + RUN_KEY_TTL_MS);
   const from = ws.state === 'stopped' || ws.state === 'dead' ? ws.state : undefined;
   const back = from ? { state: 'starting' as const, updatedAt: now } : {};
-  const r = await c.workerSessions.updateOne({ _id: sessionId, deviceId, ownerId: s.userId, dispatched: true, state: { $ne: 'failed' } }, { $set: { runKey: { hash: sha256(key), keyHash: dev.hash, ref: task.ref, at: now, expiresAt, ...(from ? { from } : {}) }, ...back } });
+  const r = await c.workerSessions.updateOne({ _id: sessionId, deviceId, ownerId: s.userId, dispatched: true, state: { $ne: 'failed' } }, { ...(from ? { $unset: { diedAt: '' } } : {}), $set: { runKey: { hash: sha256(key), keyHash: dev.hash, ref: task.ref, at: now, expiresAt, ...(from ? { from } : {}) }, ...back } });
   return r.matchedCount ? { key, expiresAt, ref: task.ref } : null;
 }
 
@@ -69,7 +69,7 @@ export async function releaseRunKey(s: Scope, deviceId: string, sessionId: strin
   const hash = sha256(key);
   const ws = await c.workerSessions.findOne({ _id: sessionId, deviceId, ownerId: s.userId, dispatched: true, 'runKey.hash': hash }, { projection: { state: 1, runKey: 1 } });
   if (!ws) return false;
-  const back = ws.state === 'starting' || ws.state === 'running' ? { state: ws.runKey?.from ?? ('dead' as const), updatedAt: new Date() } : {};
+  const back = ws.state === 'starting' || ws.state === 'running' ? { state: ws.runKey?.from ?? ('dead' as const), updatedAt: new Date(), diedAt: new Date() } : {};
   const r = await c.workerSessions.updateOne({ _id: sessionId, deviceId, 'runKey.hash': hash }, { $unset: { runKey: '' }, ...(Object.keys(back).length ? { $set: back } : {}) });
   return r.modifiedCount > 0;
 }

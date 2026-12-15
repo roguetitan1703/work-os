@@ -113,13 +113,13 @@ try {
   const r5 = await rawDb.collection('workerSessions').findOne({ _id: c5 });
   await rawDb.collection('workerJobs').deleteMany({ _id: /^j_h15fill/ });
   check('S8 follow-up 5: a resume whose job is refused restores the record, updatedAt too', !a5.ok && r5.state === 'dead' && r5.updatedAt.getTime() === t5.getTime(), JSON.stringify([a5.ok, a5.text.slice(0, 120), r5.state, r5.updatedAt]));
-  // 6: a session someone reopened (its hook row is newer than the record's endedAt) is not turned off by a later bump of the record (dead to stopped)
+  // 6: a session someone reopened (its hook row is newer than the record's diedAt) is not turned off by a later bump of the record (dead to stopped)
   const c6 = randomUUID();
   const r6 = await post(pc.key, at({ ccSession: c6, source: 'startup' }));
   await new Promise(r => setTimeout(r, 1200));
-  await mkRec(c6, { state: 'stopped', endedAt: new Date(Date.now() - 60e3), updatedAt: new Date() });
+  await mkRec(c6, { state: 'stopped', diedAt: new Date(Date.now() - 60e3), updatedAt: new Date() });
   const a6 = await resume(c6);
-  check('S8 follow-up 6: a reopened session whose record was bumped after its last word (endedAt older) may still run: Resume refused', r6.status === 200 && !a6.ok && (await jobsOf(c6)) === 0, JSON.stringify([r6.status, a6.ok, a6.text.slice(0, 160)]));
+  check('S8 follow-up 6: a reopened session whose record was bumped after its last word (diedAt older) may still run: Resume refused', r6.status === 200 && !a6.ok && (await jobsOf(c6)) === 0, JSON.stringify([r6.status, a6.ok, a6.text.slice(0, 160)]));
 
   // ---- 2: the shell path: the real hook process (node worker/hook.mjs pre-tool) for a dispatched and an ordinary run ----
   const hook = path.join(ROOT, 'worker', 'hook.mjs');
