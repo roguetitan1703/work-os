@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 431. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 432. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -24,7 +24,7 @@ Copy of the Work OS state, version 431. WORK-STATE.md is a copy of the State, wr
 16. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
 17. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
 18. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
-19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1-S4 released (46f028b). S5-S10 all merged on dev and pushed 4bdec4a (npm run check passed). S8 follow-ups merged 38990a8 (review: merge); last small round 906abaf review: change (B1 teammate loses a hint when only the writer has a page open; B2 render stamp after the reads); 6 server e2e suites pass; round 6 fixes in slot S. Then release 2 (merge dev into master) and the one prod backfill run (docs/ops/hosting.md S6). — waits on Om's yes for release 2 (asked in chat 15 Dec)
+19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1-S4 released (46f028b). S5-S10 merged on dev; S8 final rounds merged 5e8037b (review: change, then merge). Next: npm run check and push dev, then release 2 (merge dev into master) and the one prod backfill run (docs/ops/hosting.md S6). — waits on Om's yes for release 2 (asked in chat 15 Dec)
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -150,7 +150,8 @@ Copy of the Work OS state, version 431. WORK-STATE.md is a copy of the State, wr
 - S6 review 2 (15 Dec, later): two people's computers with the same name share one Where key in a shared project (live writers and set_where); make the key owner-aware or refuse an org-duplicate device name. Old Where keys of revoked devices stay as unmapped.
 - S9 review 15 Dec, left for later: lib/mcp/server.ts one brief calls state() twice (lanes and alsoHere), judge once; need-sessions.ts:48 JUST_ANSWERED sets working by hand outside the owner; builders should commit the replay before the fix (S9 did one commit).
 - claude-page e2e '[390] N3: a report that changes only a session's word refreshes the open page' fails on dev b36df85 (and builder-s 5ad29cf): page stays working 9 s. Reviewer diagnosing (real refresh bug or test timing) with the S8 follow-ups review, 15 Dec.
+- S8 round 6 review follow-ups (low): no check fails on 906abaf for B1 (use a door write with no activity row, e.g. dispatcher.ts:280 sweep, or a pushed() unit test); lateViewer() widens the audience to everyone on the per-document path (scope.ts:412); stale comments live.ts:86/91/110, live-stream.ts:6; ?since= oracle open within 5 min; lastSweep onto the globalThis hub; HANDOVER to say a load within 1 s of a write refreshes once.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:a4b2577de56db0a824844a28b7f80b1589b784c9 -->
+<!-- work-os-copy sha1:8fbf7074c4848f33a1b70e32077775a5e23f3be0 -->
