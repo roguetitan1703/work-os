@@ -217,6 +217,62 @@ try {
     const h4 = await hello();
     check('stream hello: no stamp (a reconnect): no missed', !!h4 && h4.missed === undefined, JSON.stringify(h4));
   }
+  // The stream's hello for a person, with a render stamp (server side only; no page).
+  const helloAs = async (email, since) => {
+    const r = await fetch(B + '/api/auth/sign-in/email', { method: 'POST', headers: { origin: B, 'content-type': 'application/json' }, body: JSON.stringify({ email, password: PW }), redirect: 'manual' });
+    const cookie = r.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => !/=$/.test(c)).join('; ');
+    const ac = new AbortController();
+    const res = await fetch(B + '/api/stream?since=' + since, { headers: { accept: 'text/event-stream', cookie }, signal: ac.signal });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const end = Date.now() + 8000;
+    while (Date.now() < end && !/event: hello\ndata: [^\n]*\n/.test(buf)) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+    }
+    ac.abort();
+    const m = /event: hello\ndata: ([^\n]*)\n/.exec(buf);
+    return m ? JSON.parse(m[1]) : null;
+  };
+  // N3 in a browser: a teammate's page has rendered but its stream has not registered yet (held), while the writer is the only person with a page open.
+  // The write is one update of an existing shared project (no insert, no second write); the page must show it once its stream is let through, with no reload.
+  for (const phone of [true, false]) {
+    const vp = phone ? '390' : '1280';
+    const name0 = `N3 shared project ${tag()}`;
+    await as(kA, 'add_project', { name: name0 });
+    // The writer is the only person with a page open besides the held one.
+    const ctxW = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const pw = await ctxW.newPage();
+    await login(pw, { next: '/projects' });
+    await pw.goto(B + '/projects');
+    await pw.waitForLoadState('networkidle').catch(() => {});
+    const ctxT = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 900 } });
+    let held = null;
+    await ctxT.route('**/api/stream*', route => { held = route; });
+    const pt = await ctxT.newPage();
+    await login(pt, { phone, next: '/projects', email: 'bea-live@example.test' });
+    await pt.goto(B + '/projects');
+    await pt.waitForLoadState('domcontentloaded');
+    await pt.evaluate(() => { window.__keep = 1; });
+    await until(async () => held !== null, 8000);
+    check(`${vp} N3: the teammate's page rendered the project and its stream is held`, held !== null && (await pt.getByText(name0).count()) > 0);
+    await helloAs('bea-live@example.test', Date.now()); // her sign-in here, not between the stamp and the write
+    await sleep(3000); // the writer's own stream is registered; the page's own start-up writes are over
+    const stamp0 = Date.now();
+    await sleep(300);
+    const name1 = `N3 renamed ${tag()}`;
+    await as(kA, 'update_project', { project: name0, name: name1 });
+    await sleep(800);
+    const hb = await helloAs('bea-live@example.test', stamp0);
+    check(`${vp} N3: the teammate's stream hello, asked with the stamp of her render, says a hint was missed`, hb?.missed === true, JSON.stringify(hb));
+    await held?.continue();
+    const shown = !!(await until(async () => (await pt.getByText(name1).count()) > 0, 10000));
+    check(`${vp} N3: the update made while the stream was still opening shows on the teammate's page without a reload`, shown && (await pt.evaluate(() => window.__keep === 1)), `shown ${shown}`);
+    await ctxT.close();
+    await ctxW.close();
+  }
 } catch (e) {
   check('suite ran to the end', false, e.stack ?? String(e));
 } finally {
