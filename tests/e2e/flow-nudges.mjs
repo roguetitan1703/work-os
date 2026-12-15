@@ -154,6 +154,10 @@ try {
   await reset({ activity: { state: 'idle', at: ago(40) }, promptAt: ago(40), lastSeen: new Date() });
   const need = (await must(kA, 'ask', { project: NAME, to: 'E2E Owner', kind: 'decide', ask: 'NG which?', options: [{ label: 'One' }, { label: 'Two' }], session: S.sid }, { 'X-Work-OS-Session': S.sid })).need;
   if (need?.id) {
+    // an open Need it asked, idle 40 minutes: still nudged (waiting on a Need is not a reason to skip the idle nudge)
+    const wo = await wait(S.token);
+    check('b: an open Need it asked, idle 40 min: still idle-nudged', wo.json?.wake === true && /^Work OS: idle 4\d min\./.test(wo.json.text ?? '') && (await row(S.sid)).nudgeCount === 1, wo.text.slice(0, 300));
+    await reset({ activity: { state: 'idle', at: ago(40) }, promptAt: ago(40), lastSeen: new Date() });
     await rawDb.collection('needs').updateOne({ _id: need.id }, { $set: { status: 'answered', answeredAt: new Date(), answer: { by: ME.userId, option: need.options?.[0]?.id ?? 'o1', via: 'app', at: new Date() }, 'from.session': S.sid, 'from.actor.userId': ME.userId } });
     const wn = await wait(S.token);
     check('b: an answered Need wakes with its own text, not the nudge', wn.json?.wake === true && /Need #\d+ was answered/.test(wn.json.text ?? '') && !/idle \d+ min/.test(wn.json.text) && (await row(S.sid)).nudgeCount === 0, wn.text.slice(0, 300));

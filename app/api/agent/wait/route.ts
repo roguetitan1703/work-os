@@ -103,7 +103,7 @@ export async function POST(req: Request): Promise<Response> {
         }
         // Nothing to deliver: an idle main session with work Work OS can see (a Next line that waits on nobody) is nudged (lib/data/nudges.ts).
         if (!batched && !req.signal.aborted) {
-          const nudge = await idleNudge(s, { ...row, lastSeen: new Date(Math.max(row.lastSeen.getTime(), seenNow)) }, projectId);
+          const nudge = await idleNudge(s, { ...row, lastSeen: new Date(Math.max(row.lastSeen.getTime(), seenNow)) }, projectId, st);
           if (nudge) return ok({ wake: true, text: nudge, ack: [] });
         }
         const left = end - Date.now();

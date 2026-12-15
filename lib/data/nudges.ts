@@ -103,9 +103,9 @@ export async function stopNudge(s: Scope, row: PresenceDoc, projectId: string | 
  * lib/nudges-core.ts nudgeTimeOk): a main session of a project (not dispatched), the project's switch, a session that holds Now, a line
  * or a task, and at least one Next line that waits on nobody. The nudge is claimed on the row first (a second waiter or a retry does not send it twice).
  */
-export async function idleNudge(s: Scope, row: PresenceDoc, projectId: string | null, now: number = Date.now()): Promise<string | null> {
-  if (!projectId || row.dispatched) return null;
-  const t = nudgeTimeOk(row as NudgeRow, now);
+export async function idleNudge(s: Scope, row: PresenceDoc, projectId: string | null, st: { state: string; why?: string }, now: number = Date.now()): Promise<string | null> {
+  if (!projectId) return null;
+  const t = nudgeTimeOk(row as NudgeRow, now, st);
   if (!t.ok) return null;
   const project = await projectOf(s, projectId);
   if (!project) return null;

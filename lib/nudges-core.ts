@@ -1,4 +1,4 @@
-import { presenceState, type StateRow } from './data/presence-state';
+import type { StateRow } from './data/presence-state';
 
 // Nudges, the pure half (note ce434ed759; the database half is lib/data/nudges.ts). No database: the clock rules and the text.
 
@@ -12,15 +12,15 @@ export const nudgeDay = (now: number) => new Date(now).toISOString().slice(0, 10
 /**
  * May the clock allow an idle nudge for this row now? Idle (a hook reported the stop) for NUDGE.idleMin minutes since the later of
  * the stop and the last prompt, not a dispatched run, under 4 today, and the gap after the last nudge (1 h after the first, 2 h
- * after the second, 4 h after the third) is over. `count` is today's nudges so far.
+ * after the second, 4 h after the third) is over. `count` is today's nudges so far. `st` is the row's judged state (state(), lib/session/state.ts).
  */
-export function nudgeTimeOk(row: NudgeRow, now: number): { ok: boolean; idleMin: number; day: string; count: number } {
+export function nudgeTimeOk(row: NudgeRow, now: number, st: { state: string; why?: string }): { ok: boolean; idleMin: number; day: string; count: number } {
   const day = nudgeDay(now);
   const count = row.nudgeDay === day ? row.nudgeCount ?? 0 : 0;
   const no = { ok: false, idleMin: 0, day, count };
   if (row.dispatched || !row.activity || row.endedAt) return no;
-  const st = presenceState(row, { now }).state;
-  if (st !== 'idle' && st !== 'on') return no;
+  // Idle or on; a session that asked a Need and then went idle (waiting, why need) is still nudged.
+  if (st.state !== 'idle' && st.state !== 'on' && !(st.state === 'waiting' && st.why === 'need')) return no;
   const since = Math.max(row.activity.at.getTime(), row.promptAt?.getTime() ?? 0);
   const idleMin = (now - since) / 60_000;
   if (idleMin < NUDGE.idleMin) return no;

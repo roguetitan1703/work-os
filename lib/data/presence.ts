@@ -2,7 +2,8 @@ import 'server-only';
 import type { PresenceDoc, PresenceState, ProjectDoc } from '../db';
 import { createHash, createHmac } from 'node:crypto';
 import { authSecret } from '../auth';
-import { eventState, presenceState, type EventKind, type EventName } from './presence-state';
+import { eventState, type EventKind, type EventName } from './presence-state';
+import { state as sessionStates, type SessionState } from '../session/state';
 import { scoped, type Scope } from '../scope';
 import { placeIn } from './projects';
 import { liveDevices, pickDevice } from './machine-names';
@@ -491,11 +492,15 @@ export async function setFolderKey(s: Scope, r: { sid: string; projectId: string
   await (await scoped(s)).presence.updateOne({ _id: hookRowId(s.userId, r.sid, r.projectId), userId: s.userId }, { $set: { folderKey: key } });
 }
 
-/** Live (not off) rows of a project that work in this folder, oldest first; the session's own row is left out when `exceptId` is given. */
-export async function folderRows(s: Scope, projectId: string, key: string, exceptId?: string): Promise<PresenceDoc[]> {
+/** Live (not off) rows of a project that work in this folder with their state (state()), oldest first; the session's own row is left out when `exceptId` is given. */
+export async function folderRows(s: Scope, projectId: string, key: string, exceptId?: string): Promise<{ row: PresenceDoc; st: SessionState }[]> {
   const now = Date.now();
   const rows = await (await scoped(s)).presence.find({ projectId, folderKey: key, endedAt: { $exists: false }, ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).sort({ createdAt: 1 }).limit(30).toArray();
-  return rows.filter(r => presenceState(r, { now }).state !== 'off');
+  const sts = await sessionStates(s.orgId, rows, { now });
+  return rows.flatMap(row => {
+    const st = sts.get(row._id);
+    return st && st.state !== 'off' ? [{ row, st }] : [];
+  });
 }
 
 /**
@@ -506,9 +511,9 @@ export async function sameFolderOf(s: Scope, projectId: string, key: string | nu
   if (!key) return null;
   const rows = await folderRows(s, projectId, key, exceptId);
   if (!rows.length) return null;
-  const mine = rows.filter(r => r.userId === s.userId);
+  const mine = rows.filter(r => r.row.userId === s.userId);
   const first = mine[0];
   const others = rows.length - (first ? 1 : 0);
-  const label = first ? cleanLabel(first.label) || 'unnamed session' : 'another session';
-  return { label, state: presenceState(first ?? rows[0], { now: Date.now() }).state, ...(others > 0 ? { more: others } : {}) };
+  const label = first ? cleanLabel(first.row.label) || 'unnamed session' : 'another session';
+  return { label, state: (first ?? rows[0]).st.state, ...(others > 0 ? { more: others } : {}) };
 }

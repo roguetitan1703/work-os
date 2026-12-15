@@ -59,8 +59,11 @@ check('lineHolder: no rows', lineHolder({ ref: 12, hold: { key: 'b', at: minAgo(
 check('lineHolder: off doer does not count', lineHolder({ ref: 12 }, [{ ...doer, ...row('off', 1), key: 'a', refNo: 12 }], ref, NOW) === null);
 
 // laneOut
-const out = laneOut({ ...row('waiting', 2, { why: 'prompt' }), person: 'Om', slot: 'S', branch: 'builder-s', doing: 7, lastResult: { text: 'done', at: minAgo(1) } }, NOW, { writtenBy: true });
-check('laneOut fields', out.label === 'L' && out.person === 'Om' && out.slot === 'S' && out.branch === 'builder-s' && out.task === 7 && out.state === 'waiting' && out.why === 'prompt' && out.lastResult.text === 'done' && out.writtenBy === true, JSON.stringify(out));
+const out = laneOut({ ...row('waiting', 2, { why: 'prompt' }), person: 'Om', slot: 'S', branch: 'builder-s', doing: 7, lastResult: { text: 'done', at: minAgo(1) } }, { state: 'waiting', why: 'prompt' }, { writtenBy: true });
+check('laneOut fields', out.label === 'L' && out.person === 'Om' && out.slot === 'S' && out.branch === 'builder-s' && out.task === 7 && out.state === 'waiting' && out.why === 'need' && out.lastResult.text === 'done' && out.writtenBy === true, JSON.stringify(out));
+// A teammate's prompt or question shows as need (as the roster does); the owner's own session keeps it.
+check('laneOut: own session keeps prompt', laneOut({ ...row('waiting', 2), person: 'me' }, { state: 'waiting', why: 'prompt' }).why === 'prompt');
+check('laneOut: a teammate question shows as need', laneOut({ ...row('waiting', 2), person: 'Om' }, { state: 'waiting', why: 'question' }).why === 'need');
 check('laneOut has no session id', !('key' in out) && !('session' in out));
 
 // refusal texts

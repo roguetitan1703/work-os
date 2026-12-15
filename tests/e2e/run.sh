@@ -92,6 +92,7 @@ holdings-replay|holdings-replay.mjs|none|plain
 holdings-fixes|holdings-fixes.mjs|none|plain
 event-timing|event-timing.mjs|none|plain
 state-replay|state-replay.mjs|none|plain
+brief-replay|brief-replay.mjs|none|plain
 dispatch-clear-replay|dispatch-clear-replay.mjs|none|plain
 usage-clear-replay|usage-clear-replay.mjs|none|plain
 worker-process|worker-process.mjs|none|plain
