@@ -100,7 +100,7 @@ try {
   await mkRec(c2);
   await rawDb.collection('workerJobs').insertOne({ _id: 'j_h15open', orgId: ME.orgId, ownerId: ME.userId, deviceId: pc.id, kind: 'resume', sessionId: c2, folderId: 'f1aa', projectId: proj, createdAt: new Date(Date.now() - 4 * 60e3), takenAt: null, doneAt: null });
   const a2x = await resume(c2);
-  check('S8 follow-up 2: a resume job still open for the session refuses a second Resume (no second job)', !a2x.ok && (await jobsOf(c2)) === 1, JSON.stringify([a2x.ok, a2x.text.slice(0, 160)]));
+  check('S8 follow-up 2: a resume job still open for the session refuses a second Resume (no second job)', !a2x.ok && /A resume for that session is still waiting for its computer/.test(a2x.text) && (await jobsOf(c2)) === 1, JSON.stringify([a2x.ok, a2x.text.slice(0, 160)]));
   await rawDb.collection('workerJobs').updateOne({ _id: 'j_h15open' }, { $set: { doneAt: new Date() } });
   const a2y = await resume(c2);
   check('S8 follow-up 2: once the job is done, Resume is accepted again', a2y.ok && (await jobsOf(c2)) === 2, JSON.stringify([a2y.ok, a2y.text.slice(0, 160)]));
@@ -120,6 +120,15 @@ try {
   await mkRec(c6, { state: 'stopped', diedAt: new Date(Date.now() - 60e3), updatedAt: new Date() });
   const a6 = await resume(c6);
   check('S8 follow-up 6: a reopened session whose record was bumped after its last word (diedAt older) may still run: Resume refused', r6.status === 200 && !a6.ok && (await jobsOf(c6)) === 0, JSON.stringify([r6.status, a6.ok, a6.text.slice(0, 160)]));
+  // S8 round 5, item 11: the record is dead, the session ran /clear and its live hook row carries the new id: Resume is refused (the record's ids are mapped)
+  const c7 = randomUUID(), c7b = randomUUID();
+  const proc7 = { pid: 7117, procStart: 'Mon Dec 14 10:00:00 2026' };
+  const r7a = await post(pc.key, at({ ccSession: c7, source: 'startup', proc: proc7 }));
+  const r7b = await post(pc.key, at({ ccSession: c7b, source: 'clear', proc: proc7 }));
+  await new Promise(r => setTimeout(r, 1200));
+  await mkRec(c7, { state: 'dead', diedAt: new Date(Date.now() - 600e3), updatedAt: new Date(Date.now() - 600e3) });
+  const a7 = await resume(c7);
+  check('S8 round 5: a dead record whose live hook row carries the post-/clear id: Resume is refused, no job', r7a.status === 200 && r7b.status === 200 && !a7.ok && /may still be running/.test(a7.text) && (await jobsOf(c7)) === 0, JSON.stringify([r7a.status, r7b.status, a7.ok, a7.text.slice(0, 160)]));
 
   // ---- 2: the shell path: the real hook process (node worker/hook.mjs pre-tool) for a dispatched and an ordinary run ----
   const hook = path.join(ROOT, 'worker', 'hook.mjs');

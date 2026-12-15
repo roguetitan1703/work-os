@@ -321,6 +321,55 @@ async function suite(vp) {
   await p.screenshot({ path: `${SP}/cl-${vp}-listed-unknown-working-dark.png` });
   await p.evaluate(() => document.documentElement.classList.remove('dark'));
   await db.collection('devices').updateOne({ _id: D1 }, { $unset: { claudeSessions: '' } });
+  // S8 round 5 (item 9): a dead launcher record no list shows, its own hook row live: the sheet has Stop and no Resume or Remove.
+  {
+    const sGone = await mkSess(D1, 'f_alpha1', A, 'dead', { updatedAt: new Date(Date.now() - 20 * 60_000) });
+    await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-hook4', label: 'Gone record hook row' }, { 'x-work-os-hook': '1' });
+    await db.collection('presence').updateOne({ _id: `${ME.userId}:s:cp-hook4:${A}` }, { $set: { ccSession: sGone, machine: D1, lastSeen: new Date(), activity: { state: 'working', at: new Date() } }, $unset: { endedAt: '' } });
+    await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+    const goneRow = p.locator(`[data-session-row="${D1}:${sGone}"]`);
+    let sg = null;
+    if ((await goneRow.count()) === 1) {
+      await click(goneRow.locator('button').first());
+      const gsh = p.locator('[data-session-sheet]'); // the one open sheet (its id is the row's own)
+      await gsh.waitFor({ timeout: 6000 }).catch(() => {});
+      await p.waitForTimeout(600);
+      sg = { stop: await gsh.locator('[data-sheet-action="stop"]').count(), remove: await gsh.locator('[data-sheet-action="remove"]').count(), resume: await gsh.locator('[data-sheet-action="resume"]').count() };
+      await p.screenshot({ path: `${SP}/cl-${vp}-gone-record-live-hook.png` });
+      if (phone) await click(p.getByRole('dialog').locator('button[aria-label="Close"]').first());
+      else await p.keyboard.press('Escape');
+      await gsh.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {});
+    }
+    check(T('a dead record no list shows, with a live hook row: its sheet has Stop and no Resume or Remove'), !!sg && sg.stop === 1 && sg.resume === 0 && sg.remove === 0, JSON.stringify([sg, await goneRow.innerText().catch(() => 'no row'), await goneRow.locator('button').evaluateAll(es => es.map(e => e.textContent + '|' + e.getAttribute('data-session-action'))).catch(() => null), await p.locator('[data-session-row]').evaluateAll(es => es.map(e => e.getAttribute('data-session-row') + ':' + e.getAttribute('data-state')))]));
+    await db.collection('presence').deleteOne({ _id: `${ME.userId}:s:cp-hook4:${A}` });
+    await db.collection('workerSessions').deleteOne({ _id: sGone });
+  }
+
+  // The same, but the live hook row carries a second id that only the record's ccSessions holds (a /clear moved the session to a newer Claude Code id): the record still finds its hook row (claude-overview.ts, idsOfRecord).
+  {
+    const sGone2 = await mkSess(D1, 'f_alpha1', A, 'dead', { updatedAt: new Date(Date.now() - 20 * 60_000) });
+    const ccNew = randomUUID();
+    await rawDb.collection('agentIdentities').insertOne({ _id: sGone2, orgId: ME.orgId, ownerId: ME.userId, deviceId: D1, ccSessions: [sGone2, ccNew], projectId: A, createdAt: new Date(), lastSeen: new Date() });
+    await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-hook5', label: 'Second id hook row' }, { 'x-work-os-hook': '1' });
+    await db.collection('presence').updateOne({ _id: `${ME.userId}:s:cp-hook5:${A}` }, { $set: { ccSession: ccNew, machine: D1, lastSeen: new Date(), activity: { state: 'working', at: new Date() } }, $unset: { endedAt: '' } });
+    await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+    const row2 = p.locator(`[data-session-row="${D1}:${sGone2}"]`);
+    let sg2 = null;
+    if ((await row2.count()) === 1) {
+      await click(row2.locator('button').first());
+      const sh2 = p.locator('[data-session-sheet]');
+      await sh2.waitFor({ timeout: 6000 }).catch(() => {});
+      await p.waitForTimeout(600);
+      sg2 = { stop: await sh2.locator('[data-sheet-action="stop"]').count(), remove: await sh2.locator('[data-sheet-action="remove"]').count(), resume: await sh2.locator('[data-sheet-action="resume"]').count() };
+      if (phone) await click(p.getByRole('dialog').locator('button[aria-label="Close"]').first());
+      else await p.keyboard.press('Escape');
+      await sh2.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {});
+    }
+    check(T('a dead record whose live hook row carries a second id of its identity: its sheet has Stop and no Resume or Remove'), !!sg2 && sg2.stop === 1 && sg2.resume === 0 && sg2.remove === 0, JSON.stringify(sg2));
+    await db.collection('presence').deleteOne({ _id: `${ME.userId}:s:cp-hook5:${A}` });
+    await rawDb.collection('agentIdentities').deleteOne({ _id: sGone2 });
+    await db.collection('workerSessions').deleteOne({ _id: sGone2 });
+  }
 
   // ── Set up (step 1 must be done for the PC step to open: Claude was used through MCP above; make it certain) ──
   await rawDb.collection('settings').updateOne({ _id: 'status:' + ME.userId }, { $set: { area: 'status', orgId: ME.orgId, userId: ME.userId, lastMcpAt: new Date() } }, { upsert: true });

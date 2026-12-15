@@ -3,6 +3,7 @@ import { scoped } from '../scope';
 import { deviceMap, derivedState, ownedDeviceIds, reopenPrompts, WAITING_MS, type DeviceScope, type ReopenPrompt, type SessionView } from './launcher';
 import { friendlyError } from '../worker-errors';
 import type { SessionOrigin } from '../db';
+import { identitiesOf } from '../session/resolve';
 import { state as judge, listedStateOf, listedMayRun, listedUnsure, listDropped, listCurrentFor, wordOf } from '../session/state';
 import type { SessionState } from '../session-item';
 
@@ -117,7 +118,12 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
   const wsById = new Map([...known, ...live, ...ended].map(s => [s._id, s]));
   // What each session's own Claude Code hook last reported (the owner's rows only, whole rows: `state()` reads the row key and agent too; keyed by Claude Code's session id): it beats guessing from transcript timing.
   // Also those of the launcher's own live and ended records: a record the computer's list does not show is still asked of its hook row (section 2).
-  const hookIds = [...new Set([...reportedIds, ...live.map(s => s._id), ...ended.map(s => s._id)])];
+  const recordIds = [...new Set([...live, ...ended].map(s => s._id).filter(id => !reportedIds.includes(id)))];
+  // A record's session may have moved to a newer Claude Code id (/clear): its hook row carries that id. One identity lookup (as state() does) maps each record to every id it holds.
+  const recIdentities = recordIds.length ? await identitiesOf(scope, recordIds, mine) : [];
+  const idsOfRecord = new Map<string, string[]>();
+  for (const rec of recIdentities) for (const id of rec.ccSessions) if (recordIds.includes(id)) idsOfRecord.set(id, rec.ccSessions);
+  const hookIds = [...new Set([...reportedIds, ...live.map(s => s._id), ...ended.map(s => s._id), ...[...idsOfRecord.values()].flat()])];
   const hookRows = hookIds.length ? await c.presence.find({ userId: scope.userId, ccSession: { $in: hookIds } }).toArray() : [];
   const hookOf = new Map<string, (typeof hookRows)[number]>();
   for (const r of hookRows) {
@@ -249,7 +255,7 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
     const isLive = st === 'running' || st === 'starting';
     const linked = !!f && f.projectId === s.projectId;
     // The session's own hook row says it may still run (a record that reads dead or stopped, a row still open): the owner's word (state(), as sessionMayRun asks it), so Resume and Remove wait and Stop stays.
-    const sHook = hookOf.get(s._id);
+    const sHook = (idsOfRecord.get(s._id) ?? [s._id]).map(id => hookOf.get(id)).reduce<(typeof hookRows)[number] | undefined>((best, r) => (r && (!best || r.lastSeen.getTime() > best.lastSeen.getTime()) ? r : best), undefined);
     const sSt = sHook ? judged.get(sHook._id) : undefined;
     const hookLive = !!sSt && sSt.state !== 'off';
     rows.push({

@@ -10,8 +10,9 @@
 //   hidden tab needs none); hints that arrive while it is hidden wait until it is back in view.
 // - After a gap (stream lost or closed while hidden) listeners get one hint for everything ('*'): something may have
 //   changed meanwhile.
-// - The first hello of a page load does the same when the page on screen was rendered more than a second before: a hint sent
-//   while the stream was still opening is not lost.
+// - The first stream of a page load opens as /api/stream?since=<the page's render stamp> (the server's clock); its hello says
+//   `missed` when a hint went out after that stamp, and only then does the page fetch itself again: a hint sent while the
+//   stream was still opening is not lost, and a page nobody changed anything under costs no second render.
 
 export type Hint = { t: string; s?: 1 };
 type Listener = (h: Hint) => void;
@@ -20,7 +21,6 @@ const HIDDEN_CLOSE_MS = 60_000;
 const MAX_BACKOFF_MS = 60_000;
 const GAP_MS = 3_000;
 const STOP_MS = 5_000;
-const RENDER_LAG_MS = 1_000;
 
 const listeners = new Set<Listener>();
 let es: EventSource | null = null;
@@ -49,16 +49,22 @@ function open() {
   clearTimeout(retry);
   retry = undefined;
   if (es || !listeners.size || !visible()) return;
-  const s = new EventSource('/api/stream');
+  const s = new EventSource(!helloed && renderedAt > 0 ? `/api/stream?since=${renderedAt}` : '/api/stream');
   es = s;
-  s.addEventListener('hello', () => {
+  s.addEventListener('hello', e => {
     attempt = 0;
     up = true;
-    const missed = lostAt > 0 && Date.now() - lostAt > GAP_MS;
+    const gap = lostAt > 0 && Date.now() - lostAt > GAP_MS;
     lostAt = 0;
     const first = !helloed;
     helloed = true;
-    if (missed || (first && renderedAt > 0 && Date.now() - renderedAt > RENDER_LAG_MS)) emit({ t: '*' });
+    let sinceRender = false;
+    try {
+      sinceRender = first && JSON.parse((e as MessageEvent<string>).data).missed === true;
+    } catch {
+      // not ours
+    }
+    if (gap || sinceRender) emit({ t: '*' });
   });
   s.addEventListener('hint', e => {
     try {
