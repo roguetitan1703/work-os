@@ -146,7 +146,15 @@ export type ProjectDoc = Placed & {
   repoPublic?: boolean | null;
   repoPublicAt?: Date;
   /** What counts as this project's production for the Work OS hook (lib/data/production.ts); unset = the default from `code`. Set in the app only. */
-  production?: { remotes: string[]; branches: string[]; targets: string[]; off?: boolean };
+  production?: { remotes: string[]; branches: string[]; targets: string[]; /** Legacy (before `live`): read as live 'no' while a document has no `live`; never written any more. */ off?: boolean; /** The remotes follow the project's code list (lib/data/production.ts refreshCodeRemotes). */ remotesFromCode?: true };
+  /** Is this project's production live? Unset = not answered yet, guarded as before (lib/production-view.ts liveOf). Not live: set by the owner in the app only. */
+  live?: 'yes' | 'no';
+  /** The code path that wrote `live` and `production`. */
+  productionVia?: 'app' | 'chat' | 'migration';
+  /** When `production` was last set; the sheet sends back the value it showed (the stale check). */
+  productionAt?: Date;
+  /** The words the person said when a session marked it live (at most 120 characters; Part 2). */
+  productionQuote?: string;
   /** Nudges (lib/data/nudges.ts): false = Work OS does not nudge sessions of this project (the turn-end check, the idle nudge, the Declutter nudge). Unset = on. Set in the app only. */
   nudges?: boolean;
   /** Context warning (lib/data/context-warn.ts): the line in k tokens (150 or 200) after which the pre-tool hook tells an agent of this project to write a code-map note and stop. Unset = off. Set in the app only. */

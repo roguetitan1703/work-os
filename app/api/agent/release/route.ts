@@ -16,8 +16,10 @@ import { InputError, NotFoundError } from '@/lib/data/errors';
 // its arguments and the remote's address never leave the PC (`name` is a branch, tag or CLI name).
 // Answers whether a release Need to the project's owner is answered and its window (1 or 24 hours) is open. Nothing here opens
 // or extends a grant: only the owner's answer in the app does (answerNeed).
-//   200 { allowed: true, until, need }      the window is open: one feed row on the project ("Production push (master) under Need #41")
-//   200 { allowed: false, open?, owner }    no window; open = the number of a release Need waiting for its answer, owner = their first name
+//   200 { allowed: true, until, need, project, projectId }      the window is open: one feed row on the project ("Production push (master) under Need #41")
+//   200 { allowed: false, open?, owner, project, projectId }    no window; open = the number of a release Need waiting for its answer, owner = their first name
+//   200 { allowed: false, live: false, open?, owner, project, projectId }   no window, and the token's project is marked not live: no feed row; allowed stays false (the grant is checked first, and an old hook refuses)
+//                                project = its name (for texts), projectId = its id (the one a hook compares)
 //   400 bad body · 401 no or bad credential · 404 the person can no longer read the session's project
 //   413 body too large · 429 over the hourly limit (lib/mcp/policy.ts AGENT_PER_HOUR.release)
 // proxy.ts lets this exact path through untouched: this route checks its own credential.

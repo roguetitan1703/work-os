@@ -75,15 +75,15 @@ try {
 
   // ---- a) an unmarked project is guarded and says unset ----
   const ONE = await mk('Live One', 'acme/live-one');
-  const s1 = await startOn('lf1', 'acme/live-one', ONE);
+  const s1 = await startOn('lfold1', 'acme/live-one', ONE);
   const brief1 = s1.brief;
   const rel1 = await rel(s1.token);
-  check('a: the brief carries today\'s production for an unmarked project', JSON.stringify(brief1?.production) === JSON.stringify({ remotes: ['acme/live-one'], branches: ['main', 'master'], targets: [] }), JSON.stringify(brief1?.production));
+  check('a: the brief carries today\'s production for an unmarked project', JSON.stringify(brief1?.production) === JSON.stringify({ remotes: ['acme/live-one'], branches: ['main', 'master'], targets: [] }), JSON.stringify(brief1?.production) + s1.status + s1.text.slice(0, 200));
   check('a: an unmarked project says unset and the release answer carries its id', brief1?.live === 'unset' && rel1.json?.projectId === brief1?.project?.id && rel1.json?.project === 'Live One' && rel1.json?.allowed === false, JSON.stringify([brief1?.live, rel1.json]));
 
   // ---- b) a project marked not live answers so, for its own project ----
   const OFF = await mk('Off One', 'acme/off-one');
-  const sOff = await startOn('lf2', 'acme/off-one', OFF);
+  const sOff = await startOn('lfold2', 'acme/off-one', OFF);
   await rawDb.collection('projects').updateOne({ _id: OFF }, { $set: { production: { remotes: ['acme/off-one'], branches: ['main', 'master'], targets: [], off: true } } });
   const rOff = await rel(sOff.token);
   check('b: the release route says not live and names the project by id', rOff.json?.live === false && rOff.json?.projectId === OFF && rOff.json?.project === 'Off One' && rOff.json?.allowed === false && !('open' in rOff.json), rOff.text);
@@ -97,7 +97,7 @@ try {
   check('b: with that Need answered, the grant comes first: allowed true with the project', rYes.json?.allowed === true && rYes.json?.projectId === OFF && rYes.json?.need === N, rYes.text);
 
   const OFF2 = await mk('Off Two', 'acme/off-two');
-  const sOff2 = await startOn('lf3', 'acme/off-two', OFF2);
+  const sOff2 = await startOn('lfold3', 'acme/off-two', OFF2);
   const browser = await launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
@@ -114,7 +114,7 @@ try {
   const off2 = await proj(OFF2);
   check('b: Not live in the app stores live no, keeps the lists and writes no off', off2.live === 'no' && five(off2.production) === five({ remotes: ['acme/off-two'], branches: ['main', 'master'], targets: [] }) && !('off' in off2.production), JSON.stringify(off2.production));
   check('b: the row reads Not live and the line above says agents push without asking', (await row.locator('[data-production-summary]').innerText()) === 'Not live' && /Agents push and release here without asking/.test(await row.innerText()), await row.innerText());
-  const b2 = await call('/api/agent/start', pc.key, { folders: ['lf3'], remote: 'https://github.com/acme/off-two.git', branch: 'main', path: 'C:/code/lf3', ccSession: randomUUID(), source: 'startup' });
+  const b2 = await call('/api/agent/start', pc.key, { folders: ['lfold3'], remote: 'https://github.com/acme/off-two.git', branch: 'main', path: 'C:/code/lfold3', ccSession: randomUUID(), source: 'startup' });
   check('b: a new brief has production null and live no', b2.json?.brief?.production === null && b2.json?.brief?.live === 'no', JSON.stringify([b2.json?.brief?.production, b2.json?.brief?.live]));
   const ev2 = await prompt(sOff2.token);
   check('b: a prompt event answers production null with the project name and id', ev2.json?.production === null && ev2.json?.productionProject === 'Off Two' && ev2.json?.productionProjectId === OFF2, ev2.text);
@@ -172,7 +172,7 @@ try {
 
   // ---- c11) an app save that keeps the code list follows the code ----
   const THREE = await mk('Live Three', 'acme/live-three');
-  const s3 = await startOn('lf4', 'acme/live-three', THREE);
+  const s3 = await startOn('lfold4', 'acme/live-three', THREE);
   const c11 = await save(cookie, THREE, { live: 'yes', remotes: ['acme/live-three'], branches: ['main', 'master'], targets: [] });
   check('c11: an app save that equals the code list follows it', c11.ok && (await proj(THREE)).production?.remotesFromCode === true, c11.text.slice(0, 300));
   await mcpH(kOm, 'update_project', { project: THREE, code: [{ remote: 'acme/live-three' }, { remote: 'acme/live-three-api' }] });

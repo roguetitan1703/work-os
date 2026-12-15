@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'production-live',
+    date: '2026-12-15',
+    title: 'Say whether each project is live',
+    line: "Each project now says whether it is live and which branch is production; projects you had keep their guard, and only a project's owner can mark it not live.",
+    where: 'Project › Info › Code › Production',
+    href: '/projects',
+  },
+  {
     id: 'session-takes-name',
     date: '2026-12-15',
     title: 'Continuing sessions take their Work OS name',

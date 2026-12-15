@@ -546,6 +546,13 @@ export function nameNowLine(projectName: string, fromLabel: string, held?: { lab
 /** A hook of this protocol prints the brief's unread messages as ids only; their text reaches the session through delivery (`deliverFor` / `applyAck`), or with `message_status` on the key path. */
 export const HOOK_LISTS_INBOX = 6;
 
+/** The start brief's fields for the Work OS hook only: what counts as production here (null when not live, or the project is not found), whether it is live ('yes', 'no' or 'unset'), and the context warning. */
+async function hookFields(ctx: BriefCtx, projectId: string) {
+  const s = sOf(ctx);
+  const pb = await productionData.productionForBrief(s, projectId);
+  return { production: pb?.production ?? null, ...(pb ? { live: pb.live } : {}), contextWarn: await contextWarnData.contextWarnForBrief(s, projectId) };
+}
+
 export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | undefined, a: StartWorkArgs, matchedBy?: { how: string; location: unknown }) {
   const caller = ctx.caller;
   const s = sOf(ctx);
@@ -688,7 +695,7 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     alsoHere: others.length ? others : 'nobody else in the last 30 minutes',
     stateVersion: state?.version ?? 0,
     // What counts as production here, for the Work OS hook only (it decides locally whether a command is a production one).
-    ...(a.hook ? { production: await productionData.productionForBrief(s, project._id), contextWarn: await contextWarnData.contextWarnForBrief(s, project._id) } : {}),
+    ...(a.hook ? await hookFields(ctx, project._id) : {}),
   };
 }
 
@@ -2382,7 +2389,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
           .describe('decide: 2 to 4, the first is your recommendation. approve, do and chase have defaults'),
         task: taskKey.optional().describe('Attach it to a task of this project'),
         app_only: z.boolean().optional().describe('true for anything touching production, money or credentials: answered in the app only'),
-        release: z.boolean().optional().describe('true for a push, tag or release to production or a production command: kind approve, goes to the project owner; the only approval the hook accepts'),
+        release: z.boolean().optional().describe('true for a push, tag or release to the production of a project that is live or not set yet, or a production command: kind approve, goes to the project owner; the only approval the hook accepts'),
         label: z.string().max(80).optional().describe('Your session label, e.g. "cutroom prime, Opus"'),
       },
       annotations: { destructiveHint: false, idempotentHint: false },

@@ -56,6 +56,7 @@ type Props = {
   "aria-label"?: string
   "data-assignee-picker"?: boolean
   "data-inbox-kind"?: boolean
+  "data-production-live"?: boolean
 }
 
 function Select({ value, defaultValue, onChange, name, id, disabled, required, className, children, onClick, compact, "aria-label": ariaLabel, ...rest }: Props) {

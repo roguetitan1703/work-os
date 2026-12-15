@@ -149,8 +149,8 @@ export async function updateProjectAction(id: string, patch: Partial<ProjectInpu
   return run(s => projects.updateProject(s, id, patch));
 }
 
-/** What counts as production on a project (H8): the app only, never an agent's tool. null = back to the default. */
-export async function setProductionAction(projectId: string, input: production.ProductionInput | null): Promise<Result<production.ProductionView>> {
+/** Whether a project's production is live, and what counts as production (H8): the app only, never an agent's tool. Only the project's owner marks it not live or narrows it. */
+export async function setProductionAction(projectId: string, input: production.ProductionInput): Promise<Result<production.ProductionView>> {
   return run(s => production.setProduction(s, String(projectId), input));
 }
 
