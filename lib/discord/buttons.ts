@@ -25,6 +25,8 @@ const update = (content: string, components: unknown[]) => ({ type: 7, data: { c
 
 const taskUrl = (baseUrl: string, ref: number) => `${baseUrl}/tasks/${ref}`;
 export const doneText = (ref: number, baseUrl: string): string => (baseUrl ? `Done ${mdLink(`#${ref}`, taskUrl(baseUrl, ref))}` : `Done #${ref}`);
+/** The one line under a report's post when Work OS closes it after 7 days with no news (lib/discord/stale.ts). */
+export const closedText = (ref: number, baseUrl: string): string => `Closed ${baseUrl ? mdLink(`#${ref}`, taskUrl(baseUrl, ref)) : `#${ref}`}: no news for 7 days. Post again if it still happens.`;
 
 /** A task the bot recorded, by its number (a trashed one is not found). */
 async function recordedTask(orgId: string, ref: number): Promise<TaskDoc | null> {

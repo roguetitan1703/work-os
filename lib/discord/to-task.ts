@@ -25,8 +25,8 @@ export type MessageTaskOverrides = {
   sourceExtra?: { authorId?: string; reactorId?: string; postedAt?: string };
   /** The Work OS member whose linked Discord account wrote the message: the task's text is theirs, not an outside author's. */
   authorUser?: string;
-  /** The attachments' links go on the task (name and url). */
-  attachmentLinks?: boolean;
+  /** The attachments' links go on the task (name and url): the app's base URL, so each link is `<base>/api/discord/file/<message>/<n>`, which opens a fresh Discord link. Empty: no file links. */
+  attachmentLinks?: string;
   /** The author as Work OS shows them (the linked person's name); default the Discord display name. */
   authorName?: string;
   /** The title when the message has no text (a screenshot alone). */
@@ -149,7 +149,7 @@ export async function taskFromMessage(
       priority: overrides.priority ?? 'P2',
       ...(overrides.assignees?.length ? { assignees: overrides.assignees } : {}),
       due: overrides.due !== undefined ? overrides.due : overrides.noDue ? null : explicitDue(text),
-      links: [{ url, label: `Discord: ${where}` }, ...(overrides.attachmentLinks ? m.attachments.slice(0, 8).map(a => ({ url: a.url, label: a.filename.slice(0, 80) })) : [])],
+      links: [{ url, label: `Discord: ${where}` }, ...(overrides.attachmentLinks ? m.attachments.slice(0, 8).map((a, i) => ({ url: `${overrides.attachmentLinks}/api/discord/file/${m.id}/${i + 1}`, label: a.filename.slice(0, 80) })) : [])],
     },
     actor,
     {

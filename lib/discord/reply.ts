@@ -51,7 +51,7 @@ export async function replyOnDiscord(s: Scope, link: DiscordLink, ref: number, t
         await col.updateOne({ _id: t._id }, { $unset: { 'source.noted': '' } });
         throw new InputError('Discord did not take the reply (the message may be gone, or the bot may not be allowed to post there).');
       }
-      await col.updateOne({ _id: t._id }, { $set: { 'source.replyId': rid, 'source.replyChannelId': src.channelId } });
+      await col.updateOne({ _id: t._id }, { $set: { 'source.replyId': rid, 'source.replyChannelId': src.channelId, updatedAt: new Date() } });
       return { task: ref, did: 'posted the Recorded reply' };
     }
   }
@@ -59,12 +59,13 @@ export async function replyOnDiscord(s: Scope, link: DiscordLink, ref: number, t
   if (first) {
     const label = baseUrl ? mdLink(`#${ref}`, `${baseUrl}/tasks/${ref}`) : `#${ref}`;
     if (await editReply(src.replyChannelId!, src.replyId!, `Recorded ${label}: ${line}`)) {
-      await (await orgWide(s.orgId)).tasks.updateOne({ _id: t._id }, { $set: { 'source.noted': true } });
+      await (await orgWide(s.orgId)).tasks.updateOne({ _id: t._id }, { $set: { 'source.noted': true, updatedAt: new Date() } });
       return { task: ref, did: 'edited the Recorded reply' };
     }
   }
   const id = await postReply(src.channelId, src.messageId, line);
   if (!id) throw new InputError('Discord did not take the reply (the message may be gone, or the bot may not be allowed to post there).');
-  if (!src.noted) await (await orgWide(s.orgId)).tasks.updateOne({ _id: t._id }, { $set: { 'source.noted': true } });
+  // The line's id is kept as a seen id, so a Discord reply to it is a comment on the report; the line also counts as news (updatedAt).
+  await (await orgWide(s.orgId)).tasks.updateOne({ _id: t._id }, { $set: { 'source.noted': true, updatedAt: new Date() }, $push: { 'source.seenIds': { $each: [id], $slice: -300 } } } as never);
   return { task: ref, did: 'posted a new reply' };
 }

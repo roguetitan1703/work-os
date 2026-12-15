@@ -49,6 +49,7 @@ const ROUTE_LIST: [string, string][] = [
   ['/api/discord/gateway', '/api/discord/gateway'],
   ['/api/discord/connect', '/api/discord/connect'],
   ['/api/discord/connect/callback', '/api/discord/connect/callback'],
+  [`/api/discord/file/${S}/${S}`, '/api/discord/file/[message]/[n]'],
   ['/api/admin/health', '/api/admin/health'],
   ['/api/admin/discord/register', '/api/admin/discord/register'],
   ['/api/notes/file', '/api/notes/file'],

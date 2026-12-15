@@ -37,6 +37,22 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'bug-channel-stale-close',
+    date: '2026-12-16',
+    title: 'Quiet bug reports close after 7 days',
+    line: 'A bug-channel report that Claude asked a question about and left Blocked, with no change or comment for 7 days, is now closed as Dropped, and the bot posts one line under the post saying so.',
+    where: 'A report in a project with a bug channel',
+    href: '/tasks',
+  },
+  {
+    id: 'bug-channel-file-links',
+    date: '2026-12-16',
+    title: 'Screenshot links on reports open every time',
+    line: 'A file on a bug-channel report now opens through Work OS, which asks Discord for a fresh link each time, so it no longer goes dead after a day (reports made before today keep their old links).',
+    where: 'A report in a project with a bug channel',
+    href: '/tasks',
+  },
+  {
     id: 'bug-channel-intake',
     date: '2026-12-16',
     title: 'Quieter bug channels in Discord',

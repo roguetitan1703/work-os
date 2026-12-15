@@ -142,7 +142,7 @@ try {
   check('first set: a post has priority P2, mode Code & Dev and the project', k1?.priority === 'P2' && k1.mode === 'Code & Dev' && k1.projectId === PID, JSON.stringify({ p: k1?.priority, m: k1?.mode }));
   check('first set: the author is the Discord display name when not linked', k1?.source?.author === 'Akash' && k1?.titleBy?.kind === 'discord-author', JSON.stringify(k1?.titleBy));
   check('first set: the source is the message (kind discord, its link)', k1?.source?.kind === 'discord' && k1.source.url === `https://discord.com/channels/${G1}/${BUG}/${p1.id}` && k1.source.tracked === 'issue', JSON.stringify(k1?.source));
-  check('first set: attachments are stored as links', (k1?.links ?? []).some(l => l.label === 'shot.png' && /shot\.png/.test(l.url)), JSON.stringify(k1?.links));
+  check('first set: attachments are stored as links to the app\u2019s file route (a fresh Discord link each time)', (k1?.links ?? []).some(l => l.label === 'shot.png' && new RegExp(`/api/discord/file/${p1.id}/1$`).test(l.url)), JSON.stringify(k1?.links));
   const reacted1 = await waitFor(() => st.reactions.find(r => r.id === p1.id));
   check('first set: the bot marks the post with one emoji and says nothing under it', !!reacted1 && st.reactions.filter(r => r.id === p1.id).length === 1 && botPostsTo(p1.id).length === 0, JSON.stringify(st.reactions.slice(0, 3)));
   check('first set: the title is "Report: " and the first sentence, and no reply is saved on the task', k1?.title === 'Report: The login page shows a blank screen on my phone' && !k1?.source?.replyId, JSON.stringify({ t: k1?.title, s: k1?.source }));
@@ -163,7 +163,24 @@ try {
   await pgT.waitForLoadState('networkidle').catch(() => {});
   const bodyT = await pgT.locator('body').innerText();
   check('unlinked reply: the app labels it "Akash · Discord", not "You"', /Akash · Discord/.test(bodyT) && !/You · Discord/.test(bodyT), bodyT.slice(0, 300));
+  // ---- bug channel build 4: the file link on the task page opens a fresh Discord link ----
+  const fresh = `http://127.0.0.1:${process.env.E2E_DISCORD_PORT}/cdn/shot.png?ex=fresh`;
+  p1.attachments[0].url = fresh;
+  const fileHref = await pgT.locator(`a[href$="/api/discord/file/${p1.id}/1"]`).first().getAttribute('href', { timeout: 3000 }).catch(() => null);
+  check('file link: the task page has a link to the file route for the post\u2019s first file', !!fileHref, bodyT.slice(0, 200));
+  const filePath = `/api/discord/file/${p1.id}/1`;
+  const fr = await pgT.request.get(`${B}${filePath}`, { maxRedirects: 0 });
+  check('file link: signed in, the route answers 302 to the fresh Discord link', fr.status() === 302 && fr.headers().location === fresh, `${fr.status()} ${fr.headers().location}`);
   await pgT.close();
+  const fileGet = (path, key) => fetch(`${B}${path}`, { redirect: 'manual', headers: key ? { authorization: `Bearer ${key}` } : {} });
+  const chatKey = await mkKey({ agent: 'claude', userId: ME.userId, orgId: ME.orgId, name: 'v4 file chat' });
+  const fc = await fileGet(filePath, chatKey);
+  check('file link: with the owner\u2019s Claude chat key it is the same 302 and link', fc.status === 302 && fc.headers.get('location') === fresh, `${fc.status} ${fc.headers.get('location')}`);
+  check('file link: a file number the post does not have is 404', (await fileGet(`/api/discord/file/${p1.id}/2`, chatKey)).status === 404);
+  check('file link: a message id no report has is 404', (await fileGet('/api/discord/file/123456789012345678/1', chatKey)).status === 404);
+  const Gus = await makeUser({ email: 'gus-file@example.test', name: 'Gus Rao' });
+  const gusKey = await mkKey({ agent: 'claude', userId: Gus.userId, orgId: Gus.orgId, name: 'v4 file gus' });
+  check('file link: a person in another organization gets 404', (await fileGet(filePath, gusKey)).status === 404);
   // review 2: the live event and the catch-up bring the same reply: one comment
   await live(r1);
   await live(r1);
@@ -765,6 +782,74 @@ try {
   const counts = {};
   for (const h of hr) for (const [k, v] of Object.entries(h.counts ?? {})) if (k.startsWith('mcp-tool|')) counts[k] = (counts[k] ?? 0) + v;
   check('usage: every tool call is counted by name (mcp-tool|<name>)', (counts['mcp-tool|discord_reply'] ?? 0) >= 4 && (counts['mcp-tool|discord_attachment'] ?? 0) >= 7 && (counts['mcp-tool|discord_read_messages'] ?? 0) >= 2, JSON.stringify(counts));
+  // ---- bug channel build 5: the alerts run closes a Blocked report that has had no news for 7 days ----
+  // The switch is off by now (the section above turned it off): the replies below are read as comments only when it is on.
+  await rawDb.collection('projects').updateOne({ _id: PID }, { $set: { 'discordChannel.everyPost': true } });
+  const tasksC = rawDb.collection('tasks');
+  const eightDays = () => new Date(Date.now() - 8 * 86_400_000);
+  const kC = await taskOf(dw2.id);
+  await tasksC.updateOne({ _id: kC._id }, { $set: { 'source.noted': true } }); // a line was posted on it, as the first discord_reply does
+  const keepU = await rawDb.collection('tasks').findOne({ _id: keep.u._id });
+  const blockedAll = async () => {
+    for (const ref of [keepU.ref, k6b.ref, plain, kC.ref]) {
+      const b = await mcpAs(rk, 'update_task', { task: ref, status: 'Blocked', blocked_reason: 'waiting for the reporter' });
+      if (b.isError) throw new Error(`could not block #${ref}: ${b.text.slice(0, 200)}`);
+    }
+  };
+  await blockedAll();
+  const needC = await mcpAs(rk, 'ask', { project: 'Delpat OS', to: 'me', kind: 'approve', ask: 'May the sidebar report be closed?', task: kC.ref });
+  const needCRef = needC.json?.need?.ref;
+  check('stale close: control C has an open Need tied to it', !!needCRef && !!(await tasksC.findOne({ _id: kC._id }))?.need, needC.text.slice(0, 200));
+  const backdate = ids => tasksC.updateMany({ _id: { $in: ids } }, { $set: { updatedAt: eightDays() } });
+  const allIds = [keepU._id, k6b._id, kC._id, (await tasksC.findOne({ ref: plain }))._id];
+  await backdate(allIds);
+  const statusOf = async id => (await tasksC.findOne({ _id: id }))?.status;
+  const nComments = id => rawDb.collection('activity').countDocuments({ taskId: id, type: 'comment' });
+  const postKeep = () => botPostsTo(keepU.source.messageId);
+  // 2. a Discord reply to the post counts as news
+  const cm0 = await nComments(keepU._id);
+  await live(raw({ author: { id: DX, username: 'akash', global_name: 'Akash' }, ref: keepU.source.messageId, content: 'still broken on iOS' }));
+  await waitFor(async () => (await nComments(keepU._id)) > cm0);
+  await cron();
+  check('stale close: a Discord reply to the post counts as news (still Blocked)', (await nComments(keepU._id)) > cm0 && (await statusOf(keepU._id)) === 'Blocked');
+  // 3. discord_reply counts as news
+  await backdate([keepU._id]);
+  const lineBefore = postKeep().length;
+  const rpL = await mcpAs(rk, 'discord_reply', { task: keepU.ref, text: 'Any news from you?' });
+  const lineId = postKeep().at(-1)?.id;
+  await cron();
+  check('stale close: a discord_reply line counts as news (still Blocked)', !rpL.isError && postKeep().length === lineBefore + 1 && (await statusOf(keepU._id)) === 'Blocked', rpL.text.slice(0, 160));
+  // 3b. a Discord reply to that later line is a comment, too
+  await backdate([keepU._id]);
+  const cm1 = await nComments(keepU._id);
+  await live(raw({ author: { id: DX, username: 'akash', global_name: 'Akash' }, ref: lineId, content: 'it works on my other phone' }));
+  await waitFor(async () => (await nComments(keepU._id)) > cm1);
+  await cron();
+  check('stale close: a Discord reply to a later bot line is a comment and counts as news', (await nComments(keepU._id)) > cm1 && (await statusOf(keepU._id)) === 'Blocked', `comments ${cm1} -> ${await nComments(keepU._id)}`);
+  // 4. quiet for 7 days: closed
+  await backdate([keepU._id]);
+  const posts4 = st.posts.length;
+  const edits4 = st.edits.length;
+  const run4 = await cron();
+  const kDone = await tasksC.findOne({ _id: keepU._id });
+  const lastHist = (await rawDb.collection('activity').find({ taskId: keepU._id }).sort({ at: -1 }).limit(1).toArray())[0];
+  const closeLines = st.posts.slice(posts4).filter(p => p.body.message_reference?.message_id === keepU.source.messageId);
+  check('stale close: a Blocked report quiet for 7 days is Dropped', kDone?.status === 'Dropped', kDone?.status);
+  check('stale close: the history row is by System with the note', lastHist?.actor?.kind === 'system' && /Closed: no news on Discord for 7 days\./.test(JSON.stringify(lastHist)), JSON.stringify(lastHist));
+  check('stale close: exactly one new bot post under its post, the Closed line with no buttons', closeLines.length === 1 && /^Closed \[#\d+\]\(<[^>]*>\): no news for 7 days\. Post again if it still happens\.$/.test(closeLines[0].body.content ?? '') && !closeLines[0].body.components, JSON.stringify(closeLines.map(p => p.body)));
+  check('stale close: the Recorded reply is not edited', !st.edits.slice(edits4).some(e => e.id === keepU.source.replyId), JSON.stringify(st.edits.slice(edits4)));
+  check('stale close: the answer counts it (closed: 1)', run4.closed === 1, JSON.stringify(run4));
+  // 5. the controls stay
+  check('stale close: not noted, not from Discord and with a Need stay Blocked', (await statusOf(k6b._id)) === 'Blocked' && (await statusOf(allIds[3])) === 'Blocked' && (await statusOf(kC._id)) === 'Blocked', JSON.stringify([await statusOf(k6b._id), await statusOf(allIds[3]), await statusOf(kC._id)]));
+  // 6. a second run does nothing more
+  const posts6b = st.posts.length;
+  const run6 = await cron();
+  check('stale close: a second run posts nothing and closes nothing', run6.closed === 0 && st.posts.length === posts6b, JSON.stringify(run6));
+  // 7. the Need on control C is withdrawn: that is news too
+  const wd = await mcpAs(rk, 'withdraw_need', { id: needCRef });
+  await backdate([kC._id]);
+  const run7 = await cron();
+  check('stale close: a Need closed after the cutoff restarts the 7 days (still Blocked)', !wd.isError && run7.closed === 0 && (await statusOf(kC._id)) === 'Blocked', `${wd.text.slice(0, 120)} ${JSON.stringify(run7)}`);
 } catch (e) {
   check('discord-v4 (error)', false, e?.stack || String(e));
 }
