@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'production-live-ask',
+    date: '2026-12-15',
+    title: 'Claude asks whether a new project is live',
+    line: "When a project's production is not set, Claude asks you once and records your answer, such as 'it is live on main', and only the project's owner can turn it off, in the app (with the next worker update).",
+    where: 'Claude Code sessions',
+    href: '/projects',
+  },
+  {
     id: 'production-live',
     date: '2026-12-15',
     title: 'Say whether each project is live',

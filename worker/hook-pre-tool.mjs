@@ -8,8 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { COPY, COPY_REASON, markSaved, projectOf, writeCopy } from './hook-copy.mjs';
-import { hookBase, postAgent, postEvent, readKept, readMarker, run, workerHome } from './hook-lib.mjs';
-import { isWorkOsServer, readUserServer, serverNameOf, workOsToolOf } from './hook-work-os-tools.mjs';
+import { onWorkOsServer, postAgent, postEvent, readKept, readMarker, run, workerHome } from './hook-lib.mjs';
+import { workOsToolOf } from './hook-work-os-tools.mjs';
+import { quoteHash, quoteIn, quoteOk } from './said.mjs';
 import { loadConfig } from './config.mjs';
 import { prodAction, releaseDeny } from './hook-release.mjs';
 import { contextWarning } from './hook-context.mjs';
@@ -93,6 +94,7 @@ export async function preTool(input) {
   if (sd) return sd;
   if (!hitsCopy(input)) {
     const upd = sessionInput(input); // first: before anything that waits, so the id is injected whatever the other hooks take
+    await saidStep(input);
     const blocked = await productionBlock(input);
     if (blocked?.hookSpecificOutput?.permissionDecision) return blocked;
     if (!input.agent_id) await pingWorking(input); // a subagent's call never reports its parent's state (hooks review M4; hook-gate.mjs)
@@ -142,14 +144,6 @@ export function subagentDeny(input) {
     if (workOsToolOf(input.tool_name) === 'start_work' && onWorkOsServer(input)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: SUBAGENT_START_REASON } };
     return null;
   } catch { return null; }
-}
-
-/** Is the server this call goes to Work OS: by name, by the host of the person's own server entry, or by a Work OS credential in it (hook-work-os-tools.mjs). */
-function onWorkOsServer(input) {
-  const name = serverNameOf(input);
-  let host = '';
-  try { host = new URL(hookBase()).host.toLowerCase(); } catch {}
-  return isWorkOsServer(name, /^work-?os$/i.test(name) ? null : readUserServer(name), host);
 }
 
 /**
@@ -350,9 +344,25 @@ export function attended(input, now = Date.now()) {
     return Number.isFinite(at) && now - at >= 0 && now - at < ATTENDED_MS;
   } catch { return false; }
 }
-function attendedNote(action, project) {
-  const proj = String(project || 'this project').replace(/["\\\n]/g, '').slice(0, 60);
+function attendedNote(action, project, projectId) {
+  const proj = typeof projectId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(projectId) ? projectId : String(project || 'this project').replace(/["\\\n]/g, '').slice(0, 60);
   return `Work OS: Production ${action.label} passes without a release Need because the person is in this session. You must have their yes in chat for it: if you do not, stop and ask them first. Record their words as a Decision (save_state {project: "${proj}", add_decision}, quoting them) before or right after this.`;
+}
+
+/**
+ * mark_live (docs/plans/production-per-project.md 6.5.4): the model passes a quote of the person's words. When the quote is inside a prompt the
+ * person typed (the marker's `typed`), only its hash goes to Work OS, which takes it back when mark_live runs. Never denies: the server words its own refusal.
+ */
+async function saidStep(input) {
+  try {
+    if (workOsToolOf(input.tool_name) !== 'mark_live' || input.agent_id || !input.session_id || !onWorkOsServer(input)) return;
+    const m = readMarker(input.session_id);
+    if (!m || m.dispatched || isDispatched(input)) return;
+    const quote = (input.tool_input || {}).quote;
+    if (!quoteOk(quote)) return;
+    const typed = Array.isArray(m.typed) ? m.typed : [];
+    if (typed.some((t) => t && typeof t.text === 'string' && quoteIn(quote, t.text))) await postEvent(input.session_id, 'tool', { said: quoteHash(quote) }, 1500);
+  } catch {}
 }
 
 const RELEASE_TIMEOUT_MS = 3000; // the route call; the hook as a whole has 5 s
@@ -376,15 +386,22 @@ async function productionBlock(input) {
     const action = prodAction({ command: cmd, cwd: input.cwd }, marker.production);
     if (!action) return null;
     // Attended (19 Nov, Om): the person typed in this main session within 30 minutes and the run is not dispatched, so the person's yes in chat is enough.
-    if (attended(input)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: attendedNote(action, marker.project) } };
+    if (attended(input)) return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: attendedNote(action, marker.project, marker.projectId) } };
     run.prod = action;
     const token = readKept(sid);
-    if (!token) return releaseDeny(action, 'no-token', marker.project);
+    if (!token) return releaseDeny(action, 'no-token', marker.project, marker.projectId);
+    // A marker with an id sends it, so the route answers for that project (or says elsewhere); one with none acts as before.
+    const pid = typeof marker.projectId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(marker.projectId) ? marker.projectId : null;
     let r = null;
-    try { r = await postAgent('/api/agent/release', token, { what: action.what, name: action.name }, RELEASE_TIMEOUT_MS); } catch { r = null; }
+    try { r = await postAgent('/api/agent/release', token, { what: action.what, name: action.name }, RELEASE_TIMEOUT_MS, null, pid ? { 'x-work-os-project': pid } : {}); } catch { r = null; }
+    if (r?.status === 200 && r.b && pid) {
+      const other = typeof r.b.projectId === 'string' && r.b.projectId !== pid;
+      if (r.b.elsewhere === true || other) return releaseDeny(action, { elsewhere: true, project: r.b.project }, marker.project, pid);
+      if (r.b.allowed === false && r.b.live === false && r.b.projectId === pid) { run.prod = null; return null; } // not live for this project: nothing to guard
+    }
     if (r?.status === 200 && r.b?.allowed === true) { run.prod = null; return null; }
-    if (r?.status === 200 && r.b && r.b.allowed === false) return releaseDeny(action, r.b, marker.project);
-    return releaseDeny(action, 'unconfirmed', marker.project);
+    if (r?.status === 200 && r.b && r.b.allowed === false) return releaseDeny(action, r.b, marker.project, pid);
+    return releaseDeny(action, 'unconfirmed', marker.project, pid);
   } catch {
     return null;
   }
@@ -429,7 +446,7 @@ export function timeoutAnswer(stdinText) {
     const sd = shellDeny(input);
     if (sd) return sd;
     // A production action was found and Work OS had not answered yet: refuse (the hook cannot confirm a release Need in time).
-    if (run.prod) return releaseDeny(run.prod, 'unconfirmed', readMarker(input.session_id)?.project);
+    if (run.prod) { const m = readMarker(input.session_id); return releaseDeny(run.prod, 'unconfirmed', m?.project, m?.projectId); }
     const upd = sessionInput(input);
     if (upd) return { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: upd } };
     return null;

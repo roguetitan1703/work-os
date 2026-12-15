@@ -44,7 +44,7 @@ A project's **State** is its Now (one goal), Next, Later (found, not chased), De
 
 ## The worker and hooks
 
-The worker is a small program on each PC. It reports sessions and folders, starts and resumes Claude Code, clones repos, installs the hooks and the `/transfer` and `/declutter` skills, reads usage counts from Claude's transcripts, and updates itself from releases signed with Delpat's key. Hooks gate work: refuse hand edits of WORK-STATE.md, refuse production pushes without a release Need, deliver messages and Orders changes into a running session, and report its true state. H3 "Claude Code hooks"; `worker/README.md`; `docs/ops/launcher.md`.
+The worker is a small program on each PC. It reports sessions and folders, starts and resumes Claude Code, clones repos, installs the hooks and the `/transfer` and `/declutter` skills, reads usage counts from Claude's transcripts, and updates itself from releases signed with Delpat's key. Hooks gate work: refuse hand edits of WORK-STATE.md, refuse production pushes on live projects (and those not set yet) without the person's yes or a release Need, and ask once whether a new project is live, deliver messages and Orders changes into a running session, and report its true state. H3 "Claude Code hooks"; `worker/README.md`; `docs/ops/launcher.md`.
 
 ## Keeping a project tidy
 
