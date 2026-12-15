@@ -1,7 +1,7 @@
 import 'server-only';
 import type { Document } from 'mongodb';
 import { afterCommit, collections, type Collections, type SettingsDoc } from './db';
-import { hint, isQuiet, pageUsers, type Topic } from './live';
+import { hint, isQuiet, noteWrite, pageUsers, type Topic } from './live';
 import { requestContext } from './request-context';
 import { readable, readableFilter, type Readable } from './visibility';
 
@@ -356,7 +356,12 @@ function pushed(name: ScopedName, m: Mode, target: object, prop: string, base: (
   return async (...a: unknown[]) => {
     if (isQuiet()) return run(...a);
     const viewers = pageUsers(m.orgId);
-    if (!viewers.size) return run(...a);
+    if (!viewers.size) {
+      // Nobody has a page open: no audience is worked out, but a page that is rendering now and opens its stream later must learn of the write.
+      const res = await run(...a);
+      if (changed(res)) noteWrite(m.orgId);
+      return res;
+    }
     const rule: Rule = RULES[name];
     const who = new Set<string>();
     const filter = touched(prop, a);

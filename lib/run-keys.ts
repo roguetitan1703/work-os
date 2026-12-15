@@ -69,7 +69,7 @@ export async function releaseRunKey(s: Scope, deviceId: string, sessionId: strin
   const hash = sha256(key);
   const ws = await c.workerSessions.findOne({ _id: sessionId, deviceId, ownerId: s.userId, dispatched: true, 'runKey.hash': hash }, { projection: { state: 1, runKey: 1 } });
   if (!ws) return false;
-  const back = ws.state === 'starting' || ws.state === 'running' ? { state: ws.runKey?.from ?? ('dead' as const), updatedAt: new Date(), diedAt: ws.runKey?.from ? (ws.runKey.diedAt ?? new Date()) : new Date() } : {}; // the death time the mint took the row out of, kept in the key as `from` is
+  const back = ws.state === 'starting' || ws.state === 'running' ? { state: ws.runKey?.from ?? ('dead' as const), updatedAt: new Date(), diedAt: ws.state === 'starting' && ws.runKey?.from ? (ws.runKey.diedAt ?? new Date()) : new Date() } : {}; // the death time the mint took the row out of, kept in the key as `from` is
   const r = await c.workerSessions.updateOne({ _id: sessionId, deviceId, 'runKey.hash': hash }, { $unset: { runKey: '' }, ...(Object.keys(back).length ? { $set: back } : {}) });
   return r.modifiedCount > 0;
 }

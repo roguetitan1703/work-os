@@ -11,5 +11,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const c = await callerFromHeaders(req.headers);
   if (!c) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  return liveResponse(req, { kind: 'page', orgId: c.orgId, userId: c.userId });
+  // ?since=<ms>: the server's clock when the page on screen was rendered (the first stream of a page load only).
+  const raw = new URL(req.url).searchParams.get('since');
+  const since = raw !== null && /^\d{1,15}$/.test(raw) ? Number(raw) : undefined;
+  return liveResponse(req, { kind: 'page', orgId: c.orgId, userId: c.userId, since });
 }

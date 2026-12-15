@@ -332,9 +332,11 @@ function deviceView(deviceId: string, d: { activity?: unknown; claudeSessions?: 
 /** Did a report change what the page shows? Parts the report did not send count as unchanged. */
 function deviceViewChanged(deviceId: string, before: { activity?: unknown; claudeSessions?: unknown; worker?: unknown; reopen?: unknown }, set: Record<string, unknown>, nowMs: number): boolean {
   const after = { activity: set.activity ?? before.activity, claudeSessions: set.claudeSessions ?? before.claudeSessions, worker: set.worker ?? before.worker, reopen: 'reopen' in set ? set.reopen : before.reopen };
-  // The old list is judged at its own time (a word that changes with time alone, working to idle, is a change the page should show), the new one now.
+  // The old list is judged at its own time and also now (a word that changes with time alone, working to idle, is a change the page should show), the new one now.
+  // A report with no list leaves the old list in place: it is judged at its own time on both sides, so it never repeats a hint for a word that changed with time.
   const beforeAt = (before.claudeSessions as { at?: Date } | undefined)?.at?.getTime() ?? nowMs;
-  return deviceView(deviceId, before, beforeAt) !== deviceView(deviceId, after, nowMs);
+  const afterView = deviceView(deviceId, after, set.claudeSessions === undefined ? beforeAt : nowMs);
+  return deviceView(deviceId, before, beforeAt) !== afterView || deviceView(deviceId, before, nowMs) !== afterView;
 }
 
 // ── The person's side ───────────────────────────────────────────────────────────────

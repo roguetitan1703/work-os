@@ -36,14 +36,15 @@ type Conn = {
 
 type Waiter = { id: number; key: string; done: (r: 'signal' | 'timeout' | 'bumped' | 'refused') => void };
 type Poll = { open: number; closedAt: number };
-type Hub = { conns: Map<number, Conn>; next: number; closed: Map<string, number>; waiters: Map<string, Waiter>; nextWaiter: number; polls: Map<string, Poll> };
+type Hub = { conns: Map<number, Conn>; next: number; closed: Map<string, number>; waiters: Map<string, Waiter>; nextWaiter: number; polls: Map<string, Poll>; sent: Map<string, number> };
 // On globalThis: route handlers, actions and pages can each load their own copy of this module in one process.
 const g = globalThis as unknown as { __workosLive?: Hub };
-const hub: Hub = (g.__workosLive ??= { conns: new Map(), next: 1, closed: new Map(), waiters: new Map(), nextWaiter: 1, polls: new Map() });
+const hub: Hub = (g.__workosLive ??= { conns: new Map(), next: 1, closed: new Map(), waiters: new Map(), nextWaiter: 1, polls: new Map(), sent: new Map() });
 hub.closed ??= new Map();
 hub.waiters ??= new Map();
 hub.nextWaiter ??= 1;
 hub.polls ??= new Map();
+hub.sent ??= new Map();
 
 export const PAGE_CAP = 10;
 export const WORKER_CAP = 2;
@@ -82,6 +83,27 @@ export function register(c: Omit<Conn, 'id'>): (() => void) | null {
   };
 }
 
+// When a hint last went out (server clock), per organization (a hint for everyone, or any write nobody was listening for) and per person.
+// A page's first stream asks "was there one after my render?" (missedSince); the answer needs no open stream at the time of the hint.
+const SENT_KEEP_MS = 2 * 60 * 60_000;
+const START_MS = Date.now() - (typeof process !== 'undefined' && typeof process.uptime === 'function' ? process.uptime() * 1000 : 0);
+const orgSent = (orgId: string) => `o:${orgId}`;
+const userSent = (orgId: string, userId: string) => `p:${orgId}:${userId}`;
+function markSent(keys: string[]): void {
+  const now = Date.now();
+  for (const [k, at] of hub.sent) if (now - at > SENT_KEEP_MS) hub.sent.delete(k);
+  for (const k of keys) hub.sent.set(k, now);
+}
+/** A write that nobody had a page open for: no audience was worked out, so every page of the organization may have missed it. */
+export function noteWrite(orgId: string): void {
+  markSent([orgSent(orgId)]);
+}
+/** Did a hint for this person go out at or after `since` (ms, the server's clock when the page was rendered)? Also true when `since` predates the server process or what the hub remembers. */
+export function missedSince(orgId: string, userId: string, since: number): boolean {
+  if (!Number.isFinite(since) || since < Math.max(START_MS, Date.now() - SENT_KEEP_MS)) return true;
+  return [orgSent(orgId), userSent(orgId, userId)].some(k => (hub.sent.get(k) ?? 0) >= since);
+}
+
 /** Who in this organization has a page open. A write does no push work at all when nobody has. */
 export function pageUsers(orgId: string): Set<string> {
   const out = new Set<string>();
@@ -90,6 +112,7 @@ export function pageUsers(orgId: string): Set<string> {
 }
 
 export function hint(orgId: string, audience: Audience, topic: Topic, writer?: string | null): void {
+  markSent(audience === '*' ? [orgSent(orgId)] : [...audience].map(u => userSent(orgId, u)));
   for (const c of hub.conns.values()) {
     if (c.kind !== 'page' || c.orgId !== orgId) continue;
     if (audience !== '*' && !audience.has(c.userId)) continue;

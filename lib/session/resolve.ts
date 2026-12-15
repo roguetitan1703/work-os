@@ -65,10 +65,10 @@ export async function identityOf(s: Scope, sid: string): Promise<AgentIdentityDo
  * batch (the usage ingest), where identityOf answers one id. Only this person's records in this organization, and only those made
  * for `deviceId`: a usage report names its own computer's sessions.
  */
-export async function identitiesOf(s: Scope, ids: string[], deviceId: string): Promise<AgentIdentityDoc[]> {
+export async function identitiesOf(s: Scope, ids: string[], deviceId: string | string[]): Promise<AgentIdentityDoc[]> {
   if (!ids.length) return [];
   const c = await collections(); // scope-ok: the handle only; the query is by the caller's own owner id and organization
-  return c.agentIdentities.find({ ownerId: s.userId, orgId: s.orgId, deviceId, ccSessions: { $in: ids } }).toArray(); // scope-ok: session records: the owner's own, in this organization
+  return c.agentIdentities.find({ ownerId: s.userId, orgId: s.orgId, deviceId: typeof deviceId === 'string' ? deviceId : { $in: deviceId }, ccSessions: { $in: ids } }).toArray(); // scope-ok: session records: the owner's own, in this organization
 }
 
 export async function resolveCallerSession(s: Scope, caller: Pick<Caller, 'agent' | 'keyId' | 'userId' | 'dispatched' | 'codeClient'>, toolName: string, args: unknown, headerSid: string | undefined): Promise<Resolved> {
