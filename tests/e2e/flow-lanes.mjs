@@ -229,10 +229,15 @@ try {
   const pc = await mkDevice('ln-pc');
   await rawDb.collection('devices').updateOne({ _id: pc.id }, { $set: { ownerId: ME.userId, orgId: ME.orgId, name: 'LN-PC' } });
   await rawDb.collection('workerFolders').insertOne({ _id: `${pc.id}:fold1`, deviceId: pc.id, folderId: 'fold1', name: 'C:/code/ln', git: true, remote: 'acme/ln-alpha', projectId: PID, linkedAt: new Date(), seenAt: new Date(), missing: false, orgId: ME.orgId, ownerId: ME.userId });
-  const hs = await call('/api/agent/start', pc.key, { folders: ['fold1'], remote: 'https://github.com/acme/ln-alpha.git', branch: 'main', path: 'C:/code/ln', ccSession: randomUUID(), source: 'startup' });
+  const CCS = randomUUID();
+  const hs = await call('/api/agent/start', pc.key, { folders: ['fold1'], remote: 'https://github.com/acme/ln-alpha.git', branch: 'main', path: 'C:/code/ln', ccSession: CCS, source: 'startup' });
   const TOK = hs.json?.token;
   const SID = hs.json?.brief?.session;
   check('route setup: a hook session of Om on the project', hs.status === 200 && /^wst_/.test(TOK ?? '') && !!SID, hs.text.slice(0, 160));
+  // Groundwork S6: a set_where from a hook session is kept under its computer's name; the typed machine is ignored.
+  const rWh = await save(ccA, CCS, [{ op: 'set_where', machine: 'typed-box', branch: 'ln-typed', head: 'abc1234' }], await ver());
+  const whd = (await stateDoc()).where ?? {};
+  check('set_where: a typed machine is not the key; the session\'s computer name is', !rWh.isError && whd['LN-PC']?.branch === 'ln-typed' && !whd['typed-box'], rWh.text.slice(0, 200) + JSON.stringify(whd));
   await save(ccB, 'lnB', [{ op: 'add_next', text: 'LN hook line' }]);
   const hr = await call('/api/agent/state', TOK, { edit: { old: 'LN hook line', new: 'LN hook line, edited in the copy' } });
   const hl = await line('LN hook line, edited in the copy');

@@ -137,6 +137,12 @@ try {
   const nrow = n2.json?.session ? await rawDb.collection('presence').findOne({ session: n2.json.session }) : null;
   check('2: a fresh session id it names is marked dispatched too', !n2.isError && nrow?.dispatched?.ref === task.ref, n2.text.slice(0, 200));
 
+  // Groundwork S6: a dispatched run has no hook facts and no placement, so its set_where has no computer to key by: nothing is written, with a note.
+  const whBefore = JSON.stringify((await must(MCP, 'get_state', { project: 'DK One' })).state.where ?? {});
+  const ew = await mcpH(runKey, 'end_work', { project: 'DK One', state: [{ op: 'set_where', machine: 'dk-typed-box', branch: 'dk-branch', head: 'dk12345' }], friction: 'none', session: n2.json?.session });
+  const whAfter = (await must(MCP, 'get_state', { project: 'DK One' })).state.where ?? {};
+  check('2: end_work from a dispatched run with set_where writes no Where (it has no computer; the answer says so)', !ew.isError && JSON.stringify(whAfter) === whBefore && !whAfter['dk-typed-box'] && /not written/.test(JSON.stringify(ew.json ?? ew.text)), JSON.stringify([ew.text.slice(0, 300), whAfter]));
+
   // ---- 3: the run key opens nothing else ----
   const r1 = await api(runKey, 'POST', '/api/agent/start', { ccSession: cc, folders: ['fdk1'] });
   const r2 = await api(runKey, 'GET', '/api/worker/jobs');

@@ -13,6 +13,7 @@ import { linkedFolderProject } from '@/lib/data/launcher';
 import { folderKeyOf, hookRowId, sameFolderOf, setFolderKey } from '@/lib/data/presence';
 import { quietFolder } from '@/lib/data/quiet-folders';
 import { setWhere } from '@/lib/data/states';
+import { HOST_OK, MAX_HOSTS } from '@/lib/data/machine-match';
 import { hookHeader, runWithRequestContext } from '@/lib/request-context';
 import { keyShaped } from '@/lib/fact-headers';
 import { timezoneOf } from '@/lib/profile';
@@ -103,8 +104,6 @@ async function unfiled(s: Scope, b: Body): Promise<Response> {
 /** The hook's computer name for the record (a fresh start sends `machine`; a renew sends none, so it sets none). */
 const hostOf = (b: { machine?: string }) => (b.machine ? { host: b.machine.toLowerCase() } : {});
 
-const HOST_OK = /^[a-z0-9._-]{1,40}$/;
-const MAX_HOSTS = 10;
 /** The device learns the hostname its hook reported, as an alias of its name (lib/data/machine-names.ts): lowercase, one entry once, the last 10 kept. A start with no machine, or one that is no hostname, adds nothing. */
 async function learnHost(s: Scope, deviceId: string, b: { machine?: string }): Promise<void> {
   const host = hostOf(b).host;
