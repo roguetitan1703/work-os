@@ -52,6 +52,8 @@ pulled; the replays below reproduce each path on dev.
 
 ## Outside assumptions
 
+- Not checked: after Claude Code's /clear reset the transcript holds no custom-title. The prompt hook's one retry of the start's name (marker `titleTry`) relies on it and runs only when the transcript has no title.
+
 - The desktop app's Code tab honours `sessionTitle` as the CLI does. Not probed; this plan is scoped to the CLI. After
   release the lead checks one desktop session and reports.
 

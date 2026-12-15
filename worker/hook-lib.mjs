@@ -293,6 +293,13 @@ export async function postEvent(sid, event, extra = {}, timeoutMs = 1500, opts =
       const ms3 = withinDeadline(timeoutMs);
       if (t2 && ms3 >= 150) { token = t2; try { r = await postAgent('/api/agent/event', token, body(ident?.send), ms3); } catch { r = null; } }
     }
+    // A server rolled back below the title release refuses `ours` (its identity schema is strict): once more without it, before the account is blamed.
+    if (r?.status === 400 && ident?.send.ours) {
+      const { ours: _o, ...rest } = ident.send;
+      ident = { key: ident.key, send: rest };
+      const ms2 = withinDeadline(timeoutMs);
+      if (ms2 >= 150) { try { r = await postAgent('/api/agent/event', token, body(rest), ms2); } catch { r = null; } }
+    }
     let noAccount = false;
     if (r?.status === 400 && ident?.send.account) {
       // A new hook against an older server: once more without the account, and remember not to send it.
@@ -563,8 +570,8 @@ const withProc = (body) => {
   return proc ? { ...body, proc } : body;
 };
 
-/** The body without the fields only a new server knows (`proc`, `renew`). */
-const withoutNew = ({ proc: _p, renew: _r, ...rest }) => rest;
+/** The body without the fields only a new server knows (`proc`, `renew`, `titleOurs`: a server rolled back below the title release refuses it). */
+const withoutNew = ({ proc: _p, renew: _r, titleOurs: _t, ...rest }) => rest;
 
 /**
  * POST /api/agent/start with `cred`; the body gets `proc`. An old server's start schema is strict and answers 400 to a field it does

@@ -26,7 +26,7 @@ const { FILES } = await import('../hooks-install.mjs');
 const WKR = 'wkr_' + 'D'.repeat(43);
 const TOKEN = 'wst_' + 't'.repeat(43);
 const seen = [];
-const held = { name: null, eventName: null }; // what the stub says Work OS holds: the brief's name and an event answer's name
+const held = { name: null, eventName: null, strict: false }; // what the stub says Work OS holds: the brief's name and an event answer's name
 const server = http.createServer((req, res) => {
   let b = '';
   req.on('data', (d) => (b += d));
@@ -34,6 +34,7 @@ const server = http.createServer((req, res) => {
     const body = b ? JSON.parse(b) : {};
     seen.push({ url: req.url, auth: req.headers.authorization, hook: req.headers['x-work-os-hook'], body });
     const json = (status, o) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+    if (held.strict && ((req.url === '/api/agent/start' && 'titleOurs' in body) || (req.url === '/api/agent/event' && body.identity && 'ours' in body.identity))) return json(400, { error: 'unknown key' });
     if (req.url === '/api/agent/start') {
       const brief = { project: { id: 'p1', name: 'Demo' }, session: 's-1', orders: 'none', state: { now: { text: 'x' } }, stateVersion: 2, ...(held.name ? { name: held.name } : {}) };
       return json(200, { brief, token: TOKEN, expiresAt: new Date(Date.now() + 3600e3).toISOString() });
@@ -248,4 +249,37 @@ test('e) /clear resets the title after the start set it: the first prompt sets i
   assert.equal(titleOf(await event2('user-prompt', { prompt: 'again' })), undefined, 'one retry only');
   held.eventName = null;
   held.name = null;
+});
+
+// Review 2: a server rolled back below the title release (strict schemas) refuses the flags; the hook retries without them.
+test('f) an old server refuses titleOurs on the start and ours on an event: each is posted again without it, and the account is not blamed', async () => {
+  held.name = { label: 'Demo · builder · rolled back', source: 'label' };
+  held.eventName = null;
+  fs.writeFileSync(transcript2, rec({ type: 'user', message: 'hello' }));
+  await event2('session-start', { source: 'startup' });
+  fs.appendFileSync(transcript2, rec({ type: 'custom-title', customTitle: 'Demo · builder · rolled back' }));
+  held.name = null;
+  held.strict = true;
+  try {
+    seen.length = 0;
+    await event2('user-prompt', { prompt: 'go' });
+    const posts = seen.filter((x) => x.url === '/api/agent/event' && x.body.event === 'prompt');
+    assert.equal(posts.length, 2, 'posted again after the 400: ' + JSON.stringify(posts.map((p) => p.body.identity)));
+    assert.ok(posts[0].body.identity.ours && !posts[1].body.identity.ours && posts[1].body.identity.account, 'second post: no ours, account kept');
+    seen.length = 0;
+    await event2('session-start', { source: 'resume' });
+    const starts = seen.filter((x) => x.url === '/api/agent/start');
+    assert.ok(starts.length >= 2 && starts[0].body.titleOurs === true && !('titleOurs' in starts.at(-1).body), 'start posted again without titleOurs: ' + JSON.stringify(starts.map((s) => s.body.titleOurs)));
+  } finally { held.strict = false; }
+});
+
+test('g) a person\'s /rename to the title the start set: the prompt does not set the name again (the transcript has a title)', async () => {
+  held.name = { label: 'Demo · builder · Y held', source: 'label' };
+  fs.writeFileSync(transcript2, rec({ type: 'user', message: 'hello' }) + rec({ type: 'custom-title', customTitle: 'Demo · builder · X person' }));
+  assert.equal(titleOf(await event2('session-start', { source: 'resume' })), 'Demo · builder · Y held');
+  held.name = null;
+  fs.appendFileSync(transcript2, rec({ type: 'custom-title', customTitle: 'Demo · builder · X person' })); // the person types /rename X at once
+  held.eventName = 'Demo · builder · Y held';
+  assert.equal(titleOf(await event2('user-prompt', { prompt: 'go' })), undefined);
+  held.eventName = null;
 });

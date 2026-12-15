@@ -39,7 +39,7 @@ export const typedByPerson = (input) => typeof input?.prompt === 'string' && inp
 /**
  * The title this prompt sets, or ''. The answer carries the name Work OS holds (`name`). The transcript's current title is read first: equal
  * means nothing to set. A name that differs from the one this hook last set (marker `titled`) is set; the same name is set once more when the
- * start set it (`titleTry` 0: Claude Code's /clear reset may have run after the start), then never again (Claude Code ignores a title for teammates).
+ * start set it (`titleTry` 0) and the transcript has no title (Claude Code's /clear reset may have run after the start), then never again (Claude Code ignores a title for teammates).
  */
 function heldTitleFor(sid, r) {
   const name = cleanTitle(r?.b?.name);
@@ -50,7 +50,8 @@ function heldTitleFor(sid, r) {
     if (m.titled !== name) updateMarker(sid, (x) => ({ ...x, titled: name, titleTry: 1 }));
     return '';
   }
-  if (name === m.titled && (m.titleTry ?? 1) >= 1) return '';
+  // The same name again only when the start set it and the transcript has no title at all (Claude Code's /clear reset): a title there is the person's /rename.
+  if (name === m.titled && ((m.titleTry ?? 1) >= 1 || current !== undefined)) return '';
   updateMarker(sid, (x) => ({ ...x, titled: name, titleTry: 1 }));
   return name;
 }
