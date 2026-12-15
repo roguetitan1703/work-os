@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 471. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 472. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -23,7 +23,7 @@ Copy of the Work OS state, version 471. WORK-STATE.md is a copy of the State, wr
 15. Prod is NOT on release 1 or 2: the box runs db193b7 (22 Nov). GitHub Actions has been locked over billing since 22 Nov (Server build runs fail in 7 s: account locked), so f80615a, 46f028b and c0e693c have no build; the 03:00 update said 'no build'. PC build of c0e693c (worker 20261215.085805 signed) uploaded to manual-builds 15 Dec, sha256 c93169f3; the box fetches it (200), 4.7 GB free; deploy/ diff is doc paths only. 03:00 IST 16 Dec deploys it. Om to fix GitHub billing for later releases. — waits on PC build and upload; Om fixes GitHub billing
 16. Production per project (Om 14-15 Dec, build yes): plan docs/plans/production-per-project.md written (live yes/no field, migration keeps every guard, mark_live from the person's typed words via hook hash, only a person sets Not live). Parts 1+2 merged to dev d9f553b, pushed 6ab3d24; ships in release 3. 4 choices asked of Om (owner-only Not live, migration all live, one branch, ARCHITECTURE row); built with the recommended answers unless he says otherwise. — waits on plan review
 17. Session-title fix (Om 15 Dec, continuing sessions don't rename themselves) merged to dev 4bee5ee and pushed (dev a2d5700, pre-push check passed, check:owners ok) after 4 review rounds (npm run check ok; flow-pickup 70, hook-identity 22, flow-hooks 28, sessions-state 37, leak-audit 283; worker 586). Ships in release 3: server first, then the signed worker. After it is live: check one desktop session's title; /clear retry assumption not verified. — waits on release 3 (Om's yes)
-18. Incident (note ed21926006): the workos box was broken into via the CVM Vite dev server (3-14 Dec); treat every Work OS secret on it as stolen (/etc/work-os/env, reel.env, Atlas URI, Discord bot, Mailloom pair). Work OS moves to Akash's general_server_v2 with every secret rotated; no new release to the old box. Worker signing key was never on the box (DPAPI on Om's PC + Bitwarden). — waits on Om's go and Akash's new server
+18. Incident (note ed21926006): the workos box was broken into via the CVM Vite dev server (3-14 Dec); treat every Work OS secret on it as stolen (/etc/work-os/env, reel.env, Atlas URI, Discord bot, Mailloom pair). Om, Akash and the ops session handle the move and rotation (Om 16 Dec: "we are handling everything else"); the lead does not. No release 3 until they say where it goes. Worker signing key was never on the box (DPAPI on Om's PC + Bitwarden). — waits on Om's go and Akash's new server
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -158,4 +158,4 @@ Copy of the Work OS state, version 471. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:6d5a89bdd1352b749b6791520359783244abcc56 -->
+<!-- work-os-copy sha1:ad9d38020b2844c7ef3eca0b1e0368beae6efd1a -->
