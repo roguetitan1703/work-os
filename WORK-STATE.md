@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 432. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 433. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -24,7 +24,7 @@ Copy of the Work OS state, version 432. WORK-STATE.md is a copy of the State, wr
 16. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
 17. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
 18. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
-19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1-S4 released (46f028b). S5-S10 merged on dev; S8 final rounds merged 5e8037b (review: change, then merge). Next: npm run check and push dev, then release 2 (merge dev into master) and the one prod backfill run (docs/ops/hosting.md S6). — waits on Om's yes for release 2 (asked in chat 15 Dec)
+19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1-S4 released (46f028b). S5-S10 merged on dev; S8 final rounds merged 5e8037b (review: change, then merge). Dev pushed 96c8cdf (npm run check passed). Next: release 2 (merge dev into master) and the one prod backfill run (docs/ops/hosting.md S6). — waits on Om's yes for release 2 (asked in chat 15 Dec)
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -154,4 +154,4 @@ Copy of the Work OS state, version 432. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:8fbf7074c4848f33a1b70e32077775a5e23f3be0 -->
+<!-- work-os-copy sha1:570adc95588caf402b3743efe151935067bc6503 -->
