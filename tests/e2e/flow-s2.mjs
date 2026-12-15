@@ -90,15 +90,16 @@ try {
   check('S2: promote_later makes a task in the project and removes the line', r.saved && r.promotedToTasks?.length === 1 && !!task && r.state.later.length === 0, JSON.stringify(r).slice(0, 300));
 
   // Where
-  r = await must(cc, 'save_state', { project: NAME, ops: [{ op: 'set_where', machine: 'laptop', branch: 'builder-b', head: 'abc1234', dirty: true }, { op: 'set_where', machine: 'desktop', branch: 'main' }] });
-  r = await withState(cc, r);
-  check('S2: set_where is kept per machine', r.state.where.laptop?.branch === 'builder-b' && r.state.where.laptop.dirty === true && r.state.where.desktop?.branch === 'main', JSON.stringify(r.state.where));
+  const wr = await must(cc, 'save_state', { project: NAME, ops: [{ op: 'set_where', machine: 'laptop', branch: 'builder-b', head: 'abc1234', dirty: true }, { op: 'set_where', machine: 'desktop', branch: 'main' }] });
+  r = await withState(cc, wr);
+  // Groundwork S6: Where is keyed by the session's own computer, never a typed machine. This key has no session and no computer, so nothing is written (with a note).
+  check('S2: a typed set_where machine is not used as the key (no session computer: nothing written, and a note says so)', !r.state.where.laptop && !r.state.where.desktop && Object.keys(r.state.where).length === 0 && /not written/.test(wr.note ?? ''), JSON.stringify([r.state.where, wr.note]));
 
   // The repo copy
   const copyNow = await must(cc, 'get_state', { project: NAME, copy: true });
   check('S2: the copy (get_state copy:true) is headed with the version it came from', copyNow.markdown.startsWith(`Copy of the Work OS state, version ${r.version}.`), copyNow.markdown.slice(0, 120));
   check('S2: the markdown has Now, Next and Later; Where is not in it, and Decisions only when the repo is known private (H4)', ['## Now', '## Next', '## Later'].every(h => copyNow.markdown.includes(h)) && !copyNow.markdown.includes('## Where') && !copyNow.markdown.includes('## Decisions'), copyNow.markdown);
-  check('S2: Where is still in the State itself after the repo copy drops it', !!r.state.where.laptop, JSON.stringify(r.state.where));
+  check('S2: Where is still in the State itself after the repo copy drops it', !!r.state.where && !copyNow.markdown.includes('laptop'), JSON.stringify(r.state.where));
   check('S2: the copy\'s Now line has no holder (Lanes)', copyNow.markdown.includes('\n## Now\n- Build the brief\n') && !copyNow.markdown.includes('S2 lead'), copyNow.markdown.slice(0, 300));
 
   // Import, once

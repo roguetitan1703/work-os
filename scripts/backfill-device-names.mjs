@@ -12,13 +12,13 @@
 //      other rows are left and counted as unmapped;
 //   3. State where keys (the entry's `by` is the person), quiet folders and code locations (`by` is the person; none: left) move from a hostname to the device
 //      name only when the host maps to exactly one of that person's devices (a device's own name first, as pickDevice does); a host two of them have is
-//      ambiguous and left. A where key that already exists under the device name: the newer `at` wins. Slots are not rewritten.
+//      ambiguous and left. A where key that already exists under the device name: the newer `at` wins, unless the entries have different `by` (device names are unique per owner only): then all are left and counted as a collision. A where key made by machineKey from a dotted hostname (Oms-MacBook_local) also matches the host. Slots are not rewritten.
 // A second --apply finds nothing to do.
 // Every write names the old value it read, so a live write between the read and the update is never overwritten: that document is skipped, counted
 // ("changed meanwhile") and the next run takes it. Run it when no slot is held (docs/ops/hosting.md): a slot is keyed by the machine a row names.
 // Node 22.18 or newer runs the pure rules module as it is; older: node --experimental-strip-types scripts/backfill-device-names.mjs ...
 import { MongoClient } from 'mongodb';
-import { cleanMachine, codeLocationKey, machineKey, pickDevice } from '../lib/data/machine-match.ts';
+import { HOST_OK, MAX_HOSTS, cleanMachine, codeLocationKey, machineKey, pickDevice } from '../lib/data/machine-match.ts';
 
 const args = process.argv.slice(2);
 const die = msg => {
@@ -46,9 +46,7 @@ const uri =
 if (!uri) die('MONGODB_URI is not set.');
 const hostOfUri = u => u.replace(/\/\/[^@]*@/, '//<credentials>@').replace(/\?.*$/, '');
 
-// The rules are the app's own (lib/data/machine-match.ts, no imports). HOST_OK and MAX_HOSTS are app/api/agent/start/route.ts.
-const HOST_OK = /^[a-z0-9._-]{1,40}$/;
-const MAX_HOSTS = 10;
+// The rules are the app's own (lib/data/machine-match.ts, no imports; HOST_OK and MAX_HOSTS too).
 const t = d => (d ? new Date(d).getTime() : 0);
 
 const client = new MongoClient(uri);
@@ -131,8 +129,14 @@ try {
     // A device whose name cleans to nothing is never a target (an empty name is never written). Ambiguous hosts are counted once per person and host.
     const ambiguousHosts = new Set();
     const emptyNamed = new Set();
-    const target = (userId, reported) => {
-      const { device, ambiguous } = pickDevice(mineOf(userId), reported, userId);
+    // asKey: the reported name is a where key, which setWhere made with machineKey ("Oms-MacBook.local" became "Oms-MacBook_local"), so a host whose machineKey equals it also matches.
+    const target = (userId, reported, asKey = false) => {
+      let { device, ambiguous } = pickDevice(mineOf(userId), reported, userId);
+      if (asKey && !device && !ambiguous) {
+        const hit = mineOf(userId).filter(d => d.hosts.some(h => machineKey(h).toLowerCase() === reported.toLowerCase()));
+        if (hit.length === 1) device = hit[0];
+        else if (hit.length > 1) ambiguous = true;
+      }
       if (ambiguous) ambiguousHosts.add(`${userId}|${cleanMachine(reported)}`);
       if (device && !cleanMachine(device.name)) {
         emptyNamed.add(device._id);
@@ -149,7 +153,7 @@ try {
           bump('whereLeftNoPerson');
           continue;
         }
-        const { device, ambiguous } = target(w.by, key);
+        const { device, ambiguous } = target(w.by, key, true);
         if (ambiguous) {
           bump('whereAmbiguousLeft');
           continue;
@@ -170,6 +174,12 @@ try {
       const unset = {};
       const expect = {}; // the old values the update must still find
       for (const [to, list] of moves) {
+        // device names are unique per owner only: another person's entry under the name, or moving there, is not this person's to merge. Leave them all.
+        const bys = new Set([...(Object.hasOwn(cur, to) ? [cur[to]?.by] : []), ...list.map(m => m.w.by)]);
+        if (bys.size > 1) {
+          bump('whereCollision');
+          continue;
+        }
         let winner = Object.hasOwn(cur, to) ? { key: to, w: cur[to] } : null; // an entry already under the name wins a tie
         expect[`where.${to}`] = winner ? winner.w : { $exists: false };
         for (const m of list) {
@@ -183,8 +193,12 @@ try {
         }
         if (winner.key !== to) set[`where.${to}`] = winner.w;
       }
+      if (!Object.keys(unset).length) continue; // every group collided
       // test hook (tests/e2e/backfill.mjs): wait before one State's update so a test can write to it between the read and the update; only on a database named workos_e2e*
-      if (process.env.BACKFILL_E2E_PAUSE_STATE === st._id && source.startsWith('workos_e2e')) await new Promise(r => setTimeout(r, 2500));
+      if (process.env.BACKFILL_E2E_PAUSE_STATE === st._id && source.startsWith('workos_e2e')) {
+        console.log(`PAUSING ${st._id}`);
+        await new Promise(r => setTimeout(r, 2500));
+      }
       if (APPLY) {
         const r = await C.states.updateOne({ _id: st._id, ...expect }, { ...(Object.keys(set).length ? { $set: set } : {}), $unset: unset });
         if (!r.matchedCount) bump('changedMeanwhile');
@@ -278,7 +292,7 @@ try {
     console.log(`  hosts: ${g('hostsAdded')} added to ${g('devicesGainingHosts')} devices; ${g('hostsDropped') + g('hostsOverCap')} not added (cap ${MAX_HOSTS})`);
     const presenceNamed = await C.presence.countDocuments({ orgId, machineName: { $exists: true } });
     console.log(`  presence rows: ${g('presenceMapped')} mapped to their device; ${g('presenceUnmappedLeft')} unmapped, left; ${presenceNamed} already named`);
-    console.log(`  where keys: ${g('whereMoved')} moved (${g('whereNewerKept')} where the newer was already under the name); ${g('whereAmbiguousLeft')} ambiguous, ${g('whereUnmappedLeft')} unmapped, left; ${g('whereAlreadyNamed')} already named`);
+    console.log(`  where keys: ${g('whereMoved')} moved (${g('whereNewerKept')} where the newer was already under the name); ${g('whereAmbiguousLeft')} ambiguous, ${g('whereUnmappedLeft')} unmapped, left; ${g('whereAlreadyNamed')} already named; ${g('whereCollision')} collision (another person's entry under the same name: all left)`);
     console.log(`  quiet folders: ${g('quietMoved')} moved; ${g('quietAmbiguousLeft')} ambiguous, ${g('quietUnmappedLeft')} unmapped, left; ${g('quietAlreadyNamed')} already named`);
     console.log(`  code locations: ${g('codeMoved')} moved; ${g('codeAmbiguousLeft')} ambiguous, ${g('codeUnmappedLeft')} unmapped, ${g('codeLeftNoPerson')} with no person, left; ${g('codeAlreadyNamed')} already named`);
     console.log(`  ambiguous hosts: ${g('ambiguousHosts')} (a hostname that matches several of one person's devices: left, never guessed; name the device for it); ${g('emptyNameLeft')} device names that clean to nothing, left`);

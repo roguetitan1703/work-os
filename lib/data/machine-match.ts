@@ -3,6 +3,10 @@
 
 export type NamedDevice = { _id: string; name: string; ownerId?: string; hosts?: string[] };
 
+/** What a hostname the hook reports must look like to be kept as a device's alias, and how many aliases a device keeps (app/api/agent/start/route.ts, scripts/backfill-device-names.mjs). */
+export const HOST_OK = /^[a-z0-9._-]{1,40}$/;
+export const MAX_HOSTS = 10;
+
 /** A computer's name as the hook sends it, for comparing: lowercase, anything but a-z 0-9 . _ - becomes a dash, at most 40. */
 export function cleanMachine(input: string | null | undefined): string {
   return (input ?? '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);

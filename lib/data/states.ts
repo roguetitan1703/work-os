@@ -12,7 +12,9 @@ import { InputError, NotFoundError } from './errors';
 import { placeIn, resolveProject } from './projects';
 import { decisionsInCopy } from './repo-visibility';
 import { memberNames } from '../people';
-import { machineKey } from './machine-match';
+import { cleanMachine, machineKey } from './machine-match';
+import { resolveMachine } from './presence';
+import { factsOf } from '../session/start-args';
 import { completeTask, createTask, getTask, logChange } from './tasks';
 import type { Priority } from '../types';
 
@@ -73,7 +75,8 @@ export const StateOpSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('archive_line'), id: lineId, find: findText, why: z.string().trim().max(200).optional() }),
   z.object({
     op: z.literal('set_where'),
-    machine: z.string().trim().min(1).max(40),
+    // Ignored (Groundwork S6): the key is this session's own computer, from the server's facts. Still accepted so an older caller's op is not refused.
+    machine: z.string().trim().max(40).optional(),
     branch: z.string().trim().max(200).optional(),
     head: z.string().trim().max(80).optional(),
     dirty: z.boolean().optional(),
@@ -195,6 +198,15 @@ class ConflictAbort extends Error {
   }
 }
 
+const WHERE_IGNORED = "set_where's machine is ignored: Where is kept under this session's own computer.";
+const WHERE_SKIPPED = "set_where was not written: Work OS does not know this session's computer.";
+
+/** The Work OS name of the computer this call's session runs on (its record's device, else the hook's facts), or null when Work OS does not know it. A typed value is never read. */
+async function sessionDeviceName(s: Scope): Promise<string | null> {
+  const { machine } = await factsOf(s, { userId: s.userId, agent: 'claude-code', session: requestContext().sid }, {}, { want: ['machine'] });
+  return machine ? ((await resolveMachine(s, machine)).machineName ?? null) : null;
+}
+
 export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o: { baseVersion?: number; actor: Actor; via: Via; msg?: { id: string; author: string; word: string } }): Promise<SaveResult> {
   const ops = StateOpsSchema.parse(rawOps);
   // Refs of Next lines finished by this call: their tasks finish after the transaction (the line is gone already, so there is no loop back).
@@ -247,6 +259,7 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
     const src = rc.src ? me : undefined;
     const stamp = { by, ...(src ? { src } : {}) };
     const notes: string[] = [];
+    let whereName: string | null | undefined; // this session's computer, read once and only when a set_where needs it
     // ── Lanes: holds. Presence rows are read once, only when an op needs them.
     const st0 = cur;
     const rows = new Map<string, Promise<PresenceDoc | null>>();
@@ -595,9 +608,17 @@ export async function saveState(s: Scope, projectKey: string, rawOps: unknown, o
           dropped.push(l.text);
           break;
         }
-        case 'set_where':
-          where[`where.${machineKey(op.machine)}`] = { ...(op.branch ? { branch: op.branch } : {}), ...(op.head ? { head: op.head } : {}), ...(op.dirty !== undefined ? { dirty: op.dirty } : {}), ...(op.worktrees ? { worktrees: op.worktrees } : {}), at: now, by };
+        case 'set_where': {
+          // The key is the name of this session's own computer (its record's device, else the hook's facts), never a typed value (Groundwork S6, like start_work in S5).
+          if (whereName === undefined) whereName = await sessionDeviceName(s);
+          if (!whereName) {
+            if (!notes.includes(WHERE_SKIPPED)) notes.push(WHERE_SKIPPED);
+            break;
+          }
+          if (op.machine && cleanMachine(op.machine) !== cleanMachine(whereName) && !notes.includes(WHERE_IGNORED)) notes.push(WHERE_IGNORED);
+          where[`where.${machineKey(whereName)}`] = { ...(op.branch ? { branch: op.branch } : {}), ...(op.head ? { head: op.head } : {}), ...(op.dirty !== undefined ? { dirty: op.dirty } : {}), ...(op.worktrees ? { worktrees: op.worktrees } : {}), at: now, by };
           break;
+        }
       }
     }
     if (next.length > LIMITS.next) throw new InputError(`Next would hold ${next.length} lines (max ${LIMITS.next}): finish or drop some first.`);
