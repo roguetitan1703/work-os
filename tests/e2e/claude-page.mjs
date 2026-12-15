@@ -1,12 +1,26 @@
 // UI checks for the Claude area (/claude: Now, Workers, Set up) and the Start Claude flow.
 // Seeds itself (device/folder/session docs inserted directly; no worker). Seed profile: none.
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { mcpH } from './flow-lib.mjs';
 import { check, db, rawDb, mcp, MCP, B, PW, SP, ME, launch, finish, fillLogin, pick, api, mkDevice } from './lib.mjs';
 
 const browser = await launch();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const wait = async (fn, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn().catch(() => false); if (v) return v; await sleep(150); } return false; };
+// A server action called directly (as a tab's own click would, without the page's buttons): the server's refusal, not the page's.
+const MANIFEST = JSON.parse(fs.readFileSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), '.next/server/server-reference-manifest.json'), 'utf8')).node;
+const actionOf = (name, file) => {
+  for (const [id, e] of Object.entries(MANIFEST)) {
+    const ws = e.exportedName ? [e] : Object.values(e.workers);
+    if (!ws.some(w => w.exportedName === name && file.test(w.filename))) continue;
+    const page = Object.keys(e.workers).find(x => !x.includes('[')) ?? Object.keys(e.workers)[0];
+    return { id, url: '/' + page.replace(/^app\//, '').replace(/\/page$/, '').split('/').filter(x => !/^\(.*\)$/.test(x)).join('/') };
+  }
+  return null;
+};
 const sha = s => createHash('sha256').update(s).digest('hex');
 const WHY = 'Fixture item for the Claude area check on the throwaway app, used by the Playwright run so rows exist.';
 const DONE = 'The Playwright check sees this row in the queue.';
@@ -220,6 +234,15 @@ async function suite(vp) {
   };
   await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: staleItem } } });
   await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  // A direct Resume click on the server action: { ok, text }.
+  const resumeDirect = async (projectId, sessionId) => {
+    const a = actionOf('resumeSessionAction', /launcher-actions\.ts$/);
+    if (!a) return { ok: false, text: 'resumeSessionAction not in the build' };
+    const cookie = (await ctx.cookies()).map(c => `${c.name}=${c.value}`).join('; ');
+    const r = await fetch(B + a.url, { method: 'POST', redirect: 'manual', headers: { cookie, origin: B, 'next-action': a.id, 'content-type': 'text/plain;charset=UTF-8', accept: 'text/x-component' }, body: JSON.stringify([projectId, sessionId]) });
+    const text = await r.text();
+    return { ok: /"ok":true/.test(text), text };
+  };
   const curRow = p.locator(`[data-session-row="${D1}:${sRun}"]`);
   check(T('current list says it does not run: Resume is offered'), (await curRow.locator('[data-session-action="resume"]').count()) === 1, await curRow.innerText().catch(() => 'no row'));
   await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem } } });
@@ -264,7 +287,21 @@ async function suite(vp) {
   await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
   sh2 = await stopSheet(HOOK2);
   check(T('stale list, hook row ended, list says running: Stop, no Resume, no Remove'), sh2.resume === 0 && sh2.stop === 1 && sh2.remove === 0, JSON.stringify(sh2));
+  // S8 follow-up 1: the same hook row (off by silence, list stale), asked directly: the server refuses as the page does (one owner answer).
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'dead', updatedAt: new Date(Date.now() - 20 * 60_000) } });
+  await db.collection('presence').updateOne({ _id: HOOK2 }, { $set: { lastSeen: long, activity: { state: 'idle', at: long } }, $unset: { endedAt: '' } });
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem } } });
+  const dr1 = await resumeDirect(A, sRun);
+  check(T('stale list, hook row off by silence: a direct Resume is refused by the server too (no job)'), !dr1.ok && (await db.collection('workerJobs').countDocuments({ sessionId: sRun, kind: 'resume' })) === 0, dr1.text.slice(0, 200));
   await db.collection('presence').deleteOne({ _id: HOOK2 });
+  // S8 follow-up 1: a listed item the computer has no word on (unknown), transcript written a minute ago, current list: the page reads Working, and a direct Resume is refused.
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: [{ ...staleItem[0], lastActiveAt: new Date(Date.now() - 60_000), running: false, unknown: true }] } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  const unkRow = p.locator(`[data-session-row="${D1}:${sRun}"]`);
+  const dr2 = await resumeDirect(A, sRun);
+  check(T('an unknown item on a current list with a 1-minute-old transcript reads Working, has no Resume, and a direct Resume is refused'), (await unkRow.getAttribute('data-state')) === 'working' && (await unkRow.locator('[data-session-action="resume"]').count()) === 0 && !dr2.ok && (await db.collection('workerJobs').countDocuments({ sessionId: sRun, kind: 'resume' })) === 0, JSON.stringify([await unkRow.getAttribute('data-state'), dr2.text.slice(0, 160)]));
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'running', updatedAt: new Date() } });
+  await db.collection('workerJobs').deleteMany({ sessionId: sRun });
   // M1 (lead ruling): a listed item the computer has no word on (`unknown`), transcript written 30 seconds ago, current list: Working.
   const sUnk = 'unk-' + randomUUID();
   await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: [{ sessionId: sUnk, folder: 'alpha', title: 'Outside run', lastActiveAt: new Date(Date.now() - 30_000), subagentsActive: 0, startedByWorkOs: false, running: true, unknown: true }] } } });
