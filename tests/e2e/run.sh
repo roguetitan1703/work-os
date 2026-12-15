@@ -93,6 +93,7 @@ holdings-fixes|holdings-fixes.mjs|none|plain
 surfaces-replay|surfaces-replay.mjs|none|plain
 event-timing|event-timing.mjs|none|plain
 state-replay|state-replay.mjs|none|plain
+dispatch-clear-replay|dispatch-clear-replay.mjs|none|plain
 worker-process|worker-process.mjs|none|plain
 hook-identity|hook-identity.mjs|none|plain
 unfiled-roster|unfiled-roster.mjs|none|plain

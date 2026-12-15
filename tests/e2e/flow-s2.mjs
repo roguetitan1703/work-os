@@ -2,7 +2,7 @@
 // import_state parses a WORK-STATE.md, an MCP write to an Orders note is refused for every key, lines by others are
 // labelled, a project made private takes its State along; and the State card and the Orders switch in the app.
 // Seed profile: none.
-import { ME, MCP, B, check, finish, launch, login, makeUser, mkKey, rawDb, pick } from './lib.mjs';
+import { ME, MCP, B, check, finish, launch, login, makeUser, mkDevice, mkKey, rawDb, pick } from './lib.mjs';
 import { markOrders, mcpH, must } from './flow-lib.mjs';
 
 const NAME = 'Flow State';
@@ -90,15 +90,23 @@ try {
   check('S2: promote_later makes a task in the project and removes the line', r.saved && r.promotedToTasks?.length === 1 && !!task && r.state.later.length === 0, JSON.stringify(r).slice(0, 300));
 
   // Where
-  r = await must(cc, 'save_state', { project: NAME, ops: [{ op: 'set_where', machine: 'laptop', branch: 'builder-b', head: 'abc1234', dirty: true }, { op: 'set_where', machine: 'desktop', branch: 'main' }] });
-  r = await withState(cc, r);
-  check('S2: set_where is kept per machine', r.state.where.laptop?.branch === 'builder-b' && r.state.where.laptop.dirty === true && r.state.where.desktop?.branch === 'main', JSON.stringify(r.state.where));
+  // Groundwork S6: Where is keyed by the session's own computer (here the hook's facts name a device of the test person), never a typed machine.
+  await mkDevice('S2-PC');
+  const HOOK = { 'x-work-os-hook': '7', 'x-work-os-host': 's2-pc' };
+  const wr = await must(cc, 'save_state', { project: NAME, ops: [{ op: 'set_where', machine: 'laptop', branch: 'builder-a', head: 'aaa1111', dirty: false }, { op: 'set_where', machine: 'desktop', branch: 'builder-b', head: 'abc1234', dirty: true }] }, HOOK);
+  r = await withState(cc, wr);
+  check('S2: set_where keys by the session\'s computer (S2-PC holds the last op\'s branch, head and dirty; no laptop or desktop key)', !r.state.where.laptop && !r.state.where.desktop && Object.keys(r.state.where).join() === 'S2-PC' && r.state.where['S2-PC'].branch === 'builder-b' && r.state.where['S2-PC'].head === 'abc1234' && r.state.where['S2-PC'].dirty === true && /is ignored/.test(wr.note ?? ''), JSON.stringify([r.state.where, wr.note]));
+  // No computer known (no hook facts): nothing is written and a note says so.
+  const wr2 = await must(cc, 'save_state', { project: NAME, ops: [{ op: 'set_where', machine: 'laptop', branch: 'x' }] });
+  const r2 = await withState(cc, wr2);
+  check('S2: a set_where with no known computer writes nothing and says so', !r2.state.where.laptop && Object.keys(r2.state.where).join() === 'S2-PC' && r2.state.where['S2-PC'].branch === 'builder-b' && /not written/.test(wr2.note ?? ''), JSON.stringify([r2.state.where, wr2.note]));
+  r = r2;
 
   // The repo copy
   const copyNow = await must(cc, 'get_state', { project: NAME, copy: true });
   check('S2: the copy (get_state copy:true) is headed with the version it came from', copyNow.markdown.startsWith(`Copy of the Work OS state, version ${r.version}.`), copyNow.markdown.slice(0, 120));
   check('S2: the markdown has Now, Next and Later; Where is not in it, and Decisions only when the repo is known private (H4)', ['## Now', '## Next', '## Later'].every(h => copyNow.markdown.includes(h)) && !copyNow.markdown.includes('## Where') && !copyNow.markdown.includes('## Decisions'), copyNow.markdown);
-  check('S2: Where is still in the State itself after the repo copy drops it', !!r.state.where.laptop, JSON.stringify(r.state.where));
+  check('S2: Where is still in the State itself after the repo copy drops it', !!r.state.where['S2-PC'] && !copyNow.markdown.includes('S2-PC'), JSON.stringify(r.state.where));
   check('S2: the copy\'s Now line has no holder (Lanes)', copyNow.markdown.includes('\n## Now\n- Build the brief\n') && !copyNow.markdown.includes('S2 lead'), copyNow.markdown.slice(0, 300));
 
   // Import, once

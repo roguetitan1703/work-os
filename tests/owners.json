@@ -265,7 +265,6 @@
       "lib/session-move.ts": 1
     },
     "alive": {
-      "lib/data/dispatcher.ts": 2,
       "lib/data/lanes.ts": 1,
       "lib/data/messages.ts": 1,
       "lib/data/need-sessions.ts": 1,

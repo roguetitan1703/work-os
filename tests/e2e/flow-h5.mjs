@@ -1,7 +1,7 @@
 // H5 end_work and list_sessions (docs/flows/agent-system.md 5.5, 16.5, 16.6): the State is saved first (made when missing),
 // a session's slots, task and row are freed, one friction line goes into the feed, and an optional capped handover note
 // is shown first to the next session of the same person (any tool), once. Seed profile: none.
-import { ME, check, finish, makeUser, mkKey, rawDb } from './lib.mjs';
+import { ME, check, finish, makeUser, mkDevice, mkKey, rawDb } from './lib.mjs';
 import { mcpH, must } from './flow-lib.mjs';
 
 const P = 'H5 Alpha';
@@ -20,13 +20,14 @@ try {
   const chat = await mkKey({ agent: 'claude', name: 'H5 chat' });
   const kT = await mkKey({ agent: 'claude-code', userId: T.userId, name: 'Tess cc' });
   const kX = await mkKey({ agent: 'claude-code', userId: X.userId, orgId: X.orgId, name: 'Xavier cc' });
+  const h5dev = await mkDevice('h5box'); // the test person's computer: end_work's set_where is keyed by the session's own computer (Groundwork S6)
   await must(cc, 'add_project', { name: P, visibility: 'org' });
   await must(cc, 'add_project', { name: Q, visibility: 'private' });
   // Groundwork S5: a start_work with no hook header ignores the machine it types, so the row of a session that names a computer gets it written directly, as a hook's start would have written it
   // (end_work's automatic Where reads the row). The session sends no hook header, so no hook protocol lands on the row (the rows stay judged by their calls).
   const start = async (key, sess, extra = {}) => {
     const r = await must(key, 'start_work', { project: P, session: sess, ...extra }, hdr(sess));
-    if (extra.machine) await rawDb.collection('presence').updateMany({ session: sess }, { $set: { machine: extra.machine } });
+    if (extra.machine) await rawDb.collection('presence').updateMany({ session: sess }, { $set: { machine: extra.machine === 'h5box' ? h5dev.id : extra.machine, ...(extra.machine === 'h5box' ? { machineName: 'h5box' } : {}) } });
     return r;
   };
   const state = () => must(cc, 'get_state', { project: P });
@@ -60,7 +61,7 @@ try {
   const need = await must(cc, 'ask', { project: P, to: 'me', kind: 'decide', ask: 'H5 ship tonight or Monday?', options: [{ label: 'tonight', means: 'ship now' }, { label: 'Monday', means: 'wait' }], session: 'h5s3' }, hdr('h5s3'));
   const wBefore = (await rawDb.collection('presence').findOne({ session: 'h5s3' })).writesSinceSave;
   const handoverIn = { step: 'flow-h5 cases 1-8 pass; next: write the rest', in_flight: ['Sonnet agent "hook tests" on builder-b'], tried: ['marking pick-up on read_note: dropped'], rules: ['Om 19 Nov: questions go to me in chat'], check: ['tests/e2e/run.sh flow-h5'] };
-  const ended = await must(cc, 'end_work', { project: P, state: [{ op: 'set_where', machine: 'h5box', branch: 'builder-b', head: '4c1e9a0' }], friction: 'save answer still long', handover: handoverIn, session: 'h5s3' }, hdr('h5s3'));
+  const ended = await must(cc, 'end_work', { project: P, state: [{ op: 'set_where', machine: 'h5box', branch: 'builder-b', head: '4c1e9a0' }], friction: 'save answer still long', handover: handoverIn, session: 'h5s3' }, { ...hdr('h5s3'), 'x-work-os-hook': '7', 'x-work-os-host': 'h5box' });
   const hid = ended.handover?.id;
   check('H5 handover: the answer has the id, title, url, for, the pick-up line and the chat line', !!hid && ended.handover.title === 'Handover: H5 builder B' && ended.handover.for === 'me' && ended.handover.pickUp === `/transfer pick up ${hid}` && ended.handover.chat === `Continue from Work OS handover ${hid}` && ended.handover.url.endsWith(`/notes/${hid}`), JSON.stringify(ended));
   const note = await noteOf(hid);
@@ -147,6 +148,13 @@ try {
   const anyone = await must(cc, 'end_work', { project: P, state: [{ op: 'set_where', machine: 'h5box', branch: 'main' }], friction: 'for anyone', handover: { step: 'Whoever is next', for: 'anyone', title: 'Handover: for anyone' }, session: 'h5s2' }, hdr('h5s2'));
   const tAny = await start(kT, 'h5tess2');
   check('H5 for: "anyone" reaches a teammate\'s fresh session', tAny.handover?.some(h => h.id === anyone.handover.id), JSON.stringify(tAny.handover));
+
+  // end_work's State Where line is found under the session's device name (the hook header), not under the row's stale machineName
+  await start(cc, 'h5stale', { machine: 'h5box' });
+  await rawDb.collection('presence').updateMany({ session: 'h5stale' }, { $set: { machineName: 'h5old' } });
+  const staleEnd = await must(cc, 'end_work', { project: P, state: [{ op: 'set_where', machine: 'h5old', branch: 'stale-row-branch', head: 'dead123' }], friction: 'stale row name', handover: { step: 'where lookup probe', title: 'Handover: stale row' }, session: 'h5stale' }, { ...hdr('h5stale'), 'x-work-os-hook': '7', 'x-work-os-host': 'h5box' });
+  const staleNote = await noteOf(staleEnd.handover?.id);
+  check('H5 where: the handover finds the State Where under the device name even when the row names a stale machine', /State Where: branch stale-row-branch, head dead123/.test(staleNote?.body ?? ''), staleNote?.body);
 
   // ── 9. list_sessions: gone after end_work, working after a new start_work; nobody else's sessions
   const ls = async (key, args = {}) => must(key, 'list_sessions', args);

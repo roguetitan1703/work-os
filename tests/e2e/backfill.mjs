@@ -18,9 +18,10 @@ const runRaw = args => execFileSync(process.execPath, ['scripts/backfill-device-
 const run = (...a) => execFileSync(process.execPath, ['scripts/backfill-device-names.mjs', '--db', DBNAME, '--org', org, ...a], { env: { ...process.env }, cwd: new URL('../..', import.meta.url), encoding: 'utf8' });
 
 try {
-  await rawDb.collection('devices').insertMany([d('bf-a', 'Victus-Knight', me), d('bf-b', 'Laptop', me), d('bf-c', 'Desk', me), d('bf-o', 'Other-PC', OTHER), d('bf-e', '!!!', me)]);
+  await rawDb.collection('devices').insertMany([d('bf-a', 'Victus-Knight', me), d('bf-b', 'Laptop', me), d('bf-c', 'Desk', me), d('bf-o', 'Other-PC', OTHER), d('bf-e', '!!!', me), d('bf-d', 'Dotty', me), d('bf-m1', 'Twin', me), d('bf-m2', 'Twin', OTHER)]);
   await rawDb.collection('agentIdentities').insertMany([
     rec('bf-r1', me, 'bf-a', 'VICTUS', 3000), rec('bf-r2', me, 'bf-b', 'shared', 2000), rec('bf-r3', me, 'bf-c', 'shared', 1000), rec('bf-r4', OTHER, 'bf-o', 'VICTUS', 500), rec('bf-r5', me, 'bf-e', 'emptybox', 400),
+    rec('bf-r6', me, 'bf-d', 'Oms-MacBook.local', 300), rec('bf-r7', me, 'bf-m1', 'twinbox', 200), rec('bf-r8', OTHER, 'bf-m2', 'twinbox2', 100),
   ]);
   await rawDb.collection('presence').insertMany([
     pres('bf-p1', me, 'bf-r1', 'VICTUS'), pres('bf-p2', me, 'bf-r2', 'shared'), pres('bf-p3', me, 'bf-none', 'OLDBOX'), pres('bf-p4', OTHER, 'bf-r4', 'VICTUS'), pres('bf-p5', THIRD, 'bf-zzz', 'VICTUS'), pres('bf-p6', me, 'bf-r5', 'emptybox'),
@@ -35,6 +36,13 @@ try {
     { _id: 'bf-s5', orgId: org, projectId: 'bf-s5', where: { VICTUS: w(me, '2021-01-01', 'upper'), victus: w(me, '2023-01-01', 'lower-newest'), 'Victus-Knight': w(me, '2022-01-01', 'existing') } },
     { _id: 'bf-s6', orgId: org, projectId: 'bf-s6', where: { VICTUS: w(me, '2023-01-01', 'upper-newest'), victus: w(me, '2021-01-01', 'lower') } },
     { _id: 'bf-s7', orgId: org, projectId: 'bf-s7', where: { VICTUS: w(me, '2020-01-01', 'a'), victus: w(me, '2021-01-01', 'b'), 'Victus-Knight': w(me, '2024-01-01', 'existing-newest') } },
+    // all newer than the entry already under the name: the newest of the three wins (the old merge kept the first it met)
+    { _id: 'bf-s9', orgId: org, projectId: 'bf-s9', where: { VICTUS: w(me, '2023-01-01', 'nine-2023'), victus: w(me, '2022-01-01', 'nine-2022'), 'Victus-Knight': w(me, '2021-01-01', 'nine-2021') } },
+    // device names are unique per owner only: another person's entry under the name, or two people moving to one name, are all left and counted
+    { _id: 'bf-s10', orgId: org, projectId: 'bf-s10', where: { VICTUS: w(me, '2024-01-01', 'mine'), 'Victus-Knight': w(OTHER, '2023-01-01', 'theirs') } },
+    { _id: 'bf-s11', orgId: org, projectId: 'bf-s11', where: { twinbox: w(me, '2024-01-01', 'twin-me'), twinbox2: w(OTHER, '2024-01-01', 'twin-other') } },
+    // a dotted hostname: setWhere kept it as Oms-MacBook_local, which no host equals
+    { _id: 'bf-s12', orgId: org, projectId: 'bf-s12', where: { 'Oms-MacBook_local': w(me, '2024-01-01', 'dotted') } },
     // a device whose name cleans to nothing is never written
     { _id: 'bf-s8', orgId: org, projectId: 'bf-s8', where: { emptybox: w(me, '2024-01-01', 'empty') } },
   ]);
@@ -49,7 +57,7 @@ try {
   const dry = run();
   check('the dry run changes nothing', (await snap()) === before);
   check('the dry run prints counts and says it is a dry run', /DRY RUN/.test(dry) && /presence rows: 3 mapped/.test(dry) && /unmapped, left/.test(dry), dry);
-  check('the dry run counts the ambiguous hosts and the already named', /ambiguous hosts: 1 /.test(dry) && /\d+ already named/.test(dry) && /1 device names that clean to nothing/.test(dry), dry);
+  check('the dry run counts the ambiguous hosts and the already named', /ambiguous hosts: 1 /.test(dry) && /where keys: [^\n]*; \d+ already named/.test(dry) && /[1-9]\d* collision/.test(dry) && /1 device names that clean to nothing/.test(dry), dry);
   check('the dry run prints no text of any row', !/OLDBOX|c:\/q|third/i.test(dry));
 
   // the real run
@@ -83,6 +91,11 @@ try {
   check('a device whose name cleans to nothing: its where key, quiet folder, code location and presence row are left alone', s8.where.emptybox?.branch === 'empty' && Object.keys(s8.where).length === 1 && q.includes('emptybox:c:/e') && (await p('bf-p6')).machine === 'emptybox' && !(await p('bf-p6')).machineName && !JSON.stringify(await rawDb.collection('settings').findOne({ _id: `quietFolders:${me}` })).includes('!!!'), JSON.stringify([s8.where, q]));
   const code2 = (await rawDb.collection('projects').findOne({ _id: 'bf-proj2' })).code.map(l => `${l.machine}:${l.path}:${l.subdir ?? ''}`).sort().join();
   check('code locations that become equal fold by the same key cleanCodeLocations uses (path compared normalized); a different subdir stays', code2 === 'emptybox:c:/e:,victus-knight:C:/Code/X:,victus-knight:C:/Code/X:api', code2);
+  const s9 = await st('bf-s9'), s10 = await st('bf-s10'), s11 = await st('bf-s11'), s12 = await st('bf-s12');
+  check('all three newer than the entry under the name: the newest wins', Object.keys(s9.where).join() === 'Victus-Knight' && s9.where['Victus-Knight'].branch === 'nine-2023', JSON.stringify(s9.where));
+  check('another person\'s entry under the name: everything is left', s10.where.VICTUS?.branch === 'mine' && s10.where['Victus-Knight']?.branch === 'theirs' && Object.keys(s10.where).length === 2, JSON.stringify(s10.where));
+  check('two people moving to one name: everything is left', s11.where.twinbox?.branch === 'twin-me' && s11.where.twinbox2?.branch === 'twin-other' && !s11.where.Twin, JSON.stringify(s11.where));
+  check('a where key made from a dotted hostname moves to the device name', Object.keys(s12.where).join() === 'Dotty' && s12.where.Dotty.branch === 'dotted', JSON.stringify(s12.where));
   check('slots are not rewritten', (await rawDb.collection('slots').countDocuments({})) === 0);
 
   // a second run finds nothing
@@ -96,9 +109,13 @@ try {
   const child = spawn(process.execPath, ['scripts/backfill-device-names.mjs', '--db', DBNAME, '--org', org, '--apply'], { env: { ...process.env, BACKFILL_E2E_PAUSE_STATE: 'bf-race' }, cwd });
   let raceOut = '';
   child.stdout.on('data', c => (raceOut += c));
-  await new Promise(r => setTimeout(r, 1200));
+  let closed = false;
+  child.on('close', () => { closed = true; });
+  const paused = await new Promise(r => { const t0 = Date.now(); const iv = setInterval(() => { const ok = /PAUSING bf-race/.test(raceOut); if (ok || closed || Date.now() - t0 > 30000) { clearInterval(iv); r(ok); } }, 20); });
+  check('the race test reached the pause marker', paused, raceOut);
+  if (!paused) child.kill();
   await rawDb.collection('states').updateOne({ _id: 'bf-race' }, { $set: { 'where.VICTUS.branch': 'race-live' } });
-  await new Promise(r => child.on('close', r));
+  if (!closed) await new Promise(r => child.on('close', r));
   const race = await st('bf-race');
   check('a live write between the read and the update is kept, and the script says it skipped that State', race.where.VICTUS?.branch === 'race-live' && !race.where['Victus-Knight'] && /changed meanwhile: 1 /.test(raceOut), JSON.stringify(race.where) + raceOut);
   run('--apply');
