@@ -356,18 +356,32 @@ function pushed(name: ScopedName, m: Mode, target: object, prop: string, base: (
   return async (...a: unknown[]) => {
     if (isQuiet()) return run(...a);
     const viewers = pageUsers(m.orgId);
+    // A page whose stream registers while the write runs is not in `viewers`: at commit it is told too (everyone), as its first hello was judged before the commit.
+    const lateViewer = () => [...pageUsers(m.orgId)].some(u => !viewers.has(u));
     if (!viewers.size) {
       // Nobody has a page open: no audience is worked out, but a page that is rendering now and opens its stream later must learn of the write.
+      const alsoClaude0 = name === 'tasks' && touchesClaudeMark(prop, a);
       const res = await run(...a);
-      if (changed(res)) noteWrite(m.orgId);
+      if (changed(res)) {
+        const writer = requestContext().userId ?? m.userId;
+        afterCommit(() => {
+          if (lateViewer()) {
+            hint(m.orgId, EVERYONE, topic, writer);
+            if (alsoClaude0) hint(m.orgId, EVERYONE, 'claude', writer);
+          } else noteWrite(m.orgId);
+        });
+      }
       return res;
     }
     const rule: Rule = RULES[name];
+    let onlyWriter = false; // the audience is the writer alone because every open page is the writer's own: a teammate's page that is still opening is not in it
     const who = new Set<string>();
     const filter = touched(prop, a);
     if (filter !== undefined) {
-      if (m.userId !== null && (rule.kind === 'own' || [...viewers].every(u => u === m.userId))) who.add(m.userId);
-      else {
+      if (m.userId !== null && (rule.kind === 'own' || [...viewers].every(u => u === m.userId))) {
+        who.add(m.userId);
+        onlyWriter = rule.kind !== 'own';
+      } else {
         // One read: the distinct placements of the documents this write is about to touch (through the door's filter).
         const col = target as { aggregate: (p: Document[]) => { toArray: () => Promise<Document[]> } };
         // Shared: EVERYONE, the owner, or (a list) the owner plus the people on it.
@@ -392,12 +406,15 @@ function pushed(name: ScopedName, m: Mode, target: object, prop: string, base: (
     // Worked out before the write: once it has committed, nothing here may throw.
     const alsoClaude = name === 'tasks' && touchesClaudeMark(prop, a);
     const res = await run(...a);
-    if (who.size && changed(res)) {
-      const audience = who.has(EVERYONE) ? EVERYONE : who;
+    if (changed(res)) {
       const writer = requestContext().userId ?? m.userId;
       afterCommit(() => {
+        const audience = who.has(EVERYONE) || lateViewer() ? EVERYONE : who;
+        if (audience !== EVERYONE && !audience.size) return;
         hint(m.orgId, audience, topic, writer);
         if (alsoClaude) hint(m.orgId, audience, 'claude', writer);
+        // The writer's page was the only one open: a teammate's page that has rendered but not opened its stream finds the organization's mark at its hello.
+        if (onlyWriter && audience !== EVERYONE) noteWrite(m.orgId);
       });
     }
     return res;

@@ -61,9 +61,9 @@ export async function identityOf(s: Scope, sid: string): Promise<AgentIdentityDo
 }
 
 /**
- * The session records that hold any of these Claude Code session ids (their ccSessions), for one computer: one query for a
- * batch (the usage ingest), where identityOf answers one id. Only this person's records in this organization, and only those made
- * for `deviceId`: a usage report names its own computer's sessions.
+ * The session records that hold any of these Claude Code session ids (their ccSessions), for one computer or several (`deviceId` is one
+ * id or a list): one query for a batch (the usage ingest, the Claude page's records), where identityOf answers one id. Only this person's
+ * records in this organization, and only those made for those computers.
  */
 export async function identitiesOf(s: Scope, ids: string[], deviceId: string | string[]): Promise<AgentIdentityDoc[]> {
   if (!ids.length) return [];

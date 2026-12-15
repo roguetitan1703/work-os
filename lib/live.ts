@@ -86,12 +86,21 @@ export function register(c: Omit<Conn, 'id'>): (() => void) | null {
 // When a hint last went out (server clock), per organization (a hint for everyone, or any write nobody was listening for) and per person.
 // A page's first stream asks "was there one after my render?" (missedSince); the answer needs no open stream at the time of the hint.
 const SENT_KEEP_MS = 2 * 60 * 60_000;
+// The marks are swept at most once a minute. `?since=` is answered exactly only for a render stamp this recent (an older one always says missed, so probing it
+// reveals nothing about when a write happened). The server compares with a second of slack below the stamp: the page takes its stamp before its reads.
+const SWEEP_MS = 60_000;
+const EXACT_SINCE_MS = 5 * 60_000;
+const SINCE_MARGIN_MS = 1000;
+let lastSweep = 0;
 const START_MS = Date.now() - (typeof process !== 'undefined' && typeof process.uptime === 'function' ? process.uptime() * 1000 : 0);
 const orgSent = (orgId: string) => `o:${orgId}`;
 const userSent = (orgId: string, userId: string) => `p:${orgId}:${userId}`;
 function markSent(keys: string[]): void {
   const now = Date.now();
-  for (const [k, at] of hub.sent) if (now - at > SENT_KEEP_MS) hub.sent.delete(k);
+  if (now - lastSweep > SWEEP_MS) {
+    lastSweep = now;
+    for (const [k, at] of hub.sent) if (now - at > SENT_KEEP_MS) hub.sent.delete(k);
+  }
   for (const k of keys) hub.sent.set(k, now);
 }
 /** A write that nobody had a page open for: no audience was worked out, so every page of the organization may have missed it. */
@@ -100,11 +109,11 @@ export function noteWrite(orgId: string): void {
 }
 /** Did a hint for this person go out at or after `since` (ms, the server's clock when the page was rendered)? Also true when `since` predates the server process or what the hub remembers. */
 export function missedSince(orgId: string, userId: string, since: number): boolean {
-  if (!Number.isFinite(since) || since < Math.max(START_MS, Date.now() - SENT_KEEP_MS)) return true;
-  return [orgSent(orgId), userSent(orgId, userId)].some(k => (hub.sent.get(k) ?? 0) >= since);
+  if (!Number.isFinite(since) || since < Math.max(START_MS, Date.now() - EXACT_SINCE_MS)) return true;
+  return [orgSent(orgId), userSent(orgId, userId)].some(k => (hub.sent.get(k) ?? 0) >= since - SINCE_MARGIN_MS);
 }
 
-/** Who in this organization has a page open. A write does no push work at all when nobody has. */
+/** Who in this organization has a page open. A write with nobody listening works out no audience (it only marks the organization, see noteWrite). */
 export function pageUsers(orgId: string): Set<string> {
   const out = new Set<string>();
   for (const c of hub.conns.values()) if (c.kind === 'page' && c.orgId === orgId) out.add(c.userId);

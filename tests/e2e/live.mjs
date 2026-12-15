@@ -210,6 +210,7 @@ try {
     await sleep(500);
     const h1 = await hello(stamp);
     check('stream hello: a hint sent after the render stamp and before the stream opened: missed is true', h1?.missed === true, JSON.stringify(h1));
+    await sleep(1300); // the server allows a second of slack below a stamp (the page takes it before its reads)
     const h2 = await hello(Date.now());
     check('stream hello: a stamp newer than the last hint: missed is not true', !!h2 && h2.missed !== true, JSON.stringify(h2));
     const h3 = await hello(1);
