@@ -145,7 +145,7 @@ try {
   await rawDb.collection('devices').updateOne({ _id: pc.id }, { $set: { lastSeenAt: new Date(Date.now() - 25 * 60e3) } });
   await quiet();
   check('4c: the worker is quiet 25 minutes but the session still reports through its hooks: left running', (await task4(tC)).claude.state === 'running');
-  await rawDb.collection('presence').updateMany({ ccSession: sC }, { $set: { lastSeen: new Date(Date.now() - 25 * 60e3) } });
+  await rawDb.collection('presence').updateMany({ ccSession: sC }, { $set: { lastSeen: new Date(Date.now() - 40 * 60e3), 'activity.at': new Date(Date.now() - 40 * 60e3) } }); // state() keeps a session alive for 30 quiet minutes (its last event counts too), so "silent" is over 30
   await quiet();
   const c1 = await task4(tC);
   check('4c: computer and session both silent 25 minutes: put back once', c1.claude.state === 'queued' && c1.claude.revived === 1, JSON.stringify(c1.claude));
