@@ -535,7 +535,7 @@ export function productionAskText(f: ProductionAskFacts): string {
   const who = f.mine ? 'their' : `${f.owner}'s`;
   return [
     `Production is not set for ${f.project}.`,
-    ...(f.reach ? [`Until your person says, ${reach} needs your person's yes in chat or ${who} answer to a release Need, as before.`] : []),
+    ...(f.reach ? [`Until your person says, ${reach} need your person's yes in chat or ${who} answer to a release Need, as before.`] : []),
     `Ask them once: is this project live, and which branch is production? Ask them to answer in a sentence that names the branch, for example 'it is live on main'. If they say it is live, call mark_live {branch, quote} while this session is on ${f.project}, with their sentence as quote, exactly as they wrote it (at most 120 characters of their words).`,
     f.mine ? `If it is not live, only they can say so, in the app: ${f.url}?tab=info#code.` : `If it is not live, only ${f.owner} can mark it so, in the app: ${f.url}?tab=info#code.`,
   ].join(' ');

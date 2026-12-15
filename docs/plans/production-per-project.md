@@ -813,7 +813,7 @@ There is a worker release (6.5.5).
   strip-types import keeps working (tests/words-check.mjs:9), and `npm run check:words` scans it. `summary` comes in as a
   string from `productionSummary`, the one maker of that phrase: it is branch and repository names, not Words. The text:
   - First: "Production is not set for <project>."
-  - Only when `reach`: "Until your person says, <reach> needs your person's yes in chat or <owner>'s answer to a release
+  - Only when `reach`: "Until your person says, <reach> need your person's yes in chat or <owner>'s answer to a release
     Need, as before." When `mine`, the end reads "or their answer to a release Need, as before". `<reach>` is "a push to
     <summary> and production commands such as `vercel --prod`" with a remote, or "production commands such as `vercel
     --prod`" without one.

@@ -124,7 +124,7 @@ test('productionAskText: names the project, the reach sentence only for the hook
   assert.match(member, /E2E's answer to a release Need, as before/);
   assert.match(member, /only E2E can mark it so, in the app/);
   const none = docs.productionAskText({ ...askFacts, hasRemote: false, summary: 'main or master on no repository' });
-  assert.match(none, /needs your person's yes in chat or .* production commands such as `vercel --prod`/);
+  assert.match(none, /Until your person says, production commands such as `vercel --prod` need your person's yes in chat or /);
   assert.doesNotMatch(none, /a push to/);
 });
 
