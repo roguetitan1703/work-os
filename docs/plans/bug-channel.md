@@ -24,6 +24,9 @@ runbook note. Each is done by existing tools plus one Orders section, or has no 
 3. Rules text, no code: one Orders section (type prefix Bug/Idea/Question; duplicate = comment on the older task, this
    one Dropped, "Same as #M"; chat = delete_task; unclear = ask with discord_reply and set Blocked; P1 or a bug above Now
    needs Om; the releasing session posts one line after the deploy) plus the discord_reply and reply texts in docs.ts.
+   Build 1 review: every non-slot session's brief says to post one line, so two sessions may both post on one report.
+   The Orders say who answers: the session that holds Now; other sessions tell their person. Change build 1's say text
+   to match.
 4. Screenshot route: `/api/discord/file/<ref>/<n>` fetches the message again and redirects to a fresh link.
 5. Stale close: a daily job closes bug-channel tasks that are Blocked with no new comment for 7 days.
 
