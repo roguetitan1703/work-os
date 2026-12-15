@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ProjectDoc } from '../db';
 import { userActor, type Actor } from '../actors';
 import { memberNames } from '../people';
+import { timezoneOf } from '../profile';
 import { scoped, type Scope } from '../scope';
 import { normalizeRemote } from './code-locations';
 import { InputError, NotFoundError } from './errors';
@@ -102,17 +103,20 @@ export function cleanProduction(input: unknown): { live: 'yes' | 'no'; lists: Pr
   return { live: 'yes', lists: { remotes, branches, targets }, seenAt: i.seenAt, seenCode: i.seenCode };
 }
 
+/** "15 Dec 2026" for a time in a timezone. */
+const dayIn = (d: Date, tz: string): string => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short', year: 'numeric' }).format(d).replace('Sept', 'Sep');
 const firstName = (full: string | undefined): string => (full ?? '').split(/\s+/)[0] ?? '';
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** The page's view of a project: the effective lists, whether it is live, who set it, and who owns it (for the viewer). */
 async function viewOf(s: Scope, p: Prod & Pick<ProjectDoc, 'ownerId' | 'productionBy' | 'productionVia' | 'productionAt' | 'productionQuote'>): Promise<ProductionView> {
-  const names = await memberNames(s.orgId);
+  const [names, tz] = await Promise.all([memberNames(s.orgId), timezoneOf(s)]);
   return {
     ...configOf(p),
     live: liveOf(p),
     via: p.productionVia ?? null,
     at: p.productionAt ? p.productionAt.toISOString() : null,
+    atDay: p.productionAt ? dayIn(p.productionAt, tz) : '',
     quote: p.productionQuote ?? null,
     by: p.productionBy ? firstName(names[p.productionBy]) || null : null,
     byMe: !!p.productionBy && p.productionBy === s.userId,
@@ -141,7 +145,7 @@ export async function setProduction(s: Scope, projectId: string, input: unknown)
   if (!cur) throw new NotFoundError('Project not found');
   const next = cleanProduction(input);
   if (next.seenAt !== (cur.productionAt ? cur.productionAt.toISOString() : null) || !sameList(next.seenCode, codeRemotes(cur))) throw new InputError(STALE);
-  const owner = firstName((await memberNames(s.orgId))[cur.ownerId]);
+  const owner = firstName((await memberNames(s.orgId))[cur.ownerId]) || 'the owner';
   if (cur.ownerId !== s.userId) {
     const state = liveOf(cur);
     if (next.live === 'no') throw new InputError(`Only ${owner} can mark it not live.`);
@@ -159,7 +163,7 @@ export async function setProduction(s: Scope, projectId: string, input: unknown)
   const production: NonNullable<ProjectDoc['production']> = next.lists
     ? { ...next.lists, ...(follows && sameList(next.lists.remotes, codeRemotes(cur)) ? { remotesFromCode: true as const } : {}) }
     : { ...configOf(cur), ...(follows ? { remotesFromCode: true as const } : {}) };
-  const filter = { _id: projectId, live: cur.live ?? { $exists: false }, production: cur.production ?? { $exists: false } };
+  const filter = { _id: projectId, live: cur.live ?? { $exists: false }, production: cur.production ?? { $exists: false }, code: cur.code ?? { $exists: false } };
   const r = await c.projects.updateOne(filter as never, { $set: { live: next.live, production, productionBy: s.userId, productionVia: 'app', productionAt: now, updatedAt: now }, $unset: { productionQuote: '' } });
   if (!r.matchedCount) throw new InputError(STALE);
   const after = { ...cur, live: next.live, production, productionBy: s.userId, productionVia: 'app' as const, productionAt: now, productionQuote: undefined };

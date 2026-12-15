@@ -11,6 +11,8 @@ export type ProductionView = ProductionConfig & {
   via: 'app' | 'chat' | 'migration' | null;
   /** When it was set (ISO), null when never. */
   at: string | null;
+  /** The day it was set in the viewer's timezone ("15 Dec 2026"), made on the server; '' when never. */
+  atDay: string;
   /** The words a person said when a session marked it live; shown in the sheet only. */
   quote: string | null;
   /** First name of the person it was set by (null when unknown). */
@@ -40,13 +42,6 @@ export function productionSummary(v: ProductionConfig & { live: Live }): string 
   return `${b} on ${r}${t}`;
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** "15 Dec 2026" from an ISO time (UTC, so the server and the browser print the same). */
-function dayOf(iso: string | null): string {
-  const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}` : '';
-}
-
 /** The lines for the Production row and its sheet. `rule` is the line above the row, `sheet` the sheet's first paragraph. */
 export function productionLines(v: ProductionView): { summary: string; detail: string; rule: string; sheet: string } {
   const who = v.mine ? 'your' : `${v.owner || 'the owner'}'s`;
@@ -57,7 +52,7 @@ export function productionLines(v: ProductionView): { summary: string; detail: s
   const sheet = `A push, tag or release to these, or a production command, waits for ${who} yes on a release Need. Everything else is untouched.`;
   const summary = productionSummary(v);
   if (v.live === 'unset') return { summary, detail: 'Not set yet, guarded as before until you say', rule, sheet };
-  const when = dayOf(v.at);
+  const when = v.atDay;
   let detail = 'Live';
   if (v.via === 'migration') detail = `Live, kept from before${when ? ` (recorded ${when})` : ''}`;
   else if (v.via === 'chat') detail = `Live, said in chat by ${v.byMe ? 'you' : v.by || 'a teammate'}${when ? `, ${when}` : ''}`;
@@ -67,7 +62,7 @@ export function productionLines(v: ProductionView): { summary: string; detail: s
 
 /** What the sheet offers this viewer: the start choice, whether Not live is allowed, whether the lists are read-only, whether there is a Save. */
 export function productionForm(v: ProductionView): { choice: 'yes' | 'no'; offAllowed: boolean; listsLocked: boolean; saveAllowed: boolean } {
-  const choice = v.live === 'no' ? 'no' : 'yes';
+  const choice = v.live === 'no' && v.mine ? 'no' : 'yes';
   if (v.mine) return { choice, offAllowed: true, listsLocked: false, saveAllowed: true };
   const locked = v.live === 'yes';
   return { choice, offAllowed: false, listsLocked: locked, saveAllowed: !locked };

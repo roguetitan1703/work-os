@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { liveOf, productionForm, productionLines, productionSummary } from '../lib/production-view.ts';
 
-const base = { remotes: ['acme/x'], branches: ['main', 'master'], targets: [], live: 'unset', via: null, at: null, quote: null, by: null, byMe: false, owner: 'Om', mine: false, code: ['acme/x'] };
+const base = { remotes: ['acme/x'], branches: ['main', 'master'], targets: [], live: 'unset', via: null, at: null, atDay: '', quote: null, by: null, byMe: false, owner: 'Om', mine: false, code: ['acme/x'] };
 const view = o => ({ ...base, ...o });
 
 test('liveOf: live when set, else off means not live, else unset', () => {
@@ -33,11 +33,12 @@ test('productionLines: unset', () => {
 
 test('productionLines: live, by who set it and how', () => {
   const at = '2026-12-15T10:00:00.000Z';
+  const atDay = '15 Dec 2026';
   assert.equal(productionLines(view({ live: 'yes', via: 'app', byMe: true, mine: true })).detail, 'Live, set by you');
   assert.equal(productionLines(view({ live: 'yes', via: 'app', by: 'Tess' })).detail, 'Live, set by Tess');
-  assert.equal(productionLines(view({ live: 'yes', via: 'migration', at })).detail, 'Live, kept from before (recorded 15 Dec 2026)');
-  assert.equal(productionLines(view({ live: 'yes', via: 'chat', at, byMe: true })).detail, 'Live, said in chat by you, 15 Dec 2026');
-  assert.equal(productionLines(view({ live: 'yes', via: 'chat', at, by: 'Tess' })).detail, 'Live, said in chat by Tess, 15 Dec 2026');
+  assert.equal(productionLines(view({ live: 'yes', via: 'migration', at, atDay })).detail, 'Live, kept from before (recorded 15 Dec 2026)');
+  assert.equal(productionLines(view({ live: 'yes', via: 'chat', at, atDay, byMe: true })).detail, 'Live, said in chat by you, 15 Dec 2026');
+  assert.equal(productionLines(view({ live: 'yes', via: 'chat', at, atDay, by: 'Tess' })).detail, 'Live, said in chat by Tess, 15 Dec 2026');
   assert.equal(productionLines(view({ live: 'yes', via: null })).detail, 'Live');
 });
 
@@ -56,5 +57,9 @@ test('productionForm: the owner may do everything, in every state', () => {
 test('productionForm: a member cannot mark not live, and cannot touch a live project', () => {
   assert.deepEqual(productionForm(view({ live: 'unset' })), { choice: 'yes', offAllowed: false, listsLocked: false, saveAllowed: true });
   assert.deepEqual(productionForm(view({ live: 'yes' })), { choice: 'yes', offAllowed: false, listsLocked: true, saveAllowed: false });
-  assert.deepEqual(productionForm(view({ live: 'no' })), { choice: 'no', offAllowed: false, listsLocked: false, saveAllowed: true });
+  assert.deepEqual(productionForm(view({ live: 'no' })), { choice: 'yes', offAllowed: false, listsLocked: false, saveAllowed: true });
+});
+
+test('productionLines: the day is the one the server made (a late-UTC time is the next day in India)', () => {
+  assert.equal(productionLines(view({ live: 'yes', via: 'migration', at: '2026-12-15T23:00:00.000Z', atDay: '16 Dec 2026' })).detail, 'Live, kept from before (recorded 16 Dec 2026)');
 });

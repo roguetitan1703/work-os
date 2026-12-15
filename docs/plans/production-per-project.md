@@ -522,7 +522,7 @@ The app changes on its own: the owner rule, the Live / Not live sheet, and the s
     {$exists: false}>}`. When nothing matched it refuses: "Production changed just now; open it again." So the member check
     and the flag are judged on the document that is written, and a write in between, by a session or an agent, is never
     overwritten.
-- **`checkRelease`** (:135-148) reads the project first (with `live`, `code`, `production`, `ownerId`, `name`). Every 200
+- **`checkRelease`** (:135-148) reads the grant first (`releaseGrant`), then the project (with `live`, `code`, `production`, `ownerId`, `name`). Every 200
   answer adds `project: p.name, projectId: p._id`. The grant check comes next: an open grant answers `allowed: true` with
   its feed row, as today. Then, when `effectiveProduction(p)` is null, it answers `{ allowed: false, live: false, project,
   projectId, ...(open), owner }`, keeping `open` as today (`...(g && 'open' in g ? {open: g.open} : {})`, production.ts:147;
@@ -622,6 +622,8 @@ If Part 2 is rolled back alone, the migration is not touched. Part 2 stores only
     (migration); or "Live, said in chat by you, <date>" / "Live, said in chat by <first name>, <date>" (chat; the quote
     only in the sheet). Above: as for unset.
   - not live: "Not live" / "Agents push without asking". Above: "Agents push and release here without asking".
+- **A stale sheet.** The refusal ("Production changed just now; open it again.") shows as a toast, closes the sheet and refreshes
+  the page. The day in "recorded <date>" is made on the server in the viewer's timezone (`atDay` in the view).
 - **The sheet.**
   - A `Select` (components/ui/select, as the Context warning row uses) at the top offers "Live" and "Not live", starting on
     `productionForm(view).choice`.
@@ -671,6 +673,7 @@ If Part 2 is rolled back alone, the migration is not touched. Part 2 stores only
 
 - **New tests/e2e/flow-live.mjs** (the Part 1 cases of 7.1), registered in tests/e2e/run.sh as
   `flow-live|flow-live.mjs|none|plain`, beside flow-h8 (:67).
+- **flow-live c5 covers the flow-h8 section b `live` case** (a project marked not live answers the release route with `live: false`).
 - **New tests/production-live.test.mjs** (runs in `npm run test:unit`). It covers `liveOf`; `productionLines` for each
   state, `via`, `mine` and `byMe`; and `productionForm` for the owner and a member in each state. It imports only
   lib/production-view.ts (5.8). `effectiveProduction`, `productionKeptOnCodeChange` and `refreshCodeRemotes` are tested in

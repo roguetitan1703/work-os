@@ -217,6 +217,19 @@ try {
   await p2.waitForTimeout(1500);
   const t16b = await p2.locator('body').innerText();
   check('c16: a stale sheet is refused (a code remote was added meanwhile) and nothing is stored', /changed just now/.test(t16b) && JSON.stringify(await prodOf(THREE)) === before16b, t16b.slice(0, 200));
+  // c16c: nothing stored (unset, no production), so only the seenCode comparison can catch a code remote added meanwhile
+  const FOUR = await mk('Live Four', 'acme/live-four');
+  await p2.goto(`${B}/projects/${FOUR}?tab=info`);
+  await row2.waitFor({ timeout: 20000 });
+  await row2.locator('[data-production-change]').click();
+  await sh2.waitFor({ timeout: 10000 });
+  await mcpH(kOm, 'update_project', { project: FOUR, code: [{ remote: 'acme/live-four' }, { remote: 'acme/live-four-api' }] });
+  const four0 = await proj(FOUR);
+  await sh2.locator('[data-production-save]').click();
+  await p2.waitForTimeout(1500);
+  const t16c = await p2.locator('body').innerText();
+  const four1 = await proj(FOUR);
+  check('c16: a stale sheet is refused (a code remote was added to a project with nothing stored) and nothing is stored', !four0.production && !('live' in four0) && /changed just now/.test(t16c) && !four1.production && !('live' in four1), t16c.slice(0, 200));
   await c2.close();
   // an agent dropping a code remote keeps the setting as it is (productionKeptOnCodeChange, now also with the flag)
   await rawDb.collection('projects').updateOne({ _id: THREE }, { $set: { productionAt: new Date() } });

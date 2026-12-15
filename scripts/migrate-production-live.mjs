@@ -22,16 +22,21 @@
 import { MongoClient } from 'mongodb';
 
 const args = process.argv.slice(2);
-const val = f => (args.indexOf(f) >= 0 && args[args.indexOf(f) + 1] && !args[args.indexOf(f) + 1].startsWith('--') ? args[args.indexOf(f) + 1] : null);
+const die = msg => {
+  console.error(msg);
+  process.exit(2);
+};
+const val = f => {
+  const i = args.indexOf(f);
+  if (i < 0) return null;
+  if (!args[i + 1] || args[i + 1].startsWith('--')) die(`${f} needs a value.`);
+  return args[i + 1];
+};
 const source = val('--db');
 const onlyOrg = val('--org');
 const beforeText = val('--before');
 const APPLY = args.includes('--apply');
 const ROLLBACK = args.includes('--rollback');
-const die = msg => {
-  console.error(msg);
-  process.exit(2);
-};
 const USAGE = 'node scripts/migrate-production-live.mjs --db <database> [--org <orgId>] [--before <ISO time>] [--apply | --rollback]';
 if (!source) die(`Name the database: ${USAGE}`);
 if (APPLY && ROLLBACK) die('Give --apply or --rollback, not both.');
