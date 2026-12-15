@@ -1,6 +1,7 @@
 import 'server-only';
-import { scoped, type Scope } from '../scope';
-import { GONE_MIN, isQuiet, presenceState } from './presence-state';
+import { type Scope } from '../scope';
+import { isQuiet } from './presence-state';
+import { liveRows } from '../session/state';
 import { listProjectsNav } from './projects';
 import { nowOfProjects } from './states';
 import type { StateDoc } from '../db';
@@ -13,8 +14,9 @@ export const PROJECTS_NOW_MAX = 5;
 /**
  * Today's "Projects now": the projects that have a live session in a lane, a Need waiting on the caller or one of the
  * caller's open tasks, newest need first, then most sessions, at most PROJECTS_NOW_MAX. Three small reads (project names,
- * live presence rows, the Now and first Next of the chosen projects), all through the caller's door, so a project the
- * caller cannot read never appears.
+ * the sessions state() says are not off, the Now and first Next of the chosen projects), all through the caller's door, so a
+ * project the caller cannot read never appears. A session counts when state() (lib/session/state.ts, with the worker's evidence) says it
+ * is not off, the word the Sessions list and the Claude page show.
  */
 export async function projectsNow(
   s: Scope,
@@ -29,14 +31,11 @@ export async function projectsNow(
   if (!projects.length) return [];
   const ids = projects.map(p => p.id);
   const now = Date.now();
-  const rows = await (await scoped(s)).presence
-    .find({ projectId: { $in: ids }, lastSeen: { $gte: new Date(now - GONE_MIN * 60_000) } } as never, { projection: { projectId: 1, lastSeen: 1, activity: 1, endedAt: 1, activeAt: 1, promptAt: 1, createdAt: 1 } })
-    .toArray();
+  const alive = await liveRows(s, { projectId: { $in: ids } }, { now });
   const sessions = new Map<string, number>();
   // Live and active: a quiet session (open, nothing done for 2 hours) is not counted, as on the Sessions list.
-  for (const r of rows) {
-    const st = r.projectId ? presenceState(r, { now }).state : 'off';
-    if (st !== 'off' && !isQuiet(st, r, now)) sessions.set(r.projectId!, (sessions.get(r.projectId!) ?? 0) + 1);
+  for (const { row, st } of alive) {
+    if (row.projectId && !isQuiet(st.state, row, now)) sessions.set(row.projectId, (sessions.get(row.projectId) ?? 0) + 1);
   }
   const needs = new Set(o.needProjects);
   const mine = new Set(o.taskProjects);

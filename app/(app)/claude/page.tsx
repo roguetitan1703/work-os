@@ -29,6 +29,9 @@ type TabId = (typeof TABS)[number]['id'];
 type Props = { searchParams: Promise<{ tab?: string; s?: string }> };
 
 export default async function ClaudePage({ searchParams }: Props) {
+  // The render stamp the page's stream is judged against: taken before any read, so a write that lands after a read below is never older than it.
+  // eslint-disable-next-line react-hooks/purity -- a server render runs once per request
+  const renderStamp = Date.now();
   const sp = await searchParams;
   // Old links: Now and Workers were two lists of the same sessions; both land on the one Sessions list.
   const tab: TabId = sp.tab === 'setup' ? 'setup' : 'sessions';
@@ -98,7 +101,7 @@ export default async function ClaudePage({ searchParams }: Props) {
       </nav>
 
       {/* Set up refreshes too: it waits for a computer to connect and shows it when it does. */}
-      <AutoRefresh stamp={now} />
+      <AutoRefresh stamp={renderStamp} />
       {tab === 'sessions' && view && overview && tasks && workers && (
         <SessionsTab
           view={view}

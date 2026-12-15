@@ -9,6 +9,10 @@ import { actorUserId, agentActor, userActor, viaLabel, type Actor } from '../act
 import type { Status } from '../types';
 import { InputError, NotFoundError } from './errors';
 import { placeOf } from './projects';
+import { currentRows, rowsOfRecord } from './presence';
+import { identityOf } from '../session/resolve';
+import { placementOf } from '../session/placement';
+import { state, listCurrentFor } from '../session/state';
 import { addJob, createStartJob, deviceMap, stopSession, type DeviceScope } from './launcher';
 import { createCloneJob, turboAvailable, turboPlanFor } from './turbo';
 
@@ -385,8 +389,8 @@ async function requeue(c: Collections, t: TaskDoc, countAttempt: boolean, revive
 }
 
 /**
- * H15: a running claim's session ended on its own (dead, or its own SessionEnd, or its computer and the session both silent for 15
- * minutes) with the task not done. The first time the task goes back in the queue once (claude.revived = 1, a comment, no alert, the
+ * H15: a running claim's session ended on its own (dead, or its own SessionEnd, or its computer silent for 15 minutes while state() reads the
+ * session off: its 30 quiet minutes, its last event, activity.at included, counting) with the task not done. The first time the task goes back in the queue once (claude.revived = 1, a comment, no alert, the
  * old session stopped if it may still run); the second time the claim ends as stopped (the "Claude stopped" alert stays) and the giver
  * gets one app-only Need: give it to Claude again, or take it back (createDispatchNeed). A cause that is not revivable (the person
  * stopped it or took it back, Blocked, Dropped, archived) ends as before, with no Need. Returns what happened, or null.
@@ -446,6 +450,16 @@ export async function applyDispatchAnswer(s: Scope, taskId: string, option: stri
 
 export type Reconciled = { requeued: number; stopped: number; failed: number };
 
+/** The state of the session record that holds this Claude Code session id, at its placement (its current rows, newest first): undefined when it has no record or no row. */
+async function sessionStateOf(s: Scope, ccSession: string, now: number) {
+  const rec = await identityOf(s, ccSession);
+  if (!rec) return undefined;
+  const cur = currentRows(await rowsOfRecord(s, rec));
+  const placed = await placementOf(s, rec);
+  const row = (placed ? cur.find(r => r.projectId === placed) : undefined) ?? cur[0];
+  return row ? (await state(s.orgId, [row], { now })).get(row._id) : undefined;
+}
+
 /** One person's running claims (the alerts cron calls it for everyone). */
 export async function reconcileDispatched(s: Scope, now: Date = new Date()): Promise<Reconciled> {
   const c = await scoped(s);
@@ -475,13 +489,14 @@ export async function reconcileDispatched(s: Scope, now: Date = new Date()): Pro
     if (session && (session.state === 'starting' || session.state === 'running')) {
       const dev = m.deviceId ? devices.get(m.deviceId) : undefined;
       const seen = dev?.lastSeenAt?.getTime() ?? 0;
-      // H15: the session's own hooks report through presence (the newest row with this Claude Code session id): a session that
-      // ended itself, or a computer and a session both silent for 15 minutes, is over; a quiet worker beside a session that still
-      // reports is not.
-      const pres = m.sessionId ? (await c.presence.find({ ccSession: m.sessionId, userId: s.userId }).sort({ lastSeen: -1 }).limit(1).toArray())[0] : undefined;
-      const ended = !!pres && (!!pres.endedAt || pres.activity?.state === 'off');
+      // H15: the session's own hooks report through presence. The session is its record (found by ccSessions: a /clear gives the same
+      // record a new Claude Code id, so the id the run started on is only one of them), its rows are the record's current rows on its
+      // placement, and state() says whether it is alive. A session that ended itself (offBy end), or a computer silent for 15 minutes
+      // beside a session state() reads off (its 30 quiet minutes, activity.at counting), is over; a quiet worker beside a session that still reports is not.
+      const st = m.sessionId ? await sessionStateOf(s, m.sessionId, now.getTime()) : undefined;
+      const ended = !!st && st.state === 'off' && st.offBy === 'end';
       const silent = now.getTime() - seen > NO_REPORT_MS;
-      const reporting = !!pres && !ended && now.getTime() - pres.lastSeen.getTime() < NO_REPORT_MS;
+      const reporting = !!st && st.state !== 'off';
       if (ended || (silent && !reporting)) {
         const note = ended ? 'the session ended on its own before the task was done' : `no news from ${dev?.name ?? 'the computer'} for 15 minutes`;
         const r = await settleEnd(c, s, t, { to: 'stopped', note, revive: true });
@@ -493,7 +508,11 @@ export async function reconcileDispatched(s: Scope, now: Date = new Date()): Pro
   return out;
 }
 
-/** Running claims whose session has been quiet for STUCK_MS (worker's lastActiveAt), for the scheduled stuck alert. */
+/**
+ * Running claims whose session has been quiet for STUCK_MS (worker's lastActiveAt), for the scheduled stuck alert. The session is its
+ * record: every list item whose id is one of the record's Claude Code ids counts (a /clear gives a new id), the newest lastActiveAt wins
+ * and the subagents add up. A list that is not current (listCurrentFor) says nothing, so there is no alert.
+ */
 export async function stuckClaims(s: Scope, now: Date): Promise<{ t: TaskDoc; quietMins: number }[]> {
   const c = await scoped(s);
   const running = await c.tasks.find({ 'claude.state': 'running', status: 'In Progress', ...mine(s) }).toArray();
@@ -502,10 +521,14 @@ export async function stuckClaims(s: Scope, now: Date): Promise<{ t: TaskDoc; qu
     const m = t.claude!;
     if (!m.deviceId || !m.sessionId || !m.claimedAt || now.getTime() - m.claimedAt.getTime() < STUCK_MS) continue;
     const dev = await c.devices.findOne({ _id: m.deviceId }, { projection: { claudeSessions: 1 } });
-    const it = dev?.claudeSessions?.items.find(i => i.sessionId === m.sessionId);
-    if (!it || !it.running) continue; // no news: the reconciler decides, not a stuck alert
-    const quiet = now.getTime() - Math.max(it.lastActiveAt.getTime(), m.claimedAt.getTime());
-    if (quiet >= STUCK_MS && it.subagentsActive === 0) out.push({ t, quietMins: Math.round(quiet / 60_000) });
+    const list = dev?.claudeSessions;
+    if (!list || !listCurrentFor(m.deviceId, list.at, now.getTime())) continue; // no current news: the reconciler decides, not a stuck alert
+    const ids = new Set((await identityOf(s, m.sessionId))?.ccSessions ?? []);
+    ids.add(m.sessionId);
+    const its = list.items.filter(i => ids.has(i.sessionId));
+    if (!its.length || !its.some(i => i.running)) continue;
+    const quiet = now.getTime() - Math.max(...its.map(i => i.lastActiveAt.getTime()), m.claimedAt.getTime());
+    if (quiet >= STUCK_MS && its.reduce((n, i) => n + i.subagentsActive, 0) === 0) out.push({ t, quietMins: Math.round(quiet / 60_000) });
   }
   return out;
 }

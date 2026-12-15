@@ -1,11 +1,26 @@
 // UI checks for the Claude area (/claude: Now, Workers, Set up) and the Start Claude flow.
 // Seeds itself (device/folder/session docs inserted directly; no worker). Seed profile: none.
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
-import { check, db, rawDb, mcp, B, PW, SP, ME, launch, finish, fillLogin, pick } from './lib.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { mcpH } from './flow-lib.mjs';
+import { check, db, rawDb, mcp, MCP, B, PW, SP, ME, launch, finish, fillLogin, pick, api, mkDevice } from './lib.mjs';
 
 const browser = await launch();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const wait = async (fn, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn().catch(() => false); if (v) return v; await sleep(150); } return false; };
+// A server action called directly (as a tab's own click would, without the page's buttons): the server's refusal, not the page's.
+const MANIFEST = JSON.parse(fs.readFileSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), '.next/server/server-reference-manifest.json'), 'utf8')).node;
+const actionOf = (name, file) => {
+  for (const [id, e] of Object.entries(MANIFEST)) {
+    const ws = e.exportedName ? [e] : Object.values(e.workers);
+    if (!ws.some(w => w.exportedName === name && file.test(w.filename))) continue;
+    const page = Object.keys(e.workers).find(x => !x.includes('[')) ?? Object.keys(e.workers)[0];
+    return { id, url: '/' + page.replace(/^app\//, '').replace(/\/page$/, '').split('/').filter(x => !/^\(.*\)$/.test(x)).join('/') };
+  }
+  return null;
+};
 const sha = s => createHash('sha256').update(s).digest('hex');
 const WHY = 'Fixture item for the Claude area check on the throwaway app, used by the Playwright run so rows exist.';
 const DONE = 'The Playwright check sees this row in the queue.';
@@ -157,7 +172,8 @@ async function suite(vp) {
   await p.screenshot({ path: `${SP}/cl-${vp}-sessions.png` });
 
   // A session whose Claude Code hook says it waits at a permission prompt reads "waiting on you" (the hook beats transcript timing); working stays working
-  await mcp('start_work', { project: 'Alpha', session: 'cp-hook', label: 'Claude page hook row', account: 'tools' });
+  // Groundwork S5: a typed account counts only on a call that carries the hook header (an old hook copy, protocol 1: the row stays judged by its calls).
+  await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-hook', label: 'Claude page hook row', account: 'tools' }, { 'x-work-os-hook': '1' });
   const HOOKROW = `${ME.userId}:s:cp-hook:${A}`;
   const CC = 'cc-' + randomUUID();
   const hookItems = () => [{ sessionId: CC, folder: 'alpha', title: 'Hook session', lastActiveAt: new Date(Date.now() - 20 * 60_000), subagentsActive: 0, startedByWorkOs: false, running: true }];
@@ -175,11 +191,185 @@ async function suite(vp) {
   await db.collection('presence').updateOne({ _id: HOOKROW }, { $set: { activity: { state: 'working', at: new Date() } } });
   await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
   check(T('hook says working although the transcript is 20 minutes old: working'), (await p.locator(`[data-session-row="${D1}:${CC}"]`).getAttribute('data-state')) === 'working');
+  // S8 round 4 (F2): a hook row that is open (idle) with an open Need it asked reads Waiting on the page
+  await mcpH(MCP, 'ask', { project: 'Alpha', to: 'me', kind: 'approve', ask: 'Claude page F2 question?', session: 'cp-hook' }, { 'x-work-os-hook': '1' });
+  await db.collection('presence').updateOne({ _id: HOOKROW }, { $set: { ccSession: CC, lastSeen: new Date(), activity: { state: 'idle', at: new Date() } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  check(T('F2: an idle hook row with an open Need it asked reads Waiting'), (await p.locator(`[data-session-row="${D1}:${CC}"]`).getAttribute('data-state')) === 'waiting', await p.locator(`[data-session-row="${D1}:${CC}"]`).innerText().catch(() => 'no row'));
+  await db.collection('needs').deleteMany({ ask: 'Claude page F2 question?' });
   await db.collection('presence').updateOne({ _id: HOOKROW }, { $set: { activity: { state: 'off', at: new Date() } } });
   await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
   check(T('hook says off while the worker list still shows it running: off, under Finished today'), (await p.locator(`[data-session-row="${D1}:${CC}"]`).getAttribute('data-state')) === 'off' && (await p.locator(`[data-section="finished"] [data-session-row="${D1}:${CC}"]`).count()) === 1);
   await db.collection('presence').deleteOne({ _id: HOOKROW });
+  // S8 round 4 (N3): a worker report that changes only one session's word (working -> idle, same count, same flags) refreshes the open page, with no reload
+  {
+    const n3 = await mkDevice('N3-pc');
+    const n3id = randomUUID();
+    const rep = ago => api(n3.key, 'POST', '/api/worker/status', { worker: { version: '0.5.0', os: 'win32' }, jobs: [], sessions: [], claudeSessions: [{ sessionId: n3id, folder: 'alpha', title: 'N3 session', lastActiveAt: Date.now() - ago, subagentsActive: 0, startedByWorkOs: false, running: true }] });
+    const r1 = await rep(10_000);
+    const streamUp = p.waitForResponse(r => new URL(r.url()).pathname === '/api/stream' && r.status() === 200, { timeout: 10000 }).catch(() => null);
+    await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+    const n3row = p.locator(`[data-session-row="${n3.id}:${n3id}"]`);
+    await n3row.waitFor({ timeout: 6000 }).catch(() => {});
+    const w0 = await n3row.getAttribute('data-state').catch(() => null);
+    await streamUp;
+    const r2 = await rep(10 * 60_000);
+    const w1 = await wait(async () => (await n3row.getAttribute('data-state')) === 'idle' && 'idle', 9000);
+    check(T("N3: a report that changes only a session's word refreshes the open page"), r1.status === 200 && r2.status === 200 && w0 === 'working' && w1 === 'idle', JSON.stringify([r1.status, r2.status, w0, w1]));
+    await db.collection('devices').deleteOne({ _id: n3.id });
+  }
+  // S8 review: a quiet linked session Work OS started, not running per the list. Current list: off, Resume offered. List 10 minutes old (no stream): the
+  // process may still run, so the row keeps Stop and offers no Resume or Remove (a second process).
+  const staleItem = [{ sessionId: sRun, folder: 'alpha', title: 'Quiet one', lastActiveAt: new Date(Date.now() - 40 * 60_000), subagentsActive: 0, startedByWorkOs: true, running: false }];
+  const stopSheet = async (viaLink = '', shot = '') => {
+    const sid = viaLink || `${D1}:${sRun}`;
+    if (viaLink) await p.goto(`${B}/claude?s=${encodeURIComponent(sid)}`); // an off row sits under Finished (folded): the link opens its sheet
+    else await click(p.locator(`[data-session-row="${D1}:${sRun}"] button`).first());
+    const sheet = p.locator(`[data-session-sheet="${sid}"]`);
+    await sheet.waitFor({ timeout: 6000 });
+    if (shot) { await p.screenshot({ path: `${SP}/cl-${vp}-${shot}.png` }); await p.evaluate(() => document.documentElement.classList.add('dark')); await p.screenshot({ path: `${SP}/cl-${vp}-${shot}-dark.png` }); await p.evaluate(() => document.documentElement.classList.remove('dark')); }
+    const r = { stop: await sheet.locator('[data-sheet-action="stop"]').count(), remove: await sheet.locator('[data-sheet-action="remove"]').count(), resume: await sheet.locator('[data-sheet-action="resume"]').count() };
+    if (phone) await click(p.getByRole('dialog').locator('button[aria-label="Close"]').first());
+    else await p.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {});
+    return r;
+  };
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: staleItem } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  // A direct Resume click on the server action: { ok, text }.
+  const resumeDirect = async (projectId, sessionId) => {
+    const a = actionOf('resumeSessionAction', /launcher-actions\.ts$/);
+    if (!a) return { ok: false, text: 'resumeSessionAction not in the build' };
+    const cookie = (await ctx.cookies()).map(c => `${c.name}=${c.value}`).join('; ');
+    const r = await fetch(B + a.url, { method: 'POST', redirect: 'manual', headers: { cookie, origin: B, 'next-action': a.id, 'content-type': 'text/plain;charset=UTF-8', accept: 'text/x-component' }, body: JSON.stringify([projectId, sessionId]) });
+    const text = await r.text();
+    return { ok: /"ok":true/.test(text), text };
+  };
+  const curRow = p.locator(`[data-session-row="${D1}:${sRun}"]`);
+  check(T('current list says it does not run: Resume is offered'), (await curRow.locator('[data-session-action="resume"]').count()) === 1, await curRow.innerText().catch(() => 'no row'));
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  check(T('stale list: no Resume on the quiet linked session'), (await curRow.count()) === 1 && (await curRow.locator('[data-session-action="resume"]').count()) === 0, await curRow.innerText().catch(() => 'no row'));
+  await p.screenshot({ path: `${SP}/cl-${vp}-stale-row.png` });
+  await p.evaluate(() => document.documentElement.classList.add('dark'));
+  await p.screenshot({ path: `${SP}/cl-${vp}-stale-row-dark.png` });
+  await p.evaluate(() => document.documentElement.classList.remove('dark'));
+  const ss = await stopSheet('', 'stale-sheet');
+  check(T('stale list: its sheet keeps Stop and has no Remove'), ss.stop === 1 && ss.remove === 0, JSON.stringify(ss));
+  // S8 fix 5 (item 1): a stopped launcher record on a 10-minute-old list, no hook row, the list not running it: Stop stays (dev showed Resume and Remove; a row with no control is wrong).
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'stopped', updatedAt: new Date(Date.now() - 30 * 60_000) } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  const ss2 = await stopSheet();
+  check(T('stale list, stopped record, no hook row: its sheet has Stop (no row without a control)'), ss2.stop === 1 && ss2.remove === 0 && ss2.resume === 0, JSON.stringify(ss2));
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'running', updatedAt: new Date() } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  check(T('stale list, no hook row, last word running:false: Off with its last active time, under Finished today (dev\'s rule), still Stop only'), (await curRow.getAttribute('data-state')) === 'off' && (await p.locator(`[data-section="finished"] [data-session-row="${D1}:${sRun}"]`).count()) === 1 && (await curRow.locator('[data-session-last-active]:visible').count()) >= 1 && (await curRow.locator('[data-session-action="resume"]').count()) === 0, (await curRow.getAttribute('data-state')) ?? 'no row');
+  // The same row with the last word running:true on a stale list: No news (it may run), not under Finished today.
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem.map(i => ({ ...i, running: true })) } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  check(T('stale list, no hook row, last word running:true: the word is No news, not under Finished today'), (await curRow.getAttribute('data-state')) === 'unknown' && (await p.locator(`[data-section="finished"] [data-session-row="${D1}:${sRun}"]`).count()) === 0, (await curRow.getAttribute('data-state')) ?? 'no row');
+  // N1: the page offered Resume (current list, not running, no hook row); a hook row goes live before the click: the server refuses, no job, the row stays as it was.
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: staleItem } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  const resumeBtn = curRow.locator('[data-session-action="resume"]');
+  check(T('before the hook row goes live, Resume is offered'), (await resumeBtn.count()) === 1, await curRow.innerText().catch(() => 'no row'));
+  await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-hook3', label: 'Live hook row' }, { 'x-work-os-hook': '1' });
+  const HOOK3 = `${ME.userId}:s:cp-hook3:${A}`;
+  await db.collection('presence').updateOne({ _id: HOOK3 }, { $set: { ccSession: sRun, machine: D1, lastSeen: new Date(), activity: { state: 'working', at: new Date() } }, $unset: { endedAt: '' } });
+  await click(resumeBtn.first());
+  await p.waitForTimeout(1500);
+  const afterResume = await db.collection('workerSessions').findOne({ _id: sRun });
+  const resumeJobs = await db.collection('workerJobs').countDocuments({ sessionId: sRun, kind: 'resume' });
+  check(T('resuming a session whose hook row is live is refused (no job, the row is not starting)'), afterResume?.state !== 'starting' && resumeJobs === 0, JSON.stringify({ state: afterResume?.state, resumeJobs }));
+  await db.collection('presence').deleteOne({ _id: HOOK3 });
+  // S8 review 2 (B1): a hook row off while the list is stale. Off by silence, and off by end with the list's last word running:true: Stop, no Resume, no Remove.
+  await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-hook2', label: 'Stale list hook row' }, { 'x-work-os-hook': '1' });
+  const HOOK2 = `${ME.userId}:s:cp-hook2:${A}`;
+  const long = new Date(Date.now() - 40 * 60_000);
+  await db.collection('presence').updateOne({ _id: HOOK2 }, { $set: { ccSession: sRun, machine: D1, lastSeen: long, activity: { state: 'idle', at: long } }, $unset: { endedAt: '' } });
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  let sh2 = await stopSheet(HOOK2);
+  check(T('stale list, hook row off by silence: Stop, no Resume, no Remove'), sh2.resume === 0 && sh2.stop === 1 && sh2.remove === 0, JSON.stringify(sh2));
+  await db.collection('presence').updateOne({ _id: HOOK2 }, { $set: { lastSeen: new Date(), endedAt: new Date(), activity: { state: 'off', at: new Date() } } });
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem.map(i => ({ ...i, running: true })) } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  sh2 = await stopSheet(HOOK2);
+  check(T('stale list, hook row ended, list says running: Stop, no Resume, no Remove'), sh2.resume === 0 && sh2.stop === 1 && sh2.remove === 0, JSON.stringify(sh2));
+  // S8 follow-up 1: the same hook row (off by silence, list stale), asked directly: the server refuses as the page does (one owner answer).
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'dead', updatedAt: new Date(Date.now() - 20 * 60_000) } });
+  await db.collection('presence').updateOne({ _id: HOOK2 }, { $set: { lastSeen: long, activity: { state: 'idle', at: long } }, $unset: { endedAt: '' } });
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem } } });
+  const dr1 = await resumeDirect(A, sRun);
+  check(T('stale list, hook row off by silence: a direct Resume is refused by the server too (no job)'), !dr1.ok && (await db.collection('workerJobs').countDocuments({ sessionId: sRun, kind: 'resume' })) === 0, dr1.text.slice(0, 200));
+  await db.collection('presence').deleteOne({ _id: HOOK2 });
+  // S8 follow-up 1: a listed item the computer has no word on (unknown), transcript written a minute ago, current list: the page reads Working, and a direct Resume is refused.
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: [{ ...staleItem[0], lastActiveAt: new Date(Date.now() - 60_000), running: false, unknown: true }] } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  const unkRow = p.locator(`[data-session-row="${D1}:${sRun}"]`);
+  const dr2 = await resumeDirect(A, sRun);
+  check(T('an unknown item on a current list with a 1-minute-old transcript reads Working, has no Resume, and a direct Resume is refused'), (await unkRow.getAttribute('data-state')) === 'working' && (await unkRow.locator('[data-session-action="resume"]').count()) === 0 && !dr2.ok && (await db.collection('workerJobs').countDocuments({ sessionId: sRun, kind: 'resume' })) === 0, JSON.stringify([await unkRow.getAttribute('data-state'), dr2.text.slice(0, 160)]));
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'running', updatedAt: new Date() } });
+  await db.collection('workerJobs').deleteMany({ sessionId: sRun });
+  // M1 (lead ruling): a listed item the computer has no word on (`unknown`), transcript written 30 seconds ago, current list: Working.
+  const sUnk = 'unk-' + randomUUID();
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: [{ sessionId: sUnk, folder: 'alpha', title: 'Outside run', lastActiveAt: new Date(Date.now() - 30_000), subagentsActive: 0, startedByWorkOs: false, running: true, unknown: true }] } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  check(T('an unknown listed run with a fresh transcript on a current list reads Working'), (await p.locator(`[data-session-row="${D1}:${sUnk}"]`).getAttribute('data-state')) === 'working');
+  await p.screenshot({ path: `${SP}/cl-${vp}-listed-unknown-working.png` });
+  await p.evaluate(() => document.documentElement.classList.add('dark'));
+  await p.screenshot({ path: `${SP}/cl-${vp}-listed-unknown-working-dark.png` });
+  await p.evaluate(() => document.documentElement.classList.remove('dark'));
   await db.collection('devices').updateOne({ _id: D1 }, { $unset: { claudeSessions: '' } });
+  // S8 round 5 (item 9): a dead launcher record no list shows, its own hook row live: the sheet has Stop and no Resume or Remove.
+  {
+    const sGone = await mkSess(D1, 'f_alpha1', A, 'dead', { updatedAt: new Date(Date.now() - 20 * 60_000) });
+    await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-hook4', label: 'Gone record hook row' }, { 'x-work-os-hook': '1' });
+    await db.collection('presence').updateOne({ _id: `${ME.userId}:s:cp-hook4:${A}` }, { $set: { ccSession: sGone, machine: D1, lastSeen: new Date(), activity: { state: 'working', at: new Date() } }, $unset: { endedAt: '' } });
+    await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+    const goneRow = p.locator(`[data-session-row="${D1}:${sGone}"]`);
+    let sg = null;
+    if ((await goneRow.count()) === 1) {
+      await click(goneRow.locator('button').first());
+      const gsh = p.locator('[data-session-sheet]'); // the one open sheet (its id is the row's own)
+      await gsh.waitFor({ timeout: 6000 }).catch(() => {});
+      await p.waitForTimeout(600);
+      sg = { stop: await gsh.locator('[data-sheet-action="stop"]').count(), remove: await gsh.locator('[data-sheet-action="remove"]').count(), resume: await gsh.locator('[data-sheet-action="resume"]').count() };
+      await p.screenshot({ path: `${SP}/cl-${vp}-gone-record-live-hook.png` });
+      if (phone) await click(p.getByRole('dialog').locator('button[aria-label="Close"]').first());
+      else await p.keyboard.press('Escape');
+      await gsh.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {});
+    }
+    check(T('a dead record no list shows, with a live hook row: its sheet has Stop and no Resume or Remove'), !!sg && sg.stop === 1 && sg.resume === 0 && sg.remove === 0, JSON.stringify([sg, await goneRow.innerText().catch(() => 'no row'), await goneRow.locator('button').evaluateAll(es => es.map(e => e.textContent + '|' + e.getAttribute('data-session-action'))).catch(() => null), await p.locator('[data-session-row]').evaluateAll(es => es.map(e => e.getAttribute('data-session-row') + ':' + e.getAttribute('data-state')))]));
+    await db.collection('presence').deleteOne({ _id: `${ME.userId}:s:cp-hook4:${A}` });
+    await db.collection('workerSessions').deleteOne({ _id: sGone });
+  }
+
+  // The same, but the live hook row carries a second id that only the record's ccSessions holds (a /clear moved the session to a newer Claude Code id): the record still finds its hook row (claude-overview.ts, idsOfRecord).
+  {
+    const sGone2 = await mkSess(D1, 'f_alpha1', A, 'dead', { updatedAt: new Date(Date.now() - 20 * 60_000) });
+    const ccNew = randomUUID();
+    await rawDb.collection('agentIdentities').insertOne({ _id: sGone2, orgId: ME.orgId, ownerId: ME.userId, deviceId: D1, ccSessions: [sGone2, ccNew], projectId: A, createdAt: new Date(), lastSeen: new Date() });
+    await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-hook5', label: 'Second id hook row' }, { 'x-work-os-hook': '1' });
+    await db.collection('presence').updateOne({ _id: `${ME.userId}:s:cp-hook5:${A}` }, { $set: { ccSession: ccNew, machine: D1, lastSeen: new Date(), activity: { state: 'working', at: new Date() } }, $unset: { endedAt: '' } });
+    await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+    const row2 = p.locator(`[data-session-row="${D1}:${sGone2}"]`);
+    let sg2 = null;
+    if ((await row2.count()) === 1) {
+      await click(row2.locator('button').first());
+      const sh2 = p.locator('[data-session-sheet]');
+      await sh2.waitFor({ timeout: 6000 }).catch(() => {});
+      await p.waitForTimeout(600);
+      sg2 = { stop: await sh2.locator('[data-sheet-action="stop"]').count(), remove: await sh2.locator('[data-sheet-action="remove"]').count(), resume: await sh2.locator('[data-sheet-action="resume"]').count() };
+      if (phone) await click(p.getByRole('dialog').locator('button[aria-label="Close"]').first());
+      else await p.keyboard.press('Escape');
+      await sh2.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {});
+    }
+    check(T('a dead record whose live hook row carries a second id of its identity: its sheet has Stop and no Resume or Remove'), !!sg2 && sg2.stop === 1 && sg2.resume === 0 && sg2.remove === 0, JSON.stringify(sg2));
+    await db.collection('presence').deleteOne({ _id: `${ME.userId}:s:cp-hook5:${A}` });
+    await rawDb.collection('agentIdentities').deleteOne({ _id: sGone2 });
+    await db.collection('workerSessions').deleteOne({ _id: sGone2 });
+  }
 
   // ── Set up (step 1 must be done for the PC step to open: Claude was used through MCP above; make it certain) ──
   await rawDb.collection('settings').updateOne({ _id: 'status:' + ME.userId }, { $set: { area: 'status', orgId: ME.orgId, userId: ME.userId, lastMcpAt: new Date() } }, { upsert: true });

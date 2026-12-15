@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { B, MCP, check, finish, mkKey, rawDb } from './lib.mjs';
 import { markOrders, must } from './flow-lib.mjs';
 
@@ -51,11 +52,13 @@ try {
 
   // SessionStart: the real brief as additionalContext
   fresh();
-  const s1 = hook('session-start', { session_id: 'hk1', transcript_path: transcript, cwd: repo, hook_event_name: 'SessionStart', source: 'startup' });
+  const sid1 = randomUUID(); // Claude Code's own id, the production shape: the brief shows the record's id, not this one
+  const s1 = hook('session-start', { session_id: sid1, transcript_path: transcript, cwd: repo, hook_event_name: 'SessionStart', source: 'startup' });
   const o1 = s1.status === 0 && s1.stdout ? JSON.parse(s1.stdout) : null;
   const ctx = o1?.hookSpecificOutput?.additionalContext ?? '';
   check('session-start: exit 0 and Claude Code hook JSON (hookEventName SessionStart)', s1.status === 0 && o1?.hookSpecificOutput?.hookEventName === 'SessionStart', s1.stdout + s1.stderr);
-  check('session-start: the brief names the project, the State line and a session id', ctx.includes(NAME) && ctx.includes('Hooked brief line') && /Session id: [0-9a-f-]{8,}\./.test(ctx), ctx.slice(0, 300));
+  const rec1 = await rawDb.collection('agentIdentities').findOne({ ccSessions: sid1 });
+  check('session-start: the brief names the project, the State line and the record\'s id (the brief shows the session record\'s id, never Claude Code\'s own)', ctx.includes(NAME) && ctx.includes('Hooked brief line') && !!rec1 && ctx.includes(`Session id: ${rec1._id}.`) && !ctx.includes(sid1), `${rec1?._id} ${ctx.slice(0, 300)}`);
   check('session-start: within the 10,000 character cap', ctx.length <= 10000, String(ctx.length));
   const presence = await rawDb.collection('presence').countDocuments({ label: `${NAME} · Claude Code` });
   check('session-start: the session is registered as present', presence === 1, String(presence) + JSON.stringify((await rawDb.collection('presence').find({}).project({label:1}).toArray())));
@@ -83,17 +86,24 @@ try {
   const fakeTmp = path.join(tmp, 'faketmp');
   fs.mkdirSync(fakeTmp);
   const envOut = { ...env, TEMP: fakeTmp, TMP: fakeTmp, TMPDIR: fakeTmp };
-  const machine = os.hostname().slice(0, 40);
+
   const clone = mkRepo('clone', 'https://github.com/acme/hooks-alpha.git');
   const ctxOf = r => (r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : '');
   fresh();
-  const c1 = hook('session-start', { session_id: 'h13a', transcript_path: transcript, cwd: clone }, envOut);
+  const sidA = randomUUID();
+  const c1 = hook('session-start', { session_id: sidA, transcript_path: transcript, cwd: clone }, envOut);
   const c1text = ctxOf(c1);
   check('H13 hook: a second clone of the project\'s remote is unfiled, not briefed: it asks, naming the project as the same-remote suggestion', c1.status === 0 && /not filed in Work OS/.test(c1text) && /Suggestions: Hooks Alpha \(same remote\)/.test(c1text) && !c1text.includes('Hooked brief line'), c1.stdout + c1.stderr);
-  check('H13 hook: the unfiled text names the link call with path and machine (no worker here) and not_work_os', /link: true/.test(c1text) && /not_work_os: true/.test(c1text) && c1text.length < 900, c1text);
+  check('H13 hook: the unfiled text names the link call with the path, no machine (no worker here) and not_work_os', /link: true/.test(c1text) && /not_work_os: true/.test(c1text) && c1text.length < 900, c1text);
   const c1q = hook('session-start', { session_id: 'h13a2', transcript_path: transcript, cwd: clone });
   check('H13 hook: the same folder under the (real) temp folder stays quiet', c1q.status === 0 && c1q.stdout === '', c1q.stdout);
-  await must(MCP, 'start_work', { project: NAME, path: clone, machine, link: true, label: 'h13 test' });
+  // The model's call, the real way: the hook's start made the record (its host from the hook's header); the pre-tool hook puts Claude Code's own session id into the call (the start answer said ccIds), the model types no machine.
+  const modelCall = async (sid, tool, args) => {
+    const r = hook('pre-tool', { session_id: sid, cwd: clone, tool_name: `mcp__work-os__${tool}`, tool_input: args }, envOut);
+    const upd = r.stdout ? JSON.parse(r.stdout).hookSpecificOutput?.updatedInput : null;
+    return must(MCP, tool, upd ?? args);
+  };
+  await modelCall(sidA, 'start_work', { project: NAME, path: clone, link: true, label: 'h13 test' });
   const c2 = hook('session-start', { session_id: 'h13b', transcript_path: transcript, cwd: clone }, envOut);
   check('H13 hook: after start_work link the next session in that folder gets the brief', c2.status === 0 && ctxOf(c2).includes('Hooked brief line'), c2.stdout.slice(0, 200));
   const deep = path.join(clone, 'sub', 'dir');
@@ -101,8 +111,9 @@ try {
   const c3 = hook('session-start', { session_id: 'h13c', transcript_path: transcript, cwd: deep }, envOut);
   check('H13 hook: a subfolder of a filed folder is the same project', c3.status === 0 && ctxOf(c3).includes('Hooked brief line'), c3.stdout.slice(0, 200));
   const scratch = mkRepo('scratch', 'https://github.com/acme/scratch-thing.git');
-  const c4 = hook('session-start', { session_id: 'h13d', transcript_path: transcript, cwd: scratch }, envOut);
-  await must(MCP, 'start_work', { path: scratch, machine, not_work_os: true });
+  const sidD = randomUUID();
+  const c4 = hook('session-start', { session_id: sidD, transcript_path: transcript, cwd: scratch }, envOut);
+  await modelCall(sidD, 'start_work', { path: scratch, not_work_os: true });
   const c5 = hook('session-start', { session_id: 'h13e', transcript_path: transcript, cwd: scratch }, envOut);
   check('H13 hook: an unknown folder asks; once the person says not Work OS the next session prints nothing', /not filed in Work OS/.test(ctxOf(c4)) && c5.status === 0 && c5.stdout === '', `${c4.stdout.slice(0, 100)} | ${c5.stdout}`);
   const plainDir = path.join(tmp, 'plain-dir');
@@ -122,26 +133,29 @@ try {
   const d1 = hook('session-start', { session_id: 'hkd1', transcript_path: transcript, cwd: repo, hook_event_name: 'SessionStart', source: 'startup' });
   const dm = (() => { try { return JSON.parse(fs.readFileSync(path.join(tmp, 'markers', 'hkd1.json'), 'utf8')); } catch { return null; } })();
   check('H9 dispatched: the session marker keeps the brief\'s Orders note ids', d1.status === 0 && Array.isArray(dm?.orders) && dm.orders.includes(ordersNote), JSON.stringify(dm?.orders));
+  // Since 73f9ebd the key-path start answer carries ccIds, so the pre-tool hook prints an updatedInput (the session id) for a call it lets through: "passes" is no deny, not empty output.
+  const passes = r => r.status === 0 && !denyOut(r);
+  const injected = r => { try { return JSON.parse(r.stdout).hookSpecificOutput?.updatedInput?.session; } catch { return undefined; } };
   const denyOut = r => { try { return JSON.parse(r.stdout).hookSpecificOutput?.permissionDecision === 'deny'; } catch { return false; } };
   const denv = { ...env, WORK_OS_DISPATCHED: '290' };
   const wn = (id, e) => hook('pre-tool', { session_id: 'hkd1', cwd: repo, tool_name: 'mcp__work-os__write_note', tool_input: { note_id: id, append: 'x', why: 'x' } }, e);
-  check('H9 dispatched: write_note on the Orders page is refused in a dispatched run, and the person\'s own session passes', denyOut(wn(ordersNote, denv)) && wn(ordersNote, env).stdout === '', wn(ordersNote, denv).stdout.slice(0, 200));
-  check('H9 dispatched: write_note on another note and a task\'s note passes in a dispatched run', wn('notAnOrdersNote1', denv).stdout === '');
+  check('H9 dispatched: write_note on the Orders page is refused in a dispatched run, and the person\'s own session passes', denyOut(wn(ordersNote, denv)) && passes(wn(ordersNote, env)) && injected(wn(ordersNote, env)) === 'hkd1', wn(ordersNote, denv).stdout.slice(0, 200));
+  check('H9 dispatched: write_note on another note and a task\'s note passes in a dispatched run', passes(wn('notAnOrdersNote1', denv)));
   const po = hook('pre-tool', { session_id: 'hkd1', cwd: repo, tool_name: 'mcp__work-os__propose_order', tool_input: { project: NAME, layer: 'project', new: 'x', why: 'x' } }, denv);
   check('H9 dispatched: propose_order is refused in a dispatched run', denyOut(po), po.stdout.slice(0, 200));
   const pl = hook('pre-tool', { session_id: 'hkd1', cwd: repo, tool_name: 'mcp__work-os__write_note', tool_input: { note_id: ordersNote, append: 'x' } }, { ...denv, WORK_OS_DISPATCHED: 'yes' });
-  check('H9 dispatched: a value that is not a task ref is not a dispatched run', pl.stdout === '');
+  check('H9 dispatched: a value that is not a task ref is not a dispatched run', passes(pl));
 
   // Stop: quiet with nothing changed, blocks once after a change
   const stopIn = (sid, extra = {}) => ({ session_id: sid, transcript_path: transcript, cwd: repo, hook_event_name: 'Stop', stop_hook_active: false, ...extra });
-  const q = hook('stop', stopIn('hk1'));
+  const q = hook('stop', stopIn(sid1));
   check('stop: nothing changed since the start: no block', q.status === 0 && q.stdout === '', q.stdout);
   fs.writeFileSync(path.join(repo, 'b.txt'), '2');
-  const b1 = hook('stop', stopIn('hk1'));
+  const b1 = hook('stop', stopIn(sid1));
   const ob = b1.stdout ? JSON.parse(b1.stdout) : null;
   check('stop: a changed file and no save_state: decision block with a reason naming save_state', b1.status === 0 && ob?.decision === 'block' && /save_state/.test(ob.reason ?? ''), b1.stdout);
-  const b2 = hook('stop', stopIn('hk1', { stop_hook_active: true }));
-  const b3 = hook('stop', stopIn('hk1'));
+  const b2 = hook('stop', stopIn(sid1, { stop_hook_active: true }));
+  const b3 = hook('stop', stopIn(sid1));
   check('stop: never a second block in the session', b2.stdout === '' && b3.stdout === '', b2.stdout + b3.stdout);
 
   // A session that saved: really call save_state, and the transcript shows the tool use

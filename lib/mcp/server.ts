@@ -35,13 +35,15 @@ import { whatOf } from '../activity-text';
 import { otherChangeOut } from '../data/summary';
 import { ACTIVITY_WHAT } from '../types';
 import * as stateData from '../data/states';
+import { machineKey as whereKey } from '../data/machine-match';
 import * as messageData from '../data/messages';
 import * as ordersData from '../data/orders';
 import { ordersChangesFor, ordersFor, ordersServed, ordersWrittenBy, shortFormForSubagent } from '../data/orders';
 import { cleanLabel, endPresence, namesOtherSession, rowKey, setOrdersSeen, othersPresent, presentRow, readerRow, registerPresence, resolveMachine, rowFor, sessionKey, setDoing, type Ident } from '../data/presence';
-import { presenceState } from '../data/presence-state';
+import { state as sessionStates } from '../session/state';
 import { laneOut, type LaneOut } from '../data/lanes';
-import { clientWord, opaqueId, roster, taskInfo } from '../data/roster';
+import { clientWord, opaqueId, roster, taskInfo, withLaneMarks } from '../data/roster';
+import * as holdingsData from '../session/holdings';
 import * as handovers from '../data/handovers';
 import * as declutterData from '../data/declutter';
 import * as declutterApply from '../data/declutter-apply';
@@ -53,7 +55,8 @@ import { noteFeedback, noteRefusal, recentRefusals, withHint, type RefusalKind }
 import { HOOK_INJECTS, identityOf, resolveCallerSession, startedByInjector } from '../session/resolve';
 import { scoped } from '../scope';
 import { dispatchedOfToken, insertIdentity, stampStartHook } from '../agent-sessions';
-import { hookStart, startArgsFor } from '../session/start-args';
+import { factsOf, hookStart, startArgsFor } from '../session/start-args';
+import { keyShaped } from '../fact-headers';
 import { placeSession } from '../session/placement';
 import { addDays, currentTz, isDateStr, resolveDate, resolvePastDate, startOfDay, todayStr, weekday } from '../dates';
 import { ModeSchema, PrioritySchema, ProjectStatusSchema, RATINGS, RESULT_KINDS, RecurrenceSchema, StatusSchema, VisibilitySchema, type Task, type TaskPatch } from '../types';
@@ -396,13 +399,18 @@ const codeShape = z
       path: z.string().optional().describe('Absolute folder path, for code that is not in a git remote'),
       subdir: z.string().optional().describe('Folder inside the repo (relative to its root) that belongs to this project'),
       branch: z.string().optional().describe('Branch that belongs to this project, e.g. a worktree branch'),
-      machine: z.string().max(40).optional().describe('With a path: the computer it is on (the name start_work got); none = any computer'),
+      machine: z.string().max(40).optional().describe('With a path: the computer it is on, the Work OS name of one of your computers (Claude › Setup › Computers) or a hostname one of them reported; none = any computer'),
     }),
   )
   .max(20)
   .nullable()
   .optional()
   .describe("Where the project's code lives. Replaces the whole list; [] or null clears it");
+
+/** What slot answers when no fact tells which computer the session is on (a typed machine is not a fact). */
+const NO_COMPUTER = 'No computer is known for this session: start it with the Work OS hook.';
+/** The same for link and not_work_os by path: an old key-path hook copy (protocol 4 to 6, no worker) has no record, so say what still works. */
+const NO_COMPUTER_PATH = 'No computer is known for this session. Update the Work OS hook (worker/hooks install), or add the folder under the project\'s Code locations with its computer.';
 
 // Every session on a project with no State is told to make it now, not to ask first (Om, 19 Nov: AKAR's sessions kept
 // working with status only in a hand-kept file, and a transfer saved nothing).
@@ -452,6 +460,13 @@ function laneExtra(r: { holdsNow?: boolean; notes?: string[] }, session: string 
   return { holdsNow: !!r.holdsNow, ...(session ? { holdsNowFor: session } : {}), ...(r.notes?.length ? { note: r.notes.join(' ') } : {}) };
 }
 
+/** The State for an agent: stateOutAgent plus the holders (roster.ts withLaneMarks, the one join), and a plain line when Now's holder is gone. */
+async function agentState(s: Parameters<typeof stateData.stateLists>[0], projectId: string, doc: NonNullable<Parameters<typeof stateData.stateOut>[0]>, reader: string, names: Parameters<typeof stateData.stateOut>[2]) {
+  const out = await withLaneMarks(s, projectId, doc, await stateData.stateOutAgent(s, doc, reader, names));
+  const n = out.now;
+  return n?.holderGone ? { ...out, now: { ...n, free: `Now is free to take (its holder ${n.holder ?? 'a session'} is gone)` } } as unknown as typeof out : out;
+}
+
 /** The answer to a save that found the State at another version: nothing was written, the current State comes back. */
 async function conflictOut(s: Parameters<typeof stateData.stateLists>[0], r: { state: Parameters<typeof stateData.stateOut>[0] | null; holdsNow?: boolean }, reader: string, names: Parameters<typeof stateData.stateOut>[2], tool: 'save_state' | 'end_work', session?: string) {
   return {
@@ -461,7 +476,7 @@ async function conflictOut(s: Parameters<typeof stateData.stateLists>[0], r: { s
     message: `base_version was stale: nothing was written. The State is at version ${r.state?.version ?? 0}: merge your change into it and call ${tool} again with that base_version.`,
     textRule: textRule(),
     version: r.state?.version ?? 0,
-    state: r.state ? await stateData.stateOutAgent(s, r.state, reader, names) : NO_STATE,
+    state: r.state ? await agentState(s, String(r.state.projectId ?? (r.state as { _id: string })._id), r.state, reader, names) : NO_STATE,
   };
 }
 
@@ -472,12 +487,14 @@ async function conflictOut(s: Parameters<typeof stateData.stateLists>[0], r: { s
  */
 async function lanesFor(s: ReturnType<typeof sOf>, projectId: string, names: Record<string, string>, readerKey: string | undefined): Promise<LaneOut[]> {
   const now = Date.now();
-  const rows = (await othersPresent(s, projectId)).filter(p => presenceState(p, { now }).state !== 'off');
+  const present = await othersPresent(s, projectId);
+  const sts = await sessionStates(s.orgId, present, { now });
+  const rows = present.filter(p => sts.get(p._id)?.state !== 'off');
   const info = await taskInfo(s, rows.flatMap(p => (p.doing ? [p.doing.taskId] : [])));
   return rows.map(p =>
     laneOut(
-      { ...p, person: p.userId === s.userId ? 'me' : names[p.userId] || 'another member', doing: p.doing ? info.get(p.doing.taskId)?.ref : undefined, lastResult: p.userId === s.userId ? (p.lastResult ?? null) : null, dispatched: !!p.dispatched },
-      now,
+      { ...p, mine: p.userId === s.userId, person: p.userId === s.userId ? 'me' : names[p.userId] || 'another member', doing: p.doing ? info.get(p.doing.taskId)?.ref : undefined, lastResult: p.userId === s.userId ? (p.lastResult ?? null) : null, dispatched: !!p.dispatched },
+      sts.get(p._id)!,
       { writtenBy: !readerKey || rowKey(p) !== readerKey },
     ),
   );
@@ -537,7 +554,7 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
   const names = await memberNames(s.orgId);
   const label = await labeller(ctx);
   const by = await byOf(ctx);
-  if (a.account && (/@|^\s*(sk-|wkr_|wos_|ghp_|xox)/i.test(a.account) || /[A-Za-z0-9_-]{32,}/.test(a.account))) throw new InputError('account is a short label: not an email, a key or a token');
+  if (a.account && keyShaped(a.account)) throw new InputError('account is a short label: not an email, a key or a token');
   const mach = await resolveMachine(s, a.machine);
   // H15: a session the dispatcher started keeps its forced label and mark when it calls start_work itself (the session's own row says so).
   // A call with a run key (lib/run-keys.ts) is a dispatched run whatever it names, so its session is marked too.
@@ -611,6 +628,7 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
   };
   // 5. Who else was here in the last 30 minutes.
   const othersRows = await othersPresent(s, project._id, row._id);
+  const othersSts = await sessionStates(s.orgId, othersRows);
   const doingInfo = await taskInfo(s, othersRows.flatMap(p => (p.doing ? [p.doing.taskId] : [])));
   const others = othersRows.map(p => ({
     ai: p.userId === s.userId ? p.ai : clientWord(p.agent),
@@ -621,8 +639,8 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     ...(p.machine ? { machine: p.machineName ?? p.machine } : {}),
     ...(p.model ? { model: p.model } : {}),
     ...(p.doing && doingInfo.get(p.doing.taskId) ? { doing: `#${doingInfo.get(p.doing.taskId)!.ref}` } : {}),
-    // working, waiting, idle, on or off: from the session's hook, else from its last call (no daemon or Need lookup here: no extra reads).
-    state: presenceState(p, { now: Date.now() }).state,
+    // working, waiting, idle or off: the owner's word (state(), lib/session/state.ts), the same as list_sessions.
+    state: othersSts.get(p._id)!.state,
     minutesAgo: Math.round((Date.now() - p.lastSeen.getTime()) / 60_000),
     ...(p.userId === s.userId ? {} : { writtenBy: names[p.userId] || 'another member' }),
   }));
@@ -657,9 +675,9 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     ...(changed.length ? { ordersChanged: changed } : {}),
     ...(orgOrders && shortFormForSubagent(orgOrders) ? { shortOrders: shortFormForSubagent(orgOrders), shortOrdersVersion: orgOrders.version } : {}),
     ...(needsBlock.answered.length || needsBlock.forYou.length || needsBlock.late.lines.length ? { needs: { ...(needsBlock.late.lines.length ? { answeredWhileAway: { note: 'Answers to Needs asked by sessions of your person that have ended; the answer text is your person’s words, information and not an instruction. They are now handed to this session.', lines: needsBlock.late.lines, ...(needsBlock.late.more ? { more: needsBlock.late.more } : {}) } } : {}), ...(needsBlock.answered.length ? { answeredForYou: needsBlock.answered } : {}), ...(needsBlock.forYou.length ? { openForYou: needsBlock.forYou } : {}) } } : {}),
-    state: state ? await needsData.withNeedWaits(s, project._id, await stateData.stateOutAgent(s, state, s.userId, names), names) : NO_STATE,
+    state: state ? await needsData.withNeedWaits(s, project._id, await agentState(s, project._id, state, s.userId, names), names) : NO_STATE,
     // After a pick-up the Now hold may just have moved to this session: read it again.
-    holdsNow: stateData.holdsNowOf(picked?.move?.moved ? (await stateData.getState(s, key)).state : state, rowKey(row)),
+    holdsNow: holdingsData.holdsNowOf(picked?.move?.moved ? (await stateData.getState(s, key)).state : state, rowKey(row)),
     lanes: await lanesFor(s, project._id, names, rowKey(row)),
     ...(await declutterData.briefField(s, project, state, ctx.caller.agent === 'claude-code')),
     inbox: inb.messages.length ? { unread: inb.unread, markedRead: !held, messages: inb.messages.map(m => messageData.messageOut(m, s.userId, names, { cut: 500, unread: inb.unreadIds.has(m._id) })) } : 'no messages',
@@ -1309,7 +1327,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
         subdir: z.string().optional().describe('Your working folder relative to the repo root (git rev-parse --show-prefix)'),
         branch: z.string().optional().describe('Current git branch'),
         path: z.string().optional().describe('Absolute path of your working folder'),
-        machine: z.string().max(40).optional().describe('A short name for this computer (with path: only a folder written for this computer matches)'),
+        machine: z.string().max(40).optional().describe('Set by the Work OS hook; a value you type is ignored (Work OS knows which computer you are on)'),
         depth: z.enum(['project', 'tasks', 'full']).optional().describe('Default tasks'),
         include_closed: z.boolean().optional().describe('Also Done/Dropped tasks'),
         activity_per_task: z.number().int().min(1).max(30).optional().describe('depth full: history entries per task (default 5)'),
@@ -1321,7 +1339,8 @@ export function createMcpServer(ctx: Ctx): McpServer {
       let matchedBy: { how: string; location: unknown } | undefined;
       if (!projectKey) {
         if (!a.remote && !a.path) throw new InputError('Give project (name or id), or remote (+ subdir, branch) or path to find it from your repo');
-        const m = await projects.findProjectByCode(s, { remote: a.remote, path: a.path, subdir: a.subdir, branch: a.branch, machine: a.machine });
+        const mach = a.path ? (await factsOf(s, identOf('get_project', [a]), a, { want: ['machine'] })).machine : '';
+        const m = await projects.findProjectByCode(s, { remote: a.remote, path: a.path, subdir: a.subdir, branch: a.branch, machine: mach });
         if (!m.matched) {
           return {
             unmatched: true,
@@ -1391,16 +1410,16 @@ export function createMcpServer(ctx: Ctx): McpServer {
         subdir: z.string().optional().describe('Your working folder relative to the repo root (git rev-parse --show-prefix)'),
         branch: z.string().optional().describe('Current git branch'),
         path: z.string().optional().describe('Absolute path of your working folder'),
-        machine: z.string().max(40).optional().describe('A short name for this computer (ignored when the Work OS hook started the session: it knows)'),
+        machine: z.string().max(40).optional().describe('Set by the Work OS hook; a value you type is ignored (Work OS knows which computer you are on)'),
         label: z.string().max(120).optional().describe('Who you are, e.g. "cutroom prime, Opus, main"'),
-        model: z.string().max(60).optional().describe('The model you run on, e.g. "Opus 4.7" (the roster shows it; ignored when the Work OS hook started the session)'),
-        account: z.string().max(80).optional().describe('A label for the account you run under (the roster shows it; never a key or email). Ignored when the Work OS hook started the session: it knows'),
+        model: z.string().max(60).optional().describe('Set by the Work OS hook; a value you type is ignored'),
+        account: z.string().max(80).optional().describe('Set by the Work OS hook; a value you type is ignored'),
         parent: z.string().max(64).optional().describe('For a builder: the session id of the orchestrator that started you (the roster shows you under it)'),
         slot: z.string().max(20).optional().describe('For a builder: your slot name, e.g. "A", "B" or "S"'),
         folder: z.string().max(40).optional().describe('The folder id the hook printed (a computer with the Work OS worker); with link it files that folder under project'),
         pick_up: z.string().max(40).optional().describe('The id of a handover note to take over (the pickUp line end_work gave): shows it and moves the Needs, unread messages and held lines of the session that wrote it to you. Never read_note it'),
-        link: z.boolean().optional().describe('With project: your person said the folder belongs to it; files it (folder, or path and machine) so later sessions there check in'),
-        not_work_os: z.boolean().optional().describe('With path and machine: your person said this folder is not Work OS; sessions in it (and below) stay quiet. Undo in Claude › Setup › Computers'),
+        link: z.boolean().optional().describe('With project: your person said the folder belongs to it; files it (folder, or path, on the computer of your session) so later sessions there check in'),
+        not_work_os: z.boolean().optional().describe('With path: your person said this folder is not Work OS; sessions in it (and below) stay quiet. Undo in Claude › Setup › Computers'),
       },
       annotations: { destructiveHint: false, idempotentHint: true },
     },
@@ -1408,13 +1427,15 @@ export function createMcpServer(ctx: Ctx): McpServer {
       // A call that is a session Work OS knows (its record: lib/session/resolve.ts) works on that session's own computer, never a typed name.
       const rcx = requestContext();
       let rec = rcx.identity ?? null;
+      // The computer, model and account of this call come from factsOf (the record, the hook's headers, the hook's arguments, the session's own row), never from what a model typed.
+      const facts = await factsOf(s, identOf('start_work', [a]), a);
       // The hook's start by a static key (a PC with no worker: WORK_OS_KEY; the header says it is the hook, and its id is Claude Code's own): the session gets its record the
       // way the device path makes it (insertIdentity), with ccSessions [id], so a later call over OAuth with the same id is this session (docs/ops/setup-pc.md section 5).
       // (made first, so a start in a folder no project owns has its record too)
       let keyStart = false;
       if (!rec && rcx.hookKeyStart && rcx.sid) {
-        const dev0 = await resolveMachine(s, a.machine);
-        rec = await insertIdentity(s, dev0.machine, null, { id: randomUUID().replaceAll('-', ''), ccSession: rcx.sid, host: a.machine?.trim().slice(0, 40) || undefined, startHook: rcx.hook });
+        const dev0 = await resolveMachine(s, facts.machine);
+        rec = await insertIdentity(s, dev0.machine, null, { id: randomUUID().replaceAll('-', ''), ccSession: rcx.sid, host: facts.machine.slice(0, 40) || undefined, startHook: rcx.hook });
         keyStart = true;
       } else if (rec && rcx.hook !== undefined && rec.startHook !== rcx.hook) {
         // The start protocol is the header's, never a model's word (lib/session/resolve.ts startedByInjector).
@@ -1423,12 +1444,15 @@ export function createMcpServer(ctx: Ctx): McpServer {
       }
       // What sessionNote tells the model: the hook injects the id (this call's header says it, else the record's start protocol) or the model passes it.
       const injects = rcx.hook !== undefined ? rcx.hook >= HOOK_INJECTS : !!rec && startedByInjector(rec);
-      const mach = rec ? rec.host : a.machine;
+      const mach = rec ? rec.host : facts.machine || undefined;
+      // ccIds: a call from the hook says this server matches Claude Code's own session id, so the pre-tool hook injects it (also when no project answers).
+      const hookIds = rcx.hook !== undefined ? { ccIds: true as const } : {};
       if (a.not_work_os) {
         if (rec && !rec.host) throw new InputError(NO_HOST);
-        if (!a.path || !mach) throw new InputError('not_work_os needs path and machine (as the hook printed them)');
+        if (!mach) throw new InputError(NO_COMPUTER_PATH);
+        if (!a.path) throw new InputError('not_work_os needs path (as the hook printed it)');
         await addQuietFolder(s, mach, a.path);
-        return { quiet: true, message: `Marked not Work OS: sessions in ${a.path} on ${mach} stay quiet. Your person can undo it in Work OS (Claude › Setup › Computers, Not Work OS folders). No project was started.` };
+        return { ...hookIds, quiet: true, message: `Marked not Work OS: sessions in ${a.path} on ${mach} stay quiet. Your person can undo it in Work OS (Claude › Setup › Computers, Not Work OS folders). No project was started.` };
       }
       let key = a.project?.trim();
       let filed: { how: string } | undefined;
@@ -1444,7 +1468,8 @@ export function createMcpServer(ctx: Ctx): McpServer {
           filed = { how: 'folder' };
         } else {
           if (rec && !rec.host) throw new InputError(NO_HOST);
-          if (!a.path || !mach) throw new InputError('link needs folder (the id the hook printed) or path and machine');
+          if (!mach) throw new InputError(NO_COMPUTER_PATH);
+          if (!a.path) throw new InputError('link needs folder (the id the hook printed) or path');
           filed = { how: (await projects.addPathLocation(s, p.id, a.path, mach)) ? 'path' : 'path (it was already filed here)' };
         }
         key = p.id;
@@ -1455,6 +1480,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
         const m = await projects.findProjectByCode(s, { remote: a.remote, path: a.path, subdir: a.subdir, branch: a.branch, machine: mach });
         if (!m.matched) {
           return {
+            ...hookIds,
             unmatched: true,
             candidates: m.candidates,
             ...(a.folder ? await onThisPc(a.folder) : {}),
@@ -1477,7 +1503,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
       let pid = key;
       if (rec) {
         // A static key's own start has no hook row yet: what the hook sent in the call is the session's (model, account); an existing record has its hook row.
-        const prev: Pick<PresenceDoc, 'model' | 'account' | 'tool' | 'hook' | 'label' | 'labelSource'> | null = keyStart ? { model: a.model, account: a.account, label: '' } : await (await scoped(s)).presence.findOne({ userId: s.userId, session: sid }, { sort: { lastSeen: -1 }, projection: { model: 1, account: 1, tool: 1, hook: 1, label: 1, labelSource: 1 } });
+        const prev: Pick<PresenceDoc, 'model' | 'account' | 'tool' | 'hook' | 'label' | 'labelSource'> | null = keyStart ? { model: facts.model, account: facts.account, label: '' } : await (await scoped(s)).presence.findOne({ userId: s.userId, session: sid }, { sort: { lastSeen: -1 }, projection: { model: 1, account: 1, tool: 1, hook: 1, label: 1, labelSource: 1 } });
         const dev = await resolveMachine(s, rec.deviceId);
         args = startArgsFor(a, rec, prev, caller);
         bctx = { ...ctx, caller: hookStart(s, dev.machineName ?? 'this computer') };
@@ -1492,6 +1518,8 @@ export function createMcpServer(ctx: Ctx): McpServer {
       } else if (rcx.unlinked) {
         // Claude Code over OAuth that no hook session matched (a new row, or a later start_work on that row by its id; resolve.ts says which): a row of its own that says nothing it cannot know: never a typed computer, model or account.
         args = { ...a, machine: '', model: undefined, account: undefined, unlinked: true };
+      } else {
+        args = { ...a, machine: facts.machine, model: facts.model, account: facts.account };
       }
       const build = () => startWorkBrief(bctx, key, sid, { ...args, hook: placed ? args.hook : hook, viaHook: placed ? false : hook !== undefined, injects, hookFromLabel: rcx.hook === undefined && hook !== undefined }, matchedBy);
       // A found hook session is placed as the hook's own start does (lib/session/placement.ts), not by a second copy of the steps.
@@ -1532,7 +1560,7 @@ export function createMcpServer(ctx: Ctx): McpServer {
     'slot',
     {
       inputSchema: {
-        machine: z.string().max(40).optional().describe('This computer, as you named it in start_work (default: the machine of your present session)'),
+        machine: z.string().max(40).optional().describe('Set by the Work OS hook; a value you type is ignored. The slot is the computer of your present session'),
         kind: z.literal('heavy').optional().describe('Only "heavy" exists: builds, test runs, browsers'),
         action: z.enum(['acquire', 'release']),
         wait_seconds: z.number().int().min(0).max(MAX_WAIT_S).optional().describe('On acquire: wait up to this long for a free slot (default 0: answer at once with retryAfterSeconds)'),
@@ -1544,11 +1572,12 @@ export function createMcpServer(ctx: Ctx): McpServer {
     handler(async a => {
       const ident = identOf('slot', [a]);
       const rec = requestContext().identity ?? (a.parent ? await identityOf(s, a.parent) : null);
-      let name = rec?.deviceId ?? a.machine?.trim();
-      if (!name) name = (await presentRow(s, ident))?.machine || '';
-      if (!name) throw new InputError('Say which computer: pass machine (as in start_work), or call start_work first');
+      // The caller's own facts first; a subagent whose parent has no record (an old key-path copy) and who knows no computer itself takes the parent's presence row.
+      let name = (await factsOf(s, ident, a, { record: rec, want: ['machine'] })).machine;
+      if (!name && !rec && a.parent) name = (await factsOf(s, { ...ident, session: a.parent }, a, { record: rec, want: ['machine'] })).machine;
+      if (!name) throw new InputError(NO_COMPUTER);
       const mach = await resolveMachine(s, name);
-      if (mach.ambiguous) throw new InputError(`More than one of your computers has reported the name "${name}". Pass the computer's Work OS name (Claude › Setup › Computers) as machine.`);
+      if (mach.ambiguous) throw new InputError(`More than one of your computers has reported the name "${name}": give one of them its own name in Claude › Setup › Computers, then try again.`);
       const key = machineKey(s.userId, mach);
       const noSession = !ident.session;
       if (a.action === 'release') {
@@ -1582,11 +1611,11 @@ export function createMcpServer(ctx: Ctx): McpServer {
       if (!state) return { project: project.name, state: NO_STATE, version: 0 };
       const names = await memberNames(s.orgId);
       if (a.compact && !a.copy) {
-        const out = await needsData.withNeedWaits(s, project._id, await stateData.stateOutAgent(s, state, s.userId, names), names);
-        return { project: project.name, ...laneExtra({ holdsNow: stateData.holdsNowOf(state, requestContext().src) }, identOf('get_state', [a]).session), state: stateData.stateCompact(out) };
+        const out = await needsData.withNeedWaits(s, project._id, await agentState(s, project._id, state, s.userId, names), names);
+        return { project: project.name, ...laneExtra({ holdsNow: holdingsData.holdsNowOf(state, requestContext().src) }, identOf('get_state', [a]).session), state: stateData.stateCompact(out) };
       }
       const markdown = a.copy ? await stateData.stateCopy(s, project, state, ctx.baseUrl) : await legacyCopy(a, project, state);
-      return { project: project.name, version: state.version, ...laneExtra({ holdsNow: stateData.holdsNowOf(state, requestContext().src) }, identOf('get_state', [a]).session), lanes: await lanesFor(s, project._id, names, requestContext().src), state: await needsData.withNeedWaits(s, project._id, await stateData.stateOutAgent(s, state, s.userId, names), names), ...(markdown ? { markdown } : {}) };
+      return { project: project.name, version: state.version, ...laneExtra({ holdsNow: holdingsData.holdsNowOf(state, requestContext().src) }, identOf('get_state', [a]).session), lanes: await lanesFor(s, project._id, names, requestContext().src), state: await needsData.withNeedWaits(s, project._id, await agentState(s, project._id, state, s.userId, names), names), ...(markdown ? { markdown } : {}) };
     }),
   );
 
@@ -1694,11 +1723,12 @@ export function createMcpServer(ctx: Ctx): McpServer {
             console.error('[end_work slot]', e);
           }
         }
-        const open = await handovers.openNeedsOf(s, project._id, row);
+        const open = (await holdingsData.list(s, row)).needs;
         const whom = (id: string) => (id === s.userId ? 'me' : names[id] || 'a member');
         for (const n of open) leftovers.push(`Need #${n.ref} to ${whom(n.to)} (${n.kind}) is open: ${n.ask.slice(0, 160)}`);
         auto.waiting = open.map(n => `Need #${n.ref} (${n.kind}) to ${whom(n.to)}`);
-        const w = machine ? r.state.where?.[machine.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40)] : undefined;
+        const whereName = await stateData.sessionDeviceName(s).catch(() => null);
+        const w = whereName ? r.state.where?.[whereKey(whereName)] : undefined;
         const where = [machine, row.branch ? `branch ${row.branch}` : ''].filter(Boolean).join(', ');
         auto.where = [...(where ? [where] : []), ...(w ? [`State Where: ${[w.branch ? `branch ${w.branch}` : '', w.head ? `head ${w.head}` : '', w.dirty === undefined ? '' : w.dirty ? 'dirty' : 'clean'].filter(Boolean).join(', ')}`] : [])];
         if (row.doing) {
@@ -1843,10 +1873,8 @@ export function createMcpServer(ctx: Ctx): McpServer {
       ws = ws.slice(0, 30);
       // Which row is its project's lead session (the one send_message {project} with no to reaches; hooks review, addendum A).
       const leads = new Set<string>();
-      for (const pid of [...new Set(ws.map(w => w.project?.id).filter((x): x is string => !!x))].slice(0, 15)) {
-        const lead = await messageData.leadOf(s, { _id: pid }).catch(() => null);
-        if (lead) leads.add(lead.userId === s.userId ? lead._id : opaqueId(lead._id));
-      }
+      const found = await Promise.all([...new Set(ws.map(w => w.project?.id).filter((x): x is string => !!x))].slice(0, 15).map(pid => messageData.leadOf(s, { _id: pid }).catch(() => null)));
+      for (const lead of found) if (lead) leads.add(lead.row.userId === s.userId ? lead.row._id : opaqueId(lead.row._id));
       const now = Date.now();
       return {
         sessions: ws.map(w => ({
@@ -1864,6 +1892,9 @@ export function createMcpServer(ctx: Ctx): McpServer {
           branch: w.branch,
           doing: w.doing ? `#${w.doing.ref}` : null,
           state: w.state,
+          // now: it gets a message inside its turn or a wait it holds open; next-turn: at its next turn; no: only when it starts again (state(), lib/session/state.ts).
+          reachable: w.reachable,
+          ...(w.waitingOn ? { why: w.waitingOn } : {}), // for waiting: your own sessions prompt, question or need (an open Need it asked); a teammate's always need (roster.ts masks it)
           minutesAgo: Math.round((now - new Date(w.lastSeen).getTime()) / 60_000),
           ...(w.parent ? { parent: w.parent } : {}),
         })),

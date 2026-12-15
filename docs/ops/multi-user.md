@@ -272,12 +272,12 @@ The cost: writes that bypass the door (raw `// scope-ok` lines, Better Auth's co
 **Hints say nothing.** A hint is `{t: 'tasks'}`, plus `s: 1` when the change was the person's own (so a tab that is in the middle of its own write skips it). It carries no title, id or name, so a leaked event says only that something of yours changed.
 
 **Pages.**
-- `components/live.ts` opens one stream per tab, and only while something on the page listens (today only the Claude page's `AutoRefresh`).
+- `components/live.ts` opens one stream per tab, and only while something on the page listens (the Claude page's `AutoRefresh`, and every other page through `components/live-refresh.tsx`, which uses it).
 - It closes the stream when the tab has been out of view for a minute. Hints that come while the tab is hidden wait until it is visible again.
-- It reconnects with backoff (1 s, doubling to 60 s, with jitter). After a gap it sends listeners one `*` hint, since something may have changed meanwhile.
+- It reconnects with backoff (1 s, doubling to 60 s, with jitter). After a gap it sends listeners one `*` hint, since something may have changed meanwhile. A page's first stream opens as `/api/stream?since=<render stamp>`; its hello says `missed` only when a hint went out after that stamp (with a second of slack; also when the stamp predates the server process or is more than 5 minutes old, so probing `since` cannot reveal when a write happened). The stamp is taken before the page reads anything, and a write marks the organization at its commit when nobody, or only the writer, had a page open, so a teammate's page that is still opening its stream is told. The page refreshes on that hello only then (an ordinary load renders once).
 - `AutoRefresh` refreshes on a `claude` or `tasks` hint through the existing path (`router.refresh()`, skipped or delayed while a `write()` lands). It re-renders until the new page is on screen, the same workaround `write()` uses.
 - It polls every 30 s, and refreshes on focus, only while the stream is down (the old behaviour).
-- Other pages never polled and are unchanged; they could listen with one line (WORK-STATE Later).
+- Other pages never poll: `live-refresh.tsx` makes them refresh on a hint only (`poll={false}`).
 
 **Worker** (worker/push.mjs, worker/loop.mjs).
 - The stream's `jobs` event makes the worker poll `/api/worker/jobs` at once. The job itself still comes from that route, so claims, hand-out and validation stay in one place.

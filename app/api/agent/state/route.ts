@@ -3,7 +3,8 @@ import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken,
 import { reserveAgent } from '@/lib/mcp/policy';
 import { scoped } from '@/lib/scope';
 import { agentActor } from '@/lib/actors';
-import { editCopyLine, getState, holdsNowOf, setWhere, stateCopy } from '@/lib/data/states';
+import { editCopyLine, getState, setWhere, stateCopy } from '@/lib/data/states';
+import { holdsNowOf } from '@/lib/session/holdings';
 import { countCopyEdit, hookRowId } from '@/lib/data/presence';
 import { hookHeader, runWithRequestContext } from '@/lib/request-context';
 import { timezoneOf } from '@/lib/profile';
@@ -96,7 +97,7 @@ export async function POST(req: Request): Promise<Response> {
         await countCopyEdit(s, mine, 'forwarded');
         applied = { version: r.state.version, closedTasks: r.closedTasks, sentForReview: r.sentForReview };
       }
-      if (b.where) await setWhere(s, projectId, b.where.machine || device.name, b.where);
+      if (b.where) await setWhere(s, projectId, device.name, b.where);
       const { project, state } = await getState(s, projectId);
       if (!state) return reply(404, { error: 'The project has no State yet.' });
       const baseUrl = (process.env.APP_URL || new URL(req.url).origin).replace(/\/+$/, '');

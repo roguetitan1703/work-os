@@ -1,14 +1,15 @@
 import 'server-only';
 import { scoped, type Scope } from '../scope';
-import { isQuiet, presenceState } from './presence-state';
+import { isQuiet } from './presence-state';
+import { state as sessionStates } from '../session/state';
 import { opaqueId } from './roster';
 import type { Need } from './needs';
 
 // A Need row names the session that asked it ("Payout export: waiting on you"), so answering and checking on the
 // session is one screen (docs/HANDOVER.md section 8, "Sessions"). A Need records its asker's session id when the call
 // passed one (needs.ts `from.session`); the session is the presence row of that person on that project with that id,
-// read through the scoped door. Its state is computed now (presence-state.ts): an open Need makes it wait; once answered
-// it reads what the session does (Working when it picked the answer up). The link opens it on the Claude page
+// read through the scoped door. Its state is asked of state() (lib/session/state.ts): an open Need makes it wait; once answered
+// it reads what the session does (Working for 5 minutes after the answer). The link opens it on the Claude page
 // (`/claude?s=<id>`, the same id the roster gives the row: another person's row gets the one-way id).
 
 const JUST_ANSWERED_MS = 5 * 60_000;
@@ -29,20 +30,18 @@ export async function withAskerSessions(s: Scope, needs: Need[]): Promise<Need[]
     const c = await scoped(s);
     const sessions = [...new Set(asked.map(n => n.from.session!))];
     const rows = await c.presence
-      .find(
-        { projectId: { $in: [...new Set(asked.map(n => n.projectId))] }, userId: { $in: [...new Set(asked.map(n => (n.from.actor as { userId: string }).userId))] }, $or: [{ session: { $in: sessions } }, { key: { $in: sessions } }] },
-        { projection: { userId: 1, projectId: 1, session: 1, key: 1, label: 1, lastSeen: 1, activity: 1, endedAt: 1, activeAt: 1, promptAt: 1, createdAt: 1 } },
-      )
+      .find({ projectId: { $in: [...new Set(asked.map(n => n.projectId))] }, userId: { $in: [...new Set(asked.map(n => (n.from.actor as { userId: string }).userId))] }, $or: [{ session: { $in: sessions } }, { key: { $in: sessions } }] })
       .limit(200)
       .toArray();
     const now = Date.now();
+    const sts = await sessionStates(s.orgId, rows, { now });
     return needs.map(n => {
       if (!n.from.session || !('userId' in n.from.actor)) return n;
       const uid = n.from.actor.userId;
       const row = rows.find(r => r.userId === uid && r.projectId === n.projectId && (r.session === n.from.session || r.key === n.from.session));
       if (!row) return n;
       const open = n.status === 'open';
-      let st: string = presenceState(row, { now, needs: open }).state;
+      let st: string = sts.get(row._id)?.state ?? 'off';
       // The answer wakes the session that asked (needs.ts answerNeed signals it); its hook reports working only once it
       // has started on it, so for the first minutes after the answer a session that is not off reads Working.
       if (!open && st !== 'off' && n.answeredAt && now - Date.parse(n.answeredAt) < JUST_ANSWERED_MS) st = 'working';

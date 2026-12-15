@@ -276,7 +276,7 @@ try {
   // with the push stream blocked (the page falls back to the old poll, i.e. before phase 5) and with push on.
   const measure = async (push, inUse) => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    if (!push) await ctx.route('**/api/stream', r => r.abort());
+    if (!push) await ctx.route(/\/api\/stream(\?|$)/, r => r.abort()); // the first stream of a page load carries ?since=
     const p = await ctx.newPage();
     await login(p, { next: '/claude' });
     await p.clock.install();

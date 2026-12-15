@@ -13,7 +13,9 @@ import { linkedFolderProject } from '@/lib/data/launcher';
 import { folderKeyOf, hookRowId, sameFolderOf, setFolderKey } from '@/lib/data/presence';
 import { quietFolder } from '@/lib/data/quiet-folders';
 import { setWhere } from '@/lib/data/states';
+import { HOST_OK, MAX_HOSTS } from '@/lib/data/machine-match';
 import { hookHeader, runWithRequestContext } from '@/lib/request-context';
+import { keyShaped } from '@/lib/fact-headers';
 import { timezoneOf } from '@/lib/profile';
 import { InputError, NotFoundError } from '@/lib/data/errors';
 import { scoped, type Scope } from '@/lib/scope';
@@ -102,8 +104,6 @@ async function unfiled(s: Scope, b: Body): Promise<Response> {
 /** The hook's computer name for the record (a fresh start sends `machine`; a renew sends none, so it sets none). */
 const hostOf = (b: { machine?: string }) => (b.machine ? { host: b.machine.toLowerCase() } : {});
 
-const HOST_OK = /^[a-z0-9._-]{1,40}$/;
-const MAX_HOSTS = 10;
 /** The device learns the hostname its hook reported, as an alias of its name (lib/data/machine-names.ts): lowercase, one entry once, the last 10 kept. A start with no machine, or one that is no hostname, adds nothing. */
 async function learnHost(s: Scope, deviceId: string, b: { machine?: string }): Promise<void> {
   const host = hostOf(b).host;
@@ -161,7 +161,7 @@ export async function POST(req: Request): Promise<Response> {
     const parsed = Body.safeParse(raw);
     if (!parsed.success) return reply(400, { error: 'The body has fields this route does not take, or values that are too long.' });
     const b = parsed.data;
-    if (b.account && (b.account.length > 40 || /@|^\s*(sk-|wkr_|wos_|ghp_|xox)/i.test(b.account) || /[A-Za-z0-9_-]{32,}/.test(b.account))) delete b.account; // the same test as start_work's account
+    if (b.account && (b.account.length > 40 || keyShaped(b.account))) delete b.account; // the same test as start_work's account and the header's
 
     // The budgets: a renew has its own (per computer and Claude Code session), so a loop of renews never uses up the 30 sign-ins an hour.
     const allowed = b.renew ? await reserveAgent('renew', `${device.id}:${b.ccSession ?? session?.id ?? 'none'}`) : await reserveAgent(session ? 'session' : 'device', session ? session.id : device.id);
@@ -260,8 +260,8 @@ export async function POST(req: Request): Promise<Response> {
       const sidNow = session.id;
       // lib/session/placement.ts: the session is on this project now: its rows elsewhere close before the brief, what they were doing goes on the new row, and they open again if the brief fails.
       const brief = await placeSession(s, identity!, projectId, { patch: { ccSession: b.ccSession, proc: b.proc, ...hostOf(b), startHook: hook ?? 1, ...(token ? { dispatched } : {}) } }, async () => {
-        // Where this session works: no version bump (lib/data/states.ts setWhere). Only when the hook sent something to show, and never from a folder that is not the project's.
-        if (!elsewhere && (b.head || b.dirty !== undefined || b.worktrees || b.branch)) await setWhere(s, projectId, b.machine || device.name, { branch: b.branch, head: b.head, dirty: b.dirty, worktrees: b.worktrees });
+        // Where this session works, keyed by the device name the token proves (never the hostname the hook reported; Groundwork S6): no version bump (lib/data/states.ts setWhere). Only when the hook sent something to show, and never from a folder that is not the project's.
+        if (!elsewhere && (b.head || b.dirty !== undefined || b.worktrees || b.branch)) await setWhere(s, projectId, device.name, { branch: b.branch, head: b.head, dirty: b.dirty, worktrees: b.worktrees });
         if (req.headers.get('x-e2e-fail-brief') === '1' && simulatedStampsAllowed()) throw new Error('e2e: brief failed'); // test hook: only on a database named workos_e2e*, never on a real one
         return again(() => startWorkBrief(ctx, projectId!, sidNow, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account, ...(dispatched ? { dispatched } : {}) }));
       });

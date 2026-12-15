@@ -63,6 +63,8 @@ try {
   const ord = randomUUID();
   await rawDb.collection('workerSessions').insertOne({ _id: ord, orgId: ME.orgId, ownerId: ME.userId, deviceId: pc.id, folderId: 'f1aa', projectId: proj, state: 'dead', startedAt: new Date(), updatedAt: new Date() });
   await rawDb.collection('workerSessions').updateOne({ _id: cc }, { $set: { state: 'dead' } });
+  // The two sessions' hook rows (posted above) stay fresh and never end by themselves: close them, so the guard (resume refuses while the session may run) sees dead sessions.
+  await rawDb.collection('presence').updateMany({ ccSession: cc }, { $set: { endedAt: new Date() } });
   await rawDb.collection('workerJobs').deleteMany({});
   const a1 = await act(cookie, 'resumeSessionAction', /launcher-actions\.ts$/, proj, cc);
   const a2 = await act(cookie, 'resumeSessionAction', /launcher-actions\.ts$/, proj, ord);
@@ -70,6 +72,63 @@ try {
   const j2 = await rawDb.collection('workerJobs').findOne({ sessionId: ord, kind: 'resume' });
   check('1: resuming a dispatched session: the job carries the task ref', a1.ok && j1?.dispatched === task.ref, JSON.stringify([a1.text.slice(0, 120), j1]));
   check('1: resuming an ordinary session: no dispatched in the job', a2.ok && !!j2 && !('dispatched' in j2), JSON.stringify([a2.text.slice(0, 120), j2]));
+
+  // S8 round 4: a second click on Resume (the record is starting now) queues no second job
+  const a1b = await act(cookie, 'resumeSessionAction', /launcher-actions\.ts$/, proj, cc);
+  check('1: a second Resume while the record is starting is refused and queues no second job', !a1b.ok && (await rawDb.collection('workerJobs').countDocuments({ sessionId: cc, kind: 'resume' })) === 1, JSON.stringify([a1b.ok, a1b.text.slice(0, 120)]));
+
+  // S8 round 4: a session closed without an end event (its hook row is fresh, no endedAt) whose launcher record went dead AFTER the row's last word is off:
+  // Resume is accepted at once (no 30 minute window with neither Stop nor Resume)
+  const cc3 = randomUUID();
+  const r3 = await post(pc.key, at({ ccSession: cc3, source: 'startup' }));
+  await new Promise(r => setTimeout(r, 1200));
+  await rawDb.collection('workerSessions').insertOne({ _id: cc3, orgId: ME.orgId, ownerId: ME.userId, deviceId: pc.id, folderId: 'f1aa', projectId: proj, state: 'dead', startedAt: new Date(Date.now() - 5000), updatedAt: new Date() });
+  const a3 = await act(cookie, 'resumeSessionAction', /launcher-actions\.ts$/, proj, cc3);
+  check('1: a dead launcher record newer than the hook row (no end event): Resume is accepted', r3.status === 200 && a3.ok && !!(await rawDb.collection('workerJobs').findOne({ sessionId: cc3, kind: 'resume' })), JSON.stringify([r3.status, a3.ok, a3.text.slice(0, 160)]));
+
+  // S8 follow-ups (resume guard). A record helper: dead, last changed 10 minutes ago.
+  const mkRec = (sid, o = {}) => rawDb.collection('workerSessions').insertOne({ _id: sid, orgId: ME.orgId, ownerId: ME.userId, deviceId: pc.id, folderId: 'f1aa', projectId: proj, state: 'dead', startedAt: new Date(Date.now() - 3600e3), updatedAt: new Date(Date.now() - 600e3), ...o });
+  const resume = sid => act(cookie, 'resumeSessionAction', /launcher-actions\.ts$/, proj, sid);
+  const jobsOf = (sid, kind = 'resume') => rawDb.collection('workerJobs').countDocuments({ sessionId: sid, kind });
+  // 3: a record that is running says "already running", not "already starting"
+  const cr = randomUUID();
+  await mkRec(cr, { state: 'running', updatedAt: new Date() });
+  const ar = await resume(cr);
+  check('S8 follow-up 3: Resume on a running record says "That session is already running"', !ar.ok && /That session is already running/.test(ar.text) && (await jobsOf(cr)) === 0, ar.text.slice(0, 200));
+  // 2: an open start or resume job for the session refuses a second one even when the record has aged out (3 minutes)
+  const c2 = randomUUID();
+  await mkRec(c2);
+  await rawDb.collection('workerJobs').insertOne({ _id: 'j_h15open', orgId: ME.orgId, ownerId: ME.userId, deviceId: pc.id, kind: 'resume', sessionId: c2, folderId: 'f1aa', projectId: proj, createdAt: new Date(Date.now() - 4 * 60e3), takenAt: null, doneAt: null });
+  const a2x = await resume(c2);
+  check('S8 follow-up 2: a resume job still open for the session refuses a second Resume (no second job)', !a2x.ok && /A resume for that session is still waiting for its computer/.test(a2x.text) && (await jobsOf(c2)) === 1, JSON.stringify([a2x.ok, a2x.text.slice(0, 160)]));
+  await rawDb.collection('workerJobs').updateOne({ _id: 'j_h15open' }, { $set: { doneAt: new Date() } });
+  const a2y = await resume(c2);
+  check('S8 follow-up 2: once the job is done, Resume is accepted again', a2y.ok && (await jobsOf(c2)) === 2, JSON.stringify([a2y.ok, a2y.text.slice(0, 160)]));
+  // 5: a resume whose job is refused (10 jobs waiting on the computer) puts the record back as it was, updatedAt included
+  const c5 = randomUUID();
+  const t5 = new Date(Date.now() - 900e3);
+  await mkRec(c5, { updatedAt: t5 });
+  await rawDb.collection('workerJobs').insertMany(Array.from({ length: 10 }, (_, i) => ({ _id: `j_h15fill${i}`, orgId: ME.orgId, ownerId: ME.userId, deviceId: pc.id, kind: 'stop', sessionId: randomUUID(), createdAt: new Date(), takenAt: null, doneAt: null })));
+  const a5 = await resume(c5);
+  const r5 = await rawDb.collection('workerSessions').findOne({ _id: c5 });
+  await rawDb.collection('workerJobs').deleteMany({ _id: /^j_h15fill/ });
+  check('S8 follow-up 5: a resume whose job is refused restores the record, updatedAt too', !a5.ok && r5.state === 'dead' && r5.updatedAt.getTime() === t5.getTime(), JSON.stringify([a5.ok, a5.text.slice(0, 120), r5.state, r5.updatedAt]));
+  // 6: a session someone reopened (its hook row is newer than the record's diedAt) is not turned off by a later bump of the record (dead to stopped)
+  const c6 = randomUUID();
+  const r6 = await post(pc.key, at({ ccSession: c6, source: 'startup' }));
+  await new Promise(r => setTimeout(r, 1200));
+  await mkRec(c6, { state: 'stopped', diedAt: new Date(Date.now() - 60e3), updatedAt: new Date() });
+  const a6 = await resume(c6);
+  check('S8 follow-up 6: a reopened session whose record was bumped after its last word (diedAt older) may still run: Resume refused', r6.status === 200 && !a6.ok && (await jobsOf(c6)) === 0, JSON.stringify([r6.status, a6.ok, a6.text.slice(0, 160)]));
+  // S8 round 5, item 11: the record is dead, the session ran /clear and its live hook row carries the new id: Resume is refused (the record's ids are mapped)
+  const c7 = randomUUID(), c7b = randomUUID();
+  const proc7 = { pid: 7117, procStart: 'Mon Dec 14 10:00:00 2026' };
+  const r7a = await post(pc.key, at({ ccSession: c7, source: 'startup', proc: proc7 }));
+  const r7b = await post(pc.key, at({ ccSession: c7b, source: 'clear', proc: proc7 }));
+  await new Promise(r => setTimeout(r, 1200));
+  await mkRec(c7, { state: 'dead', diedAt: new Date(Date.now() - 600e3), updatedAt: new Date(Date.now() - 600e3) });
+  const a7 = await resume(c7);
+  check('S8 round 5: a dead record whose live hook row carries the post-/clear id: Resume is refused, no job', r7a.status === 200 && r7b.status === 200 && !a7.ok && /may still be running/.test(a7.text) && (await jobsOf(c7)) === 0, JSON.stringify([r7a.status, r7b.status, a7.ok, a7.text.slice(0, 160)]));
 
   // ---- 2: the shell path: the real hook process (node worker/hook.mjs pre-tool) for a dispatched and an ordinary run ----
   const hook = path.join(ROOT, 'worker', 'hook.mjs');
@@ -130,10 +189,10 @@ try {
   await rawDb.collection('devices').updateOne({ _id: pc.id }, { $set: { lastSeenAt: new Date(Date.now() - 25 * 60e3) } });
   await quiet();
   check('4c: the worker is quiet 25 minutes but the session still reports through its hooks: left running', (await task4(tC)).claude.state === 'running');
-  await rawDb.collection('presence').updateMany({ ccSession: sC }, { $set: { lastSeen: new Date(Date.now() - 25 * 60e3) } });
+  await rawDb.collection('presence').updateMany({ ccSession: sC }, { $set: { lastSeen: new Date(Date.now() - 40 * 60e3), 'activity.at': new Date(Date.now() - 40 * 60e3) } }); // state() keeps a session alive for 30 quiet minutes (its last event counts too), so "silent" is over 30
   await quiet();
   const c1 = await task4(tC);
-  check('4c: computer and session both silent 25 minutes: put back once', c1.claude.state === 'queued' && c1.claude.revived === 1, JSON.stringify(c1.claude));
+  check('4c: computer and session both silent 40 minutes: put back once', c1.claude.state === 'queued' && c1.claude.revived === 1, JSON.stringify(c1.claude));
   // 4d: the person's stop never revives
   const tD = await mkTask('H15 stopped by the person');
   const sD2 = randomUUID();

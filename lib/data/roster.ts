@@ -3,9 +3,9 @@ import { createHash } from 'node:crypto';
 import type { PresenceDoc, PresenceState, StateLine } from '../db';
 import { orgWide, scoped, type Scope } from '../scope';
 import { memberNames } from '../people';
-import { presenceState, isQuiet, lastActive, WORKING_MIN, GONE_MIN } from './presence-state';
+import { isQuiet, lastActive, wordOf, type Reachable } from './presence-state';
 import { state as sessionStates, type SessionState } from '../session/state';
-import { lineHolder } from './lanes';
+import { holders } from '../session/holdings';
 import { shortAddress } from './presence';
 import { slotHolders, machineKey } from './slots';
 
@@ -17,7 +17,6 @@ import { slotHolders, machineKey } from './slots';
 // loads the evidence; presence-state.ts has the pure rules): on, working, waiting, idle or off. Off sessions show their task unheld.
 // A session's Claude Code hook reports its own state (activity); other clients show working or idle from their last call.
 
-export { WORKING_MIN, GONE_MIN };
 /** Workers last seen longer ago than this are not listed at all. */
 const LIST_HOURS = 24;
 export type WorkerState = PresenceState;
@@ -42,6 +41,8 @@ export type WorkerRow = {
   slot: string;
   doing: { ref: number; title: string; /** false when the worker is off: nobody holds the task */ held: boolean } | null;
   state: WorkerState;
+  /** How soon a message reaches it (state(): now, next-turn or no). */
+  reachable: Reachable;
   /** For a waiting worker: an open Need, or (own sessions only) a permission prompt in its terminal. */
   waitingOn?: 'need' | 'prompt' | 'question';
   /** Own rows only, waiting with why question: the question its turn ended with (written by the agent, never checked). */
@@ -149,6 +150,7 @@ function buildWorkers(s: Scope, raw: Raw[], x: Ctx): WorkerRow[] {
         slot: row.slot ?? '',
         doing: row.doing && x.tasks.get(row.doing.taskId) ? { ...x.tasks.get(row.doing.taskId)!, held: state !== 'off' } : null,
         state,
+        reachable: st.reachable,
         // A permission prompt is the owner's business; teammates see only that it waits on a person.
         ...(state === 'waiting' ? { waitingOn: (st.why === 'prompt' || st.why === 'question') && !mine ? ('need' as const) : st.why } : {}),
         ...(state === 'waiting' && st.why === 'question' && mine && row.activity?.ask ? { ask: row.activity.ask } : {}),
@@ -276,44 +278,29 @@ export async function projectRoster(
 }
 
 /**
- * Lanes marks for a project's State card: the Now holder's state word and the label of the session that holds each Next or
- * Later line (a hold, or a live session on the line's task by set_doing). Labels only, never a session id. One read of the
- * project's presence rows; nothing when the State has no holder and no held line.
+ * The one join of the Now holder and the line holders onto a State out (pages and agents alike; Groundwork S7). Labels only, never a
+ * session id. The holders come from lib/session/holdings.ts, judged with the worker's evidence and at any age: the Now holder's state word
+ * (holderState), `holderGone` when its hold is not in force (its session is gone, or has no row: Now is free to take), and the label of the
+ * session that holds each Next or Later line (a hold in force, or a session on the line's task by set_doing). Nothing when the State has
+ * no hold and no line with a task.
  */
-export async function withLaneMarks<T extends { now: { holder?: string; holderState?: string } | null; next: { id: string; ref?: number; holder?: string }[]; later: { id: string; holder?: string }[] }>(
+export async function withLaneMarks<T extends { now: { holder?: string; holderState?: string; holderGone?: boolean } | null; next: { id: string; ref?: number; holder?: string }[]; later: { id: string; holder?: string }[] }>(
   s: Scope,
   projectId: string,
-  doc: { now?: { hold?: { key: string } } | null; next: StateLine[]; later: StateLine[] } | null,
+  doc: { now?: { hold?: { key: string; label?: string } } | null; next: StateLine[]; later: StateLine[] } | null,
   out: T,
 ): Promise<T> {
   if (!doc) return out;
   const lines = [...doc.next, ...doc.later];
-  const nowKey = doc.now?.hold?.key;
-  if (!nowKey && !lines.some(l => l.hold || l.ref != null)) return out;
-  const c = await scoped(s);
-  const rows = await c.presence.find({ projectId, lastSeen: { $gt: new Date(Date.now() - LIST_HOURS * 3_600_000) } }).limit(300).toArray();
-  if (!rows.length) return out;
-  const tasks = await taskInfo(s, rows.flatMap(r => (r.doing ? [r.doing.taskId] : [])));
+  if (!doc.now?.hold && !lines.some(l => l.hold || l.ref != null)) return out;
   const now = Date.now();
-  const live = rows.map(r => ({ ...r, key: `${r.userId}:${r.key}`, ref: r.doing ? tasks.get(r.doing.taskId)?.ref : undefined }));
-  const word = (r: (typeof live)[number]) => {
-    const st = presenceState(r, { now });
-    return isQuiet(st.state, r, now) ? 'quiet' : st.state;
-  };
-  const holder = (l: StateLine) => {
-    const r = lineHolder(l, live, x => x.ref, now);
-    return r ? r.label : undefined;
-  };
+  const hs = await holders(s, projectId, doc as never, { now });
   const mark = <L extends { id: string; holder?: string }>(list: L[], src: StateLine[]): L[] =>
     list.map(l => {
-      const h = holder(src.find(x => x.id === l.id)!);
-      return h ? { ...l, holder: h } : l;
+      const h = hs.line(src.find(x => x.id === l.id)!).holder;
+      return h ? { ...l, holder: h.label } : l;
     });
-  const nowRow = nowKey ? live.find(r => r.key === nowKey) : undefined;
-  return {
-    ...out,
-    now: out.now && nowRow ? { ...out.now, holder: out.now.holder ?? nowRow.label, holderState: word(nowRow) } : out.now,
-    next: mark(out.next, doc.next),
-    later: mark(out.later, doc.later),
-  };
+  const n = hs.now;
+  const nowOut = !out.now || !n ? out.now : n.gone ? { ...out.now, holder: out.now.holder ?? n.label, holderGone: true } : { ...out.now, holder: out.now.holder ?? n.label, holderState: n.row && n.st ? wordOf(n.row, n.st, now) : n.st!.state };
+  return { ...out, now: nowOut, next: mark(out.next, doc.next), later: mark(out.later, doc.later) };
 }

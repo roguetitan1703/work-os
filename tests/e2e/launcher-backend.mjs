@@ -185,6 +185,16 @@ check('A completes its job + session running', jd.doneAt && jd.ok === true && sd
 check('device worker info stored', (await db.collection('devices').findOne({ _id: A.id })).worker?.os === 'win32');
 check('junk entries in status ignored (200)', (await api(A.key, 'POST', '/api/worker/status', { jobs: [null, 1, 'x'], sessions: [null, 3, { sessionId: 'nope', state: 'running' }, { sessionId: sid, state: 'weird' }] })).status === 200);
 check('session state unchanged by weird state', (await db.collection('workerSessions').findOne({ _id: sid })).state === 'running');
+// S8 follow-up 6: diedAt is the first time the record goes dead or stopped; a later dead -> stopped bump keeps it (state() reads it as the death time).
+{
+  await api(A.key, 'POST', '/api/worker/status', { sessions: [{ sessionId: sid, folderId: 'f_good1', state: 'dead' }] });
+  const d1 = await db.collection('workerSessions').findOne({ _id: sid });
+  await new Promise(r => setTimeout(r, 30));
+  await api(A.key, 'POST', '/api/worker/status', { sessions: [{ sessionId: sid, folderId: 'f_good1', state: 'stopped' }] });
+  const d2 = await db.collection('workerSessions').findOne({ _id: sid });
+  check('S8 follow-up 6: the record going dead stores diedAt; a later dead to stopped bump keeps it and moves updatedAt', d1.state === 'dead' && d1.diedAt instanceof Date && d2.state === 'stopped' && d2.diedAt?.getTime() === d1.diedAt.getTime() && d2.updatedAt.getTime() > d1.updatedAt.getTime(), JSON.stringify([d1.diedAt, d2.diedAt, d1.updatedAt, d2.updatedAt]));
+  await db.collection('workerSessions').updateOne({ _id: sid }, { $set: { state: 'running' }, $unset: { diedAt: '' } });
+}
 check('jobs not array -> 400', (await api(A.key, 'POST', '/api/worker/status', { jobs: 'x' })).status === 400);
 const sid2 = randomUUID();
 await db.collection('workerSessions').insertOne({ _id: sid2, deviceId: A.id, folderId: 'f_good1', projectId: pid, state: 'starting', startedAt: new Date(), updatedAt: new Date() });
@@ -223,6 +233,40 @@ const fs2 = await db.collection('workerSessions').findOne({ _id: sid2 }); check(
   check('vscode job delivered with its session id only', jj.find(j => j.id === 'j_vs1')?.sessionId === sid3 && !('folderId' in jj.find(j => j.id === 'j_vs1')));
   await st({ jobs: [{ id: 'j_vs1', ok: false, error: 'folder not linked to a project' }, { id: 'j_ro1', ok: true }] });
   check('failed vscode job is recorded but the running session stays running', (await db.collection('workerJobs').findOne({ _id: 'j_vs1' })).error === 'folder not linked to a project' && (await db.collection('workerSessions').findOne({ _id: sid3 })).state === 'running');
+}
+
+// S8 fix 5 (item 2): a report that changes a session's word by time alone (working to idle, the same lastActiveAt) refreshes the page: the old list is judged at its own time.
+{
+  const E = await fetch(B + '/api/auth/sign-in/email', { method: 'POST', headers: { origin: B, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'e2e-owner@example.test', password: 'testpass-e2e-123' }), redirect: 'manual' });
+  const cookie = E.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => !/=$/.test(c)).join('; ');
+  const H = await mkDevice('dev-hint-time');
+  let text = '';
+  const ac = new AbortController();
+  fetch(B + '/api/stream', { headers: { accept: 'text/event-stream', cookie }, signal: ac.signal }).then(async r => { const dec = new TextDecoder(); try { for await (const c of r.body) text += dec.decode(c, { stream: true }); } catch {} }, () => {});
+  const until = async (fn, ms = 6000) => { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const helloSeen = await until(() => text.includes('event: hello'));
+  const sidT = randomUUID();
+  const lastActive = Date.now() - 190_000; // 10 seconds before the first list's time (3 minutes ago), 3 minutes 10 seconds before now
+  const rep = () => api(H.key, 'POST', '/api/worker/status', { worker: { version: '0.5.0', os: 'win32' }, jobs: [], sessions: [], claudeSessions: [{ sessionId: sidT, folder: 'alpha', title: 'Time only', lastActiveAt: lastActive, subagentsActive: 0, startedByWorkOs: false, running: true }] });
+  await rep();
+  await db.collection('devices').updateOne({ _id: H.id }, { $set: { 'claudeSessions.at': new Date(Date.now() - 180_000) } }); // the first report arrived 3 minutes ago: working at its time
+  await new Promise(r => setTimeout(r, 800));
+  const hints = () => (text.match(/event: hint\ndata: [^\n]*"claude"/g) ?? []).length;
+  const n0 = hints();
+  const r2 = await rep();
+  const sent = await until(() => hints() > n0);
+  check('two reports 3 minutes apart, same lastActiveAt (working then idle): the page gets a refresh hint', helloSeen && r2.status === 200 && sent, JSON.stringify({ helloSeen, status: r2.status, n0, text: text.slice(-300) }));
+  // S8 round 5 (item 2b): the word has changed with time (the list is 3 minutes old); two reports that send no claudeSessions send no hint (parts the report did not send count as unchanged)
+  await db.collection('devices').updateOne({ _id: H.id }, { $set: { 'claudeSessions.at': new Date(Date.now() - 180_000) } }); // the list is 3 minutes old again: the word it showed has changed with time
+  await new Promise(r => setTimeout(r, 800));
+  const n1 = hints();
+  const bare = () => api(H.key, 'POST', '/api/worker/status', { worker: { version: '0.5.0', os: 'win32' }, jobs: [], sessions: [] });
+  const b1 = await bare();
+  await new Promise(r => setTimeout(r, 300));
+  const b2 = await bare();
+  await new Promise(r => setTimeout(r, 1200));
+  check('two reports without claudeSessions after the word changed with time: no refresh hint', b1.status === 200 && b2.status === 200 && hints() === n1, JSON.stringify({ n1, now: hints(), s: [b1.status, b2.status], text: text.slice(-300) }));
+  ac.abort();
 }
 
 // rate limit

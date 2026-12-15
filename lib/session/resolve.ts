@@ -1,5 +1,5 @@
 import 'server-only';
-import { collections, type AgentIdentityDoc } from '../db';
+import { collections, type AgentIdentityDoc, type PresenceDoc } from '../db';
 import { isOauthCode } from '../data/presence';
 import { scoped, type Scope } from '../scope';
 import { requestContext, sessionHeader } from '../request-context';
@@ -60,6 +60,17 @@ export async function identityOf(s: Scope, sid: string): Promise<AgentIdentityDo
   return c.agentIdentities.findOne({ ownerId: s.userId, orgId: s.orgId, ccSessions: sid }); // scope-ok: session records: the owner's own, in this organization
 }
 
+/**
+ * The session records that hold any of these Claude Code session ids (their ccSessions), for one computer or several (`deviceId` is one
+ * id or a list): one query for a batch (the usage ingest, the Claude page's records), where identityOf answers one id. Only this person's
+ * records in this organization, and only those made for those computers.
+ */
+export async function identitiesOf(s: Scope, ids: string[], deviceId: string | string[]): Promise<AgentIdentityDoc[]> {
+  if (!ids.length) return [];
+  const c = await collections(); // scope-ok: the handle only; the query is by the caller's own owner id and organization
+  return c.agentIdentities.find({ ownerId: s.userId, orgId: s.orgId, deviceId: typeof deviceId === 'string' ? deviceId : { $in: deviceId }, ccSessions: { $in: ids } }).toArray(); // scope-ok: session records: the owner's own, in this organization
+}
+
 export async function resolveCallerSession(s: Scope, caller: Pick<Caller, 'agent' | 'keyId' | 'userId' | 'dispatched' | 'codeClient'>, toolName: string, args: unknown, headerSid: string | undefined): Promise<Resolved> {
   const argSid = args && typeof args === 'object' ? (args as { session?: unknown }).session : undefined;
   const given = headerSid ?? sessionHeader(typeof argSid === 'string' ? argSid : null);
@@ -90,3 +101,13 @@ export async function resolveCallerSession(s: Scope, caller: Pick<Caller, 'agent
   }
   return noIdAnswer({ oauth, code, dispatched: !!caller.dispatched, chat: caller.agent === 'claude' }, toolName);
 }
+
+/**
+ * A claude.ai chat's row (OAuth, no session id: its connector is its session). A chat is never swept, never followed past and never takes
+ * another session's work: it may be quiet for hours and still be the one to answer, and what is sent to it (a reply) must reach it.
+ * Moved here from lib/data/pickup.ts (Groundwork S7): the key-type test has one owner.
+ */
+export const isChatRow = (r: Pick<PresenceDoc, 'session' | 'keyId'>): boolean => !r.session && !!r.keyId?.startsWith('oauth_');
+
+/** The query that leaves chat rows out (the same test as isChatRow, for a find). */
+export const notChatFilter = (): { $nor: object[] } => ({ $nor: [{ session: { $exists: false }, keyId: { $regex: '^oauth_' } }] });

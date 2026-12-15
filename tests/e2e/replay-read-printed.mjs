@@ -156,7 +156,7 @@ try {
     const keyDir = path.join(tmp, 'scratch-key');
     fs.mkdirSync(keyDir);
     const key = await mkKey({ agent: 'claude-code' });
-    await must(MCP, 'start_work', { project: P, link: true, path: keyDir, machine: os.hostname().slice(0, 40) });
+    await must(MCP, 'start_work', { project: P, link: true, path: keyDir, machine: os.hostname().slice(0, 40) }, { 'x-work-os-hook': '5' }); // Groundwork S5: a typed machine counts only with the hook header (an old key-path hook copy, protocol 5)
     const ids = [];
     for (let n = 1; n <= 6; n++) {
       const id = randomUUID(); ids.push(id);

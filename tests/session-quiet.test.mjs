@@ -67,8 +67,8 @@ test('ended sessions show only with Quiet and off', () => {
 });
 
 test('a computer-only session open and quiet for over 2 hours is Quiet; open within 2 hours is Idle (never On)', () => {
-  const row = (key, x) => ({ key, title: key, deviceId: 'd1', folder: 'f', projectId: 'p1', projectName: 'Alpha', deviceName: 'Om-PC', state: 'open', live: true, subagents: 0, lastActiveAt: iso(5), workOs: false, canVscode: false, canStop: false, canResume: false, canRemove: false, ...x });
-  const v = mergeSessions([], [row('d1:a'), row('d1:b', { lastActiveAt: iso(200) })], { tz, now });
+  const row = (key, x) => ({ key, title: key, deviceId: 'd1', folder: 'f', projectId: 'p1', projectName: 'Alpha', deviceName: 'Om-PC', state: 'idle', live: true, subagents: 0, lastActiveAt: iso(5), workOs: false, canVscode: false, canStop: false, canResume: false, canRemove: false, ...x });
+  const v = mergeSessions([], [row('d1:a'), row('d1:b', { lastActiveAt: iso(200), state: 'quiet' })], { tz, now });
   assert.deepEqual(v.live.map(i => i.state), ['idle', 'quiet']);
 });
 
@@ -90,7 +90,7 @@ test('review fix 2: a row from before activeAt counts its last turn end; activeA
 });
 
 test('review fix 2: last active is the newer of the session\'s word and the computer\'s', () => {
-  const row = (lastActiveAt) => ({ key: 'd1:cc1', title: 'x', deviceId: 'd1', folder: 'f', projectId: 'p1', projectName: 'Alpha', deviceName: 'Om-PC', state: 'open', live: true, subagents: 0, lastActiveAt, workOs: true, canVscode: false, canStop: false, canResume: false, canRemove: false });
+  const row = (lastActiveAt) => ({ key: 'd1:cc1', title: 'x', deviceId: 'd1', folder: 'f', projectId: 'p1', projectName: 'Alpha', deviceName: 'Om-PC', state: 'idle', live: true, subagents: 0, lastActiveAt, workOs: true, canVscode: false, canStop: false, canResume: false, canRemove: false });
   const a = mergeSessions([worker('w', { cc: 'cc1', lastActive: iso(90) })], [row(iso(5))], { tz, now });
   assert.equal(a.live[0].lastActiveAt, iso(5));
   const b = mergeSessions([worker('w', { cc: 'cc1', lastActive: iso(5) })], [row(iso(90))], { tz, now });
@@ -98,7 +98,7 @@ test('review fix 2: last active is the newer of the session\'s word and the comp
 });
 
 test('review fix 2: a quiet session keeps its own last active (the computer\'s time moves on a reopen)', () => {
-  const row = { key: 'd1:cc1', title: 'x', deviceId: 'd1', folder: 'f', projectId: 'p1', projectName: 'Alpha', deviceName: 'Om-PC', state: 'open', live: true, subagents: 0, lastActiveAt: iso(3), workOs: true, canVscode: false, canStop: false, canResume: false, canRemove: false };
+  const row = { key: 'd1:cc1', title: 'x', deviceId: 'd1', folder: 'f', projectId: 'p1', projectName: 'Alpha', deviceName: 'Om-PC', state: 'idle', live: true, subagents: 0, lastActiveAt: iso(3), workOs: true, canVscode: false, canStop: false, canResume: false, canRemove: false };
   const v = mergeSessions([worker('w', { cc: 'cc1', quiet: true, lastActive: iso(2 * 24 * 60) })], [row], { tz, now });
   assert.equal(v.live[0].lastActiveAt, iso(2 * 24 * 60));
 });

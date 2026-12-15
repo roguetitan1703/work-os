@@ -94,7 +94,8 @@ try {
   await rawDb.collection('agentIdentities').insertOne({ _id: 'dk-rec-X', ownerId: ME.userId, orgId: ME.orgId, deviceId: pc.id, projectId: null, ccSessions: [], host: 'dk-host', createdAt: new Date() });
   const swx = await mcpH(runKey, 'start_work', { project: 'DK One', session: 'dk-rec-X', model: 'typed-model' });
   const rowX = await rawDb.collection('presence').findOne({ session: 'dk-rec-X', projectId: { $ne: null } });
-  check('2: start_work with the run key and a record id: typed model, run key, marked dispatched, no hook facts, no placement', !swx.isError && rowX?.model === 'typed-model' && String(rowX?.keyId ?? '').startsWith('run_') && !!rowX?.dispatched && (await rawDb.collection('agentIdentities').findOne({ _id: 'dk-rec-X' }))?.projectId == null, `${swx.text.slice(0, 200)} ${JSON.stringify([rowX?.model, rowX?.keyId, rowX?.dispatched])}`);
+  // Groundwork S5: a model's typed model is never stored (this call carries no hook header).
+  check('2: start_work with the run key and a record id: typed model ignored, run key, marked dispatched, no hook facts, no placement', !swx.isError && !rowX?.model && String(rowX?.keyId ?? '').startsWith('run_') && !!rowX?.dispatched && (await rawDb.collection('agentIdentities').findOne({ _id: 'dk-rec-X' }))?.projectId == null, `${swx.text.slice(0, 200)} ${JSON.stringify([rowX?.model, rowX?.keyId, rowX?.dispatched])}`);
   const sdn = await mcpH(runKey, 'set_doing', { task: task.ref });
   check('2: set_doing with the run key and no session still finds that run\'s own row', !sdn.isError, sdn.text.slice(0, 200));
   const ordersIn = sw.json?.orders ?? [];
@@ -135,6 +136,12 @@ try {
   const n2 = await mcpH(runKey, 'start_work', { project: 'DK One', session: randomUUID() });
   const nrow = n2.json?.session ? await rawDb.collection('presence').findOne({ session: n2.json.session }) : null;
   check('2: a fresh session id it names is marked dispatched too', !n2.isError && nrow?.dispatched?.ref === task.ref, n2.text.slice(0, 200));
+
+  // Groundwork S6: a dispatched run has no hook facts and no placement, so its set_where has no computer to key by: nothing is written, with a note.
+  const whBefore = JSON.stringify((await must(MCP, 'get_state', { project: 'DK One' })).state.where ?? {});
+  const ew = await mcpH(runKey, 'end_work', { project: 'DK One', state: [{ op: 'set_where', machine: 'dk-typed-box', branch: 'dk-branch', head: 'dk12345' }], friction: 'none', session: n2.json?.session });
+  const whAfter = (await must(MCP, 'get_state', { project: 'DK One' })).state.where ?? {};
+  check('2: end_work from a dispatched run with set_where writes no Where (it has no computer; the answer says so)', !ew.isError && JSON.stringify(whAfter) === whBefore && !whAfter['dk-typed-box'] && /not written/.test(JSON.stringify(ew.json ?? ew.text)), JSON.stringify([ew.text.slice(0, 300), whAfter]));
 
   // ---- 3: the run key opens nothing else ----
   const r1 = await api(runKey, 'POST', '/api/agent/start', { ccSession: cc, folders: ['fdk1'] });

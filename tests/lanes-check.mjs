@@ -14,7 +14,8 @@ export async function resolve(spec, ctx, next) {
 }`));
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
-const { busy, lineHolder, laneOut, nowHeldText, lineHeldText, dispatchedText } = await import(pathToFileURL(join(ROOT, 'lib/data/lanes.ts')).href);
+const { presenceState } = await import(pathToFileURL(join(ROOT, 'lib/data/presence-state.ts')).href);
+const { busy: busyOf, lineHolder: lineHolderOf, laneOut, nowHeldText, lineHeldText, dispatchedText } = await import(pathToFileURL(join(ROOT, 'lib/data/lanes.ts')).href);
 
 let failed = 0;
 const check = (name, ok, extra = '') => {
@@ -26,6 +27,10 @@ const NOW = Date.parse('2026-11-19T12:00:00Z');
 const minAgo = m => new Date(NOW - m * 60_000);
 const row = (state, ageMin, extra = {}) => ({ key: 'k', label: 'L', lastSeen: minAgo(ageMin), activity: { state, at: minAgo(ageMin), ...extra } });
 
+// Groundwork S7: busy and lineHolder take judged state (state() in lib/session/state.ts), so the rows here are judged with presenceState.
+const judge = (r, now = NOW) => ({ ...r, st: { ...presenceState(r, { now }), gone: presenceState(r, { now }).state === 'off' && Math.max(+(r.lastSeen ?? 0), +(r.activity?.at ?? 0), +(r.endedAt ?? 0)) <= now - 30 * 60_000 } });
+const busy = (r, now) => busyOf(judge(r, now).st);
+const lineHolder = (line, rows, refOf, now) => lineHolderOf(line, rows.map(r => judge(r, now)), refOf);
 // busy
 check('busy: working', busy(row('working', 2), NOW) === true);
 check('busy: working but stale is idle', busy(row('working', 15), NOW) === false);
@@ -54,8 +59,11 @@ check('lineHolder: no rows', lineHolder({ ref: 12, hold: { key: 'b', at: minAgo(
 check('lineHolder: off doer does not count', lineHolder({ ref: 12 }, [{ ...doer, ...row('off', 1), key: 'a', refNo: 12 }], ref, NOW) === null);
 
 // laneOut
-const out = laneOut({ ...row('waiting', 2, { why: 'prompt' }), person: 'Om', slot: 'S', branch: 'builder-s', doing: 7, lastResult: { text: 'done', at: minAgo(1) } }, NOW, { writtenBy: true });
-check('laneOut fields', out.label === 'L' && out.person === 'Om' && out.slot === 'S' && out.branch === 'builder-s' && out.task === 7 && out.state === 'waiting' && out.why === 'prompt' && out.lastResult.text === 'done' && out.writtenBy === true, JSON.stringify(out));
+const out = laneOut({ ...row('waiting', 2, { why: 'prompt' }), person: 'Om', mine: false, slot: 'S', branch: 'builder-s', doing: 7, lastResult: { text: 'done', at: minAgo(1) } }, { state: 'waiting', why: 'prompt' }, { writtenBy: true });
+check('laneOut fields', out.label === 'L' && out.person === 'Om' && out.slot === 'S' && out.branch === 'builder-s' && out.task === 7 && out.state === 'waiting' && out.why === 'need' && out.lastResult.text === 'done' && out.writtenBy === true, JSON.stringify(out));
+// A teammate's prompt or question shows as need (as the roster does); the owner's own session keeps it.
+check('laneOut: own session keeps prompt', laneOut({ ...row('waiting', 2), person: 'me', mine: true }, { state: 'waiting', why: 'prompt' }).why === 'prompt');
+check('laneOut: a teammate question shows as need', laneOut({ ...row('waiting', 2), person: 'Om', mine: false }, { state: 'waiting', why: 'question' }).why === 'need');
 check('laneOut has no session id', !('key' in out) && !('session' in out));
 
 // refusal texts
@@ -64,6 +72,7 @@ check('Now held text', nowHeldText({ label: 'Builder A', person: 'Om', state: 'w
 check('Line held text', lineHeldText({ id: 'ab12', text: 'Ship it', label: 'Builder A', state: 'working', ref: 12, nowHolder: 'Lead' }) ===
   'Next line ab12 "Ship it" is held by "Builder A" (working, on #12). Nothing was written. That session, the Now holder "Lead" or a person in the app can finish or edit it; add_next a new line, or send_message "Builder A".');
 check('Line held text: long text cut, no ref', lineHeldText({ id: 'x', text: 'y'.repeat(100), label: 'B', state: 'idle' }).includes(`"${'y'.repeat(60)}…"`) && !lineHeldText({ id: 'x', text: 'y', label: 'B', state: 'idle' }).includes(', on #'));
+check('Line held text: a gone Now holder says to take Now once that session is not working', lineHeldText({ id: 'x', text: 'y', label: 'B', state: 'working', nowGone: 'Lead' }).includes('take it with set_now once that session is not working'));
 check('Dispatched text', dispatchedText({ label: 'Worker', state: 'working', ref: 12 }) ===
   'A dispatched run never sets Now (held by "Worker", working). log_progress on #12, hand_in when done, or add_next.');
 

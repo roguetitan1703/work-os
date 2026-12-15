@@ -110,28 +110,6 @@ export function clockOf(iso: string, tz: string): string {
 
 const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
-/** presence-state.ts QUIET_MIN, repeated to keep this file import-free. */
-const QUIET_MS = 120 * 60_000;
-
-function overviewState(r: SessionRow, now?: number): SessionState {
-  if (r.waiting && r.waitingWhy === 'prompt') return 'waiting';
-  switch (r.state) {
-    case 'working':
-      return 'working';
-    case 'open':
-    case 'idle':
-      return now !== undefined && r.lastActiveAt && now - Date.parse(r.lastActiveAt) > QUIET_MS ? 'quiet' : 'idle';
-    case 'starting':
-      return 'starting';
-    case 'failed':
-      return 'failed';
-    case 'unknown':
-      return 'unknown';
-    default:
-      return 'off'; // closed, stopped
-  }
-}
-
 /** The state in words, as the badge says it. */
 function wordOf(state: SessionState, o: { mine: boolean; waitingOn?: 'need' | 'prompt' | 'question'; nextWork?: number; subagents?: number; control?: SessionRow }): string {
   const c = o.control;
@@ -154,7 +132,7 @@ function wordOf(state: SessionState, o: { mine: boolean; waitingOn?: 'need' | 'p
     case 'unknown':
       return 'No news';
     default:
-      return c?.state === 'stopped' ? 'Stopped' : 'Off';
+      return c?.stopped ? 'Stopped' : 'Off';
   }
 }
 
@@ -166,7 +144,7 @@ function fromWorker(w: WorkerRow, c: SessionRow | undefined, dup = false): Sessi
     state = 'waiting';
     waitingOn = 'prompt';
   }
-  if (c && state !== 'off' && overviewState(c) === 'starting') state = 'starting';
+  if (c && state !== 'off' && c.state === 'starting') state = 'starting';
   // Subagents are the computer's word about one Claude session, so they belong to the one row matched to it: another row of the
   // same Claude session (dup) takes none, and so is never made Working by them.
   const subagents = state === 'off' ? 0 : Math.max(w.subagents ?? 0, dup ? 0 : (c?.subagents ?? 0));
@@ -206,8 +184,9 @@ function fromWorker(w: WorkerRow, c: SessionRow | undefined, dup = false): Sessi
   };
 }
 
-function fromRow(r: SessionRow, now: number): SessionItem {
-  const state = overviewState(r, now);
+/** A row of the computer's own list that the roster does not list: the state is the one state() judged for it (lib/data/claude-overview.ts). */
+function fromRow(r: SessionRow): SessionItem {
+  const state = r.state;
   return {
     id: r.key,
     depth: 0,
@@ -268,7 +247,7 @@ export function mergeSessions(workers: WorkerRow[], rows: SessionRow[], o: { tz:
   for (const r of rows) {
     if (used.has(r.key)) continue;
     if (o.projectId && r.projectId !== o.projectId && r.controlProjectId !== o.projectId) continue;
-    groups.push([fromRow(r, o.now)]);
+    groups.push([fromRow(r)]);
   }
   const today = dayIn(new Date(o.now).toISOString(), o.tz);
   const rank = (g: SessionItem[]) => Math.min(...g.map(i => RANK[i.state]));

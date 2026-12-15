@@ -223,12 +223,11 @@ const plain = (v, n) => str(v).replace(/[^\w ./:\\()@+~-]/g, '?').slice(0, n);
  * What a session is told in a folder no project owns: fixed words, with the folder's path, remote and id (cut and cleaned:
  * a hostile folder name is data), the calls that file it, and suggestions from Work OS (names cleaned the same way).
  */
-export function unfiledText({ path: p, remote, folder, machine, candidates, worker = false, session }) {
+export function unfiledText({ path: p, remote, folder, candidates, worker = false, session }) {
   const P = plain(p, 100);
-  const M = plain(machine, 40);
   const where = `path: ${P}${remote ? `; remote: ${plain(remote, 80)}` : ''}${folder ? `; folder id: ${plain(folder, 40)}` : ''}`;
   const sid = typeof session === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(session) ? session : '';
-  const link = folder ? `{ project: "<name>", folder: "${plain(folder, 40)}", link: true }` : `{ project: "<name>", path: "${P}", machine: "${M}", link: true }`;
+  const link = folder ? `{ project: "<name>", folder: "${plain(folder, 40)}", link: true }` : `{ project: "<name>", path: "${P}", link: true }`;
   // A PC with the worker links by folder id only (/api/agent/start never reads a path link). A folder the worker has not scanned
   // has no id: the person adds or links it in the app, then the next prompt finds it.
   const noId = worker && !folder;
@@ -237,15 +236,15 @@ export function unfiledText({ path: p, remote, folder, machine, candidates, work
     ...(sid ? [`Session id: ${sid} (the Work OS hook puts it into every Work OS call, including the start_work that files this folder).`] : []),
     `This folder is not filed in Work OS (${where}). A remote never picks the project. Ask your person once which project this folder is for.`,
     noId
-      ? `The worker on this computer has not scanned this folder, so it cannot be filed from here. Ask your person to add or link it in Work OS under Claude › Setup › Computers (a new project: add_project first), or call start_work { path: "${P}", machine: "${M}", not_work_os: true } if it is not Work OS.`
-      : `Then call start_work ${link} to file it (a new project: add_project first, then the same call), or { path: "${P}", machine: "${M}", not_work_os: true } if it is not Work OS.`,
+      ? `The worker on this computer has not scanned this folder, so it cannot be filed from here. Ask your person to add or link it in Work OS under Claude › Setup › Computers (a new project: add_project first), or call start_work { path: "${P}", not_work_os: true } if it is not Work OS.`
+      : `Then call start_work ${link} to file it (a new project: add_project first, then the same call), or { path: "${P}", not_work_os: true } if it is not Work OS.`,
     names.length ? `Suggestions: ${names.join(', ')}.` : 'Suggestions: start_work { path, remote } lists candidates.',
   ].join('\n');
 }
 /** The one line a session sees on each prompt while its folder is still unfiled. */
 export const unfiledReminder = (folder, worker = false) => (worker && !folder
   ? 'Work OS: this folder is not filed yet. Ask your person to add or link it in Claude › Setup › Computers.'
-  : `Work OS: this folder is not filed yet. Ask your person which project, then start_work { project, ${folder ? `folder: "${plain(folder, 40)}", ` : 'path, machine, '}link: true }.`);
+  : `Work OS: this folder is not filed yet. Ask your person which project, then start_work { project, ${folder ? `folder: "${plain(folder, 40)}", ` : 'path, '}link: true }.`);
 
 const PRESENCE_AFTER = { prompt: 'working', tool: 'working', stop: 'idle', end: 'off' };
 /**
@@ -507,7 +506,8 @@ export function hookBase() {
   return checkBaseUrl(workerHome() ? loadConfig(workerHome()).baseUrl : deps.userUrl() || (cloud && run.server) || DEFAULT_URL);
 }
 
-export async function mcpCall(name, args) {
+/** `fail` (optional object): when the fetch itself throws (network down, timeout, a bad header value), `fail.network` gets the message; the answer is null either way. */
+export async function mcpCall(name, args, fail) {
   const key = process.env.WORK_OS_KEY || '';
   if (!/^wos_[A-Za-z0-9_-]{8,}$/.test(key)) return null;
   const base = hookBase();
@@ -521,7 +521,7 @@ export async function mcpCall(name, args) {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
       signal: AbortSignal.timeout(ms),
     });
-  } catch { return null; } // a bad header value or a network failure: the same answer
+  } catch (e) { if (fail) fail.network = String(e?.message || e).slice(0, 120); return null; } // a bad header value or a network failure: the same answer
   if (!res.ok) return null;
   const t = await res.text();
   const line = t.split('\n').find((l) => l.startsWith('data:'));

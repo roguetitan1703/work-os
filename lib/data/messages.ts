@@ -3,8 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { inTransaction, type MessageDoc, type PresenceDoc, type ProjectDoc } from '../db';
 import { addrShaped, currentRows, idShaped, matchSessions, rowKey, shortAddress } from './presence';
-import { presenceState } from './presence-state';
-import { followMoved, isChatRow } from './pickup';
+import { followMoved } from './pickup';
+import { isChatRow } from '../session/resolve';
+import { state as judge, type SessionState } from '../session/state';
 import { send, WAKE_CHAIN_MAX, type Sending } from './deliver';
 import { forUser, scoped, type Scope } from '../scope';
 import { memberNames } from '../people';
@@ -66,31 +67,41 @@ export const TO_MAX = 120;
  * Who a message is for: sessions (the sender's own, or one session of anyone in the organization on a project both read) and the project
  * they are on (or none: a session of the sender's own with no project). `via` says how a lead was picked, for the sender's note.
  */
-export type Resolved = { kind: 'session'; rows: PresenceDoc[]; project: ProjectDoc | null; via?: string };
+export type Resolved = { kind: 'session'; rows: PresenceDoc[]; project: ProjectDoc | null; via?: string; /** Said after the note about the session when the lead is off: nobody of its person is on the project now (the message waits on its key). */ noOne?: string };
 
 const WEEK_MS = 7 * 86_400_000;
 
+/** A lead session with its judged state (lib/session/state.ts, with the worker's evidence): `off` is not alive, `gone` off for 30 minutes or more. */
+export type Lead = { row: PresenceDoc; st: SessionState | null; off: boolean; gone: boolean };
+
 /**
  * The lead session of a project (Om, 20 Nov: a message to a project or a person goes to ONE session, never to all, and never to an inbox).
- * For the project (no `userId`): the session that holds Now when it is live; else the Now holder's person's most recent live main session
- * there (not a builder, not a dispatched run); else the Now holder itself, which is off: it gets the message when it starts, and the next
- * session of that person on the project takes it over (lib/data/pickup.ts sweepGone). Null when nobody holds Now.
+ * For the project (no `userId`): the session that holds Now when it is live (open and idle counts); else the Now holder's person's most
+ * recent live main session there (not a builder, not a dispatched run); else the Now holder itself, which is off: the message waits on its
+ * key, and the sender's note says nobody of its person is on the project now (Groundwork S7, decision 6). Null when nobody holds Now.
  * For a person: their session that holds Now, else their most recent live main session on the project, else their most recent session
- * there (off; handed on the same way). Null when they had no session on it this week.
+ * there (off; the same). Null when they had no session on it this week.
  */
-export async function leadOf(s: Scope, project: Pick<ProjectDoc, '_id'>, userId?: string): Promise<PresenceDoc | null> {
+
+export async function leadOf(s: Scope, project: Pick<ProjectDoc, '_id'>, userId?: string): Promise<Lead | null> {
   const c = await scoped(s);
   const st = await c.states.findOne({ _id: project._id }, { projection: { now: 1 } });
   const hold = st?.now?.hold?.key;
   const rows = await c.presence.find({ projectId: project._id, lastSeen: { $gt: new Date(Date.now() - WEEK_MS) }, ...(userId ? { userId } : {}) }).sort({ lastSeen: -1 }).limit(100).toArray();
-  const now = Date.now();
-  const live = (r: PresenceDoc) => presenceState({ lastSeen: r.lastSeen, activity: r.activity, endedAt: r.endedAt }, { now }).state !== 'off';
+  // Judged with the worker's evidence: an open idle session whose process runs is live, so it is the lead (Groundwork S7).
+  const sts = await judge(s.orgId, rows, { now: Date.now() });
+  const live = (r: PresenceDoc) => !!sts.get(r._id) && sts.get(r._id)!.state !== 'off';
+  const out = (r: PresenceDoc): Lead => {
+    const x = sts.get(r._id) ?? null;
+    return { row: r, st: x, off: !x || x.state === 'off', gone: !x || x.gone };
+  };
   const holder = hold ? rows.find(r => rowKey(r) === hold) : undefined;
-  if (holder && live(holder)) return holder;
+  if (holder && live(holder)) return out(holder);
   const who = userId ?? holder?.userId ?? (hold ? hold.slice(0, hold.indexOf(':')) : undefined);
   if (!who) return null;
   const main = rows.filter(r => r.userId === who && !r.dispatched && !r.parent && !isChatRow(r));
-  return main.find(live) ?? holder ?? main[0] ?? null;
+  const lead = main.find(live) ?? holder ?? main[0];
+  return lead ? out(lead) : null;
 }
 
 /**
@@ -145,7 +156,7 @@ export async function resolveTo(s: Scope, to: string, projectKey?: string): Prom
   if (!(await theirs.projects.findOne({ _id: project._id }, { projection: { _id: 1 } }))) throw new InputError(`${name} cannot read ${project.name}: a message to a person goes on a project you both read.`);
   const lead = await leadOf(s, project, userId);
   if (!lead) throw new InputError(`${name} has had no session on ${project.name} this week, so no session of theirs can take it: ask them a Need (ask) instead.`);
-  return { kind: 'session', rows: [lead], project, via: `${name}’s lead session on ${project.name}` };
+  return { kind: 'session', rows: [lead.row], project, via: `${name}’s lead session on ${project.name}`, ...(lead.off ? { noOne: noOneText(name, project.name) } : {}) };
 }
 
 /** A message with no `to`: the project's lead session (leadOf). Refused when nobody holds Now: it never goes to every session, and there is no inbox. */
@@ -155,9 +166,13 @@ export async function resolveLead(s: Scope, projectKey: string): Promise<Resolve
   if (!project) throw new NotFoundError(`Project "${projectKey.trim().slice(0, 120)}" not found`);
   const lead = await leadOf(s, project);
   if (!lead) throw new InputError(`No session holds Now on ${project.name}, so it has no lead session: call list_sessions {project: "${project.name}"} and pass one session’s address as to (or pass a person’s name as to).`);
-  const names = lead.userId === s.userId ? null : await memberNames(s.orgId);
-  return { kind: 'session', rows: [lead], project, via: `the lead session of ${project.name}${names ? ` (${names[lead.userId] || 'a member'}’s)` : ''}` };
+  const names = lead.row.userId === s.userId && !lead.off ? null : await memberNames(s.orgId);
+  const person = names ? names[lead.row.userId] || 'a member' : '';
+  // Decision 6 (Groundwork S7): a lead that is off still gets the message on its key, as before; the note says nobody of its person is on the project. To refuse it instead, change this function only.
+  return { kind: 'session', rows: [lead.row], project, via: `the lead session of ${project.name}${names && lead.row.userId !== s.userId ? ` (${person}’s)` : ''}`, ...(lead.off ? { noOne: noOneText(person, project.name) } : {}) };
 }
+
+const noOneText = (person: string, project: string) => `no lead session of ${person} is live on ${project}`;
 
 export type SendTarget = Resolved | { kind: 'reply'; project: ProjectDoc | null; toSids: string[]; toLabel?: string };
 
@@ -184,11 +199,13 @@ export async function sendMessage(
   const toLabel = target.kind === 'session' ? target.rows[0].label || target.rows[0].ai : target.kind === 'reply' ? target.toLabel : undefined;
   // The wake chain: an agent's word carries the chain of the turn it was sent in plus one (docs/flows/agent-system.md 16.12); a person's, the app's and chat's word start at 0.
   let chain = 0;
+  let noSession = !from.session;
   if (from.word === 'agent' && from.session) {
     // The highest chain across every row of this session (it may have a row on another project): a row with chain 0 cannot hide a higher one.
     const rows = await c.presence.find({ userId: s.userId, session: from.session }, { projection: { turnChain: 1 } }).limit(20).toArray();
     // No row at all: the turn cannot be shown, so this word counts as the end of the chain and never wakes.
     chain = rows.length ? Math.min(9, Math.max(0, ...rows.map(r => (r.turnChain ?? -1) + 1))) : WAKE_CHAIN_MAX;
+    if (!rows.length) noSession = true; // the same word as a message from no session: nothing shows which turn it was sent in
   } else if (from.word === 'agent' && o.via !== 'discord-issue') chain = WAKE_CHAIN_MAX; // names no session: the same (a Discord issue starts a chain)
   const doc: MessageDoc = {
     _id,
@@ -221,16 +238,19 @@ export async function sendMessage(
   await c.messages.insertOne(doc);
   // The feed says a message came, never what it says (the body stays with its reader): placed like the message.
   const actor = from.actor ?? (from.word === 'person' ? userActor(s.userId) : agentActor('claude', s.userId));
-  await logChange(c, doc, actor, 'message_sent', { subject: { kind: 'message', id: _id, title: input.kind }, ...(project ? { projectId: project._id } : {}), at: doc.at });
-  const sending: Sending = { kind: input.kind, direct: toSids.length > 0, chain, ...(o.wakes ? { wakes: true } : {}) };
+  // The message is stored: a failure writing the feed row must not turn it into an error (a retry would send it twice).
+  await logChange(c, doc, actor, 'message_sent', { subject: { kind: 'message', id: _id, title: input.kind }, ...(project ? { projectId: project._id } : {}), at: doc.at }).catch(err => console.error('[send_message] feed', err instanceof Error ? err.name : 'error'));
+  const sending: Sending = { kind: input.kind, direct: toSids.length > 0, chain, ...(noSession && chain >= WAKE_CHAIN_MAX ? { noSession: true } : {}), ...(o.wakes ? { wakes: true } : {}) };
   let note: string;
   // The rows the message goes to (a reply: the sessions it goes back to, whoever owns them), by key; labels only.
   const rows = target.kind === 'session' ? target.rows : (await c.presence.find({ projectId: project?._id ?? null, $or: toSids.map(k => { const i = k.indexOf(':'); return { userId: k.slice(0, i), key: k.slice(i + 1) }; }) }).sort({ lastSeen: -1 }).limit(200).toArray()).filter(r => toSids.includes(rowKey(r)));
   // send (lib/data/deliver.ts) signals an idle session waiting for a message (no data in it; it reads through its own door) and words the note; every kind may wake it, within the wake caps.
-  const sent = await send(s, sending, rows, toSids);
+  // The message is stored: a failure reading the state must not turn it into an error (a retry would send it twice).
+  const sent = await send(s, sending, rows, toSids).catch(err => { console.error('[send_message] state', err instanceof Error ? err.name : 'error'); return [...new Set(rows.map(r => r.label || r.ai))].slice(0, 5).map(n => `${n}: state unknown`).join('; '); });
   note = rows.length ? sent : 'that session is gone; it gets this if it starts again';
   const n = new Set(rows.map(rowKey)).size;
   if (target.kind === 'session' && n > 1) note = `reaches ${n} sessions: ${note}`;
+  if (target.kind === 'session' && target.noOne) note = `${note}; ${target.noOne}`;
   if (target.kind === 'session' && target.via) note = `${target.via}, ${note}`;
   return { message: doc, project, target: note };
 }

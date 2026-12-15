@@ -29,6 +29,9 @@ import { LiveRefresh } from '@/components/live-refresh';
 export const dynamic = 'force-dynamic';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  // The render stamp the page's stream is judged against: taken before any read, so a write that lands after a read below is never older than it.
+  // eslint-disable-next-line react-hooks/purity -- a server render runs once per request; the stamp marks it
+  const renderStamp = Date.now();
   // proxy.ts checked the session cookie; this also needs a membership (an account in no organization sees nothing).
   const caller = await getCaller();
   if (!caller) redirect('/login');
@@ -77,8 +80,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <PullToRefresh targetId="app-main" />
       <StartClaude />
       <Preloader />
-      {/* eslint-disable-next-line react-hooks/purity -- a server render runs once per request; the stamp marks it */}
-      <LiveRefresh stamp={Date.now()} />
+      <LiveRefresh stamp={renderStamp} />
     </AppContextProvider>
   );
 }

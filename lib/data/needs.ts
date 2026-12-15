@@ -2,7 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { cache } from 'react';
 import type { Document } from 'mongodb';
-import { askerIsOff, handAnswer } from './deliver';
+import { askerIsOff, askersOff, handAnswer } from './deliver';
 import { requestContext } from '../request-context';
 import type { HandInResult } from '../types';
 import { inTransaction, nextSeq, type DeclutterNeed, type NeedDoc, type TaskDoc, type NeedKind, type NeedOption, type NeedStatus, type NeedWord } from '../db';
@@ -11,7 +11,7 @@ import type { Actor } from '../actors';
 import { isMember } from '../people';
 import { InputError, NotFoundError } from './errors';
 import { placeIn, placeOf, resolveProject } from './projects';
-import { presenceState } from './presence-state';
+import { state as sessionStates } from '../session/state';
 
 // Needs: one ask to one person (docs/archive/plan-1-3.md, slice 4; flows N1, N2, B1, B2, F2). A Need replaces "waits on
 // Om" in progress text and chat. Stamped with its project's placement (the door filters each document by its own
@@ -345,16 +345,16 @@ export async function askNeed(s: Scope, input: AskInput): Promise<{ need: Need; 
  * always; a review and a Monday Need never; any other agent or chat Need only while the session that asked is not off
  * (no session on the Need, or no row for it, means we cannot tell: yes). Checked when it is queued and again when sent.
  */
-export async function reachesPhone(c: Collections, n: Pick<NeedDoc, 'kind' | 'release' | 'batch' | 'from' | 'projectId'>, now: number): Promise<boolean> {
+export async function reachesPhone(c: Collections, n: Pick<NeedDoc, 'kind' | 'release' | 'batch' | 'from' | 'projectId' | 'orgId'>, now: number): Promise<boolean> {
   if (n.release) return true;
   if (n.from.word === 'person') return true;
   if (n.kind === 'review' || n.batch === 'monday') return false;
   const sid = n.from.session;
   const askerId = 'userId' in n.from.actor && n.from.actor.userId ? n.from.actor.userId : null;
   if (!sid || !askerId) return true;
-  const row = await c.presence.findOne({ userId: askerId, projectId: n.projectId, $or: [{ session: sid }, { key: sid }] }, { projection: { lastSeen: 1, activity: 1, endedAt: 1 } });
+  const row = await c.presence.findOne({ userId: askerId, projectId: n.projectId, $or: [{ session: sid }, { key: sid }] });
   if (!row) return true;
-  return presenceState(row, { now, needs: true }).state !== 'off';
+  return (await sessionStates(n.orgId, [row], { now })).get(row._id)?.state !== 'off';
 }
 
 export type NeedFilter = {
@@ -552,7 +552,8 @@ export async function takeOffAskerNeeds(s: Scope, projectId: string, me: { sessi
     .limit(30)
     .toArray();
   const off: NeedDoc[] = [];
-  for (const d of docs) if (await askerIsOff(s.orgId, projectId, s.userId, d.from.session!, now)) off.push(d);
+  const offSessions = await askersOff(s.orgId, projectId, s.userId, docs.map(d => d.from.session!), now);
+  for (const d of docs) if (offSessions.has(d.from.session!)) off.push(d);
   const take = off.slice(0, 5);
   if (!take.length) return { lines: [], more: 0 };
   const { timezoneOf } = await import('../profile');

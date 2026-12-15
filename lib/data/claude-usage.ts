@@ -4,6 +4,8 @@ import { addDays, clockInTz, dateInTz, isTimeZone, startOfDay } from '../dates';
 import { getUserSetting, scoped, setUserSetting, type Scope } from '../scope';
 import { quietly } from '../live';
 import { InputError } from './errors';
+import { identitiesOf } from '../session/resolve';
+import { groupKey, stampOf } from './usage-ident';
 
 // Claude usage per session (Work OS note a289ffec58). Workers send each day's token counts per session, part (main
 // conversation or one subagent) and model, read from Claude Code's own transcripts: counts only, never message text.
@@ -182,14 +184,19 @@ export async function saveUsage(s: Scope, deviceId: string, raw: unknown): Promi
   const c = await scoped(s);
   const now = new Date();
   const ov = await ordersVersion(c);
+  // Whose it is: the session record that holds the Claude Code session id (a /clear gives one record several ids), through its owner (identitiesOf, one query). Its id is stored as `ident`; the account is the worker's, per line.
+  const ids = [...new Set([...rows.map(r => r.sessionId), ...buckets.map(b => b.sessionId), ...events.map(e => e.sessionId)])];
+  const recs = (await identitiesOf(s, ids, deviceId)).map(r => ({ _id: r._id, ccSessions: r.ccSessions }));
+  const stamp = (sessionId: string, acct: string) => ({ ...stampOf(recs, sessionId), acct });
   await quietly(async () => {
     if (rows.length) await c.claudeUsage.bulkWrite(
       rows.map(r => {
+        const st = stamp(r.sessionId, r.acct);
         const meta = sessions.get(r.sessionId) ?? { title: '', folder: 'unknown', origin: 'other' as SessionOrigin };
         return {
           updateOne: {
             filter: { _id: `${deviceId}:${r.sessionId}:${r.part}:${r.model}:${r.day}` },
-            update: { $set: { deviceId, sessionId: r.sessionId, part: r.part, ...(r.partName ? { partName: r.partName } : {}), model: r.model, day: r.day, dayAt: new Date(r.day + 'T00:00:00Z'), i: r.i, cw: r.cw, cr: r.cr, o: r.o, title: meta.title, folder: meta.folder, origin: meta.origin, updatedAt: now, ov, ...(r.acct ? { acct: r.acct } : {}) } },
+            update: { $set: { deviceId, sessionId: r.sessionId, part: r.part, ...(r.partName ? { partName: r.partName } : {}), model: r.model, day: r.day, dayAt: new Date(r.day + 'T00:00:00Z'), i: r.i, cw: r.cw, cr: r.cr, o: r.o, title: meta.title, folder: meta.folder, origin: meta.origin, updatedAt: now, ov, ...(st.acct ? { acct: st.acct } : {}), ...(st.ident ? { ident: st.ident } : {}) } },
             upsert: true,
           },
         };
@@ -198,26 +205,32 @@ export async function saveUsage(s: Scope, deviceId: string, raw: unknown): Promi
     );
     if (buckets.length) {
       await c.claudeUsageBuckets.bulkWrite(
-        buckets.map(x => ({
+        buckets.map(x => {
+        const st = stamp(x.sessionId, x.acct);
+        return {
           updateOne: {
             filter: { _id: `${deviceId}:${x.sessionId}:${x.part}:${x.model}:${x.at.toISOString()}` },
-            update: { $set: { deviceId, sessionId: x.sessionId, part: x.part, model: x.model, at: x.at, acct: x.acct, i: x.i, cw: x.cw, cw1h: x.cw1h, cr: x.cr, o: x.o, n: x.n, ...(x.peakCtx ? { peakCtx: x.peakCtx } : {}), ov, updatedAt: now } },
+            update: { $set: { deviceId, sessionId: x.sessionId, part: x.part, model: x.model, at: x.at, acct: st.acct, ...(st.ident ? { ident: st.ident } : {}), i: x.i, cw: x.cw, cw1h: x.cw1h, cr: x.cr, o: x.o, n: x.n, ...(x.peakCtx ? { peakCtx: x.peakCtx } : {}), ov, updatedAt: now } },
             upsert: true,
           },
-        })) as never,
+        };
+      }) as never,
         { ordered: false },
       );
     }
     if (events.length) {
       // Written once: a repeat of an event (the worker sends it again after a failed report) changes nothing.
       await c.claudeUsageEvents.bulkWrite(
-        events.map(e => ({
+        events.map(e => {
+        const st = stamp(e.sessionId, e.acct);
+        return {
           updateOne: {
             filter: { _id: `${deviceId}:${e.id}` },
-            update: { $setOnInsert: { deviceId, sessionId: e.sessionId, part: e.part, kind: e.kind, at: e.at, acct: e.acct, ...(e.kind === 'limit' ? { which: e.which, resetAt: e.resetAt ?? null } : { trigger: e.trigger, pre: e.pre, post: e.post }), ov, createdAt: now } },
+            update: { $setOnInsert: { deviceId, sessionId: e.sessionId, part: e.part, kind: e.kind, at: e.at, acct: st.acct, ...(st.ident ? { ident: st.ident } : {}), ...(e.kind === 'limit' ? { which: e.which, resetAt: e.resetAt ?? null } : { trigger: e.trigger, pre: e.pre, post: e.post }), ov, createdAt: now } },
             upsert: true,
           },
-        })) as never,
+        };
+      }) as never,
         { ordered: false },
       );
     }
@@ -333,7 +346,7 @@ export async function usageReport(s: Scope, opts: { range?: string; tz: string; 
     bump(byModel, familyOf(d.model) === 'Other' ? d.model : modelName(d.model), familyOf(d.model) === 'Other' ? d.model : modelName(d.model), w);
     byDay.set(d.day, (byDay.get(d.day) ?? 0) + w);
     bump(byAcct, d.acct || 'unknown', d.acct || 'unknown', w);
-    const key = `${d.deviceId}|${d.sessionId}`;
+    const key = groupKey(d);
     let a = sessions.get(key);
     if (!a) sessions.set(key, (a = { meta: d, total: 0, tokens: 0, models: new Map(), parts: new Map(), lastDay: d.day }));
     if (d.day >= a.lastDay) { a.lastDay = d.day; if (d.title || !a.meta.title) a.meta = d; }
@@ -351,8 +364,8 @@ export async function usageReport(s: Scope, opts: { range?: string; tz: string; 
   // Peak context per (computer, session, part) from the 5-minute buckets (the last 7 days): the largest context one call carried.
   const peak = new Map<string, number>();
   try {
-    const bks = (await c.claudeUsageBuckets.aggregate([{ $match: { at: { $gte: startOfDay(from, opts.tz) }, peakCtx: { $gt: 0 } } }, { $group: { _id: { deviceId: '$deviceId', sessionId: '$sessionId', part: '$part' }, peakCtx: { $max: '$peakCtx' } } }]).toArray()) as { _id: { deviceId: string; sessionId: string; part: string }; peakCtx: number }[];
-    for (const x of bks) { if (revoked.has(x._id.deviceId)) continue; peak.set(`${x._id.deviceId}|${x._id.sessionId}|${x._id.part}`, x.peakCtx); }
+    const bks = (await c.claudeUsageBuckets.aggregate([{ $match: { at: { $gte: startOfDay(from, opts.tz) }, peakCtx: { $gt: 0 } } }, { $group: { _id: { deviceId: '$deviceId', sessionId: '$sessionId', ident: '$ident', part: '$part' }, peakCtx: { $max: '$peakCtx' } } }]).toArray()) as { _id: { deviceId: string; sessionId: string; ident?: string; part: string }; peakCtx: number }[];
+    for (const x of bks) { if (revoked.has(x._id.deviceId)) continue; const k = `${groupKey(x._id)}|${x._id.part}`; peak.set(k, Math.max(peak.get(k) ?? 0, x.peakCtx)); }
   } catch { /* no buckets: no peaks */ }
   const bySession: UsageSession[] = [];
   const byProject = new Map<string, { name: string; weight: number }>();
@@ -372,7 +385,7 @@ export async function usageReport(s: Scope, opts: { range?: string; tz: string; 
       project: pid && pname ? { id: pid, name: pname } : null,
       weight: Math.round(a.total),
       share: total ? a.total / total : 0,
-      peakCtx: peak.get(`${deviceId}|${a.meta.sessionId}|main`) ?? 0,
+      peakCtx: peak.get(`${key}|main`) ?? 0,
       tokens: a.tokens,
       models: slices(a.models, a.total, 4),
       subagents: {
@@ -382,7 +395,7 @@ export async function usageReport(s: Scope, opts: { range?: string; tz: string; 
         items: subs
           .sort((x, y) => y[1].weight - x[1].weight)
           .slice(0, 20)
-          .map(([id, p]) => ({ id, name: p.name, weight: Math.round(p.weight), share: total ? p.weight / total : 0, peakCtx: peak.get(`${deviceId}|${a.meta.sessionId}|${id}`) ?? 0, models: slices(p.models, p.weight, 3) })),
+          .map(([id, p]) => ({ id, name: p.name, weight: Math.round(p.weight), share: total ? p.weight / total : 0, peakCtx: peak.get(`${key}|${id}`) ?? 0, models: slices(p.models, p.weight, 3) })),
       },
       lastDay: a.lastDay,
     });
@@ -398,22 +411,22 @@ export async function usageReport(s: Scope, opts: { range?: string; tz: string; 
   const sinceAt = new Date(new Date(from + 'T00:00:00Z').getTime() - 86_400_000);
   const evDocs = ((await c.claudeUsageEvents.find({ at: { $gte: sinceAt } }).sort({ at: -1 }).limit(2000).toArray()) as ClaudeUsageEventDoc[]).filter(e => !revoked.has(e.deviceId) && dateInTz(e.at, opts.tz) >= from);
   const titleOf = new Map<string, string>();
-  for (const a of sessions.values()) titleOf.set(a.meta.sessionId, a.meta.title || a.meta.folder);
+  for (const a of sessions.values()) titleOf.set(a.meta.ident ?? a.meta.sessionId, a.meta.title || a.meta.folder);
   const sessionName = (id: string) => titleOf.get(id) || id.slice(0, 8);
   const limits = evDocs
     .filter(e => e.kind === 'limit')
     .slice(0, 20)
-    .map(e => ({ at: e.at.toISOString(), which: e.which ?? 'other', resetAt: e.resetAt ? e.resetAt.toISOString() : null, account: accountName(e.acct), session: sessionName(e.sessionId) }));
+    .map(e => ({ at: e.at.toISOString(), which: e.which ?? 'other', resetAt: e.resetAt ? e.resetAt.toISOString() : null, account: accountName(e.acct), session: sessionName(e.ident ?? e.sessionId) }));
   const comp = new Map<string, { n: number; pre: number; post: number }>();
   let compTotal = 0;
   for (const e of evDocs) {
     if (e.kind !== 'compact') continue;
     compTotal++;
-    const x = comp.get(e.sessionId) ?? { n: 0, pre: 0, post: 0 };
+    const x = comp.get(e.ident ?? e.sessionId) ?? { n: 0, pre: 0, post: 0 };
     x.n++;
     x.pre += e.pre ?? 0;
     x.post += e.post ?? 0;
-    comp.set(e.sessionId, x);
+    comp.set(e.ident ?? e.sessionId, x);
   }
   const compactions = {
     total: compTotal,

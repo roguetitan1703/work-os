@@ -162,14 +162,38 @@ try {
 
   // ---- 2. Every kind wakes an idle session (here the second session, by address) ----
   const o2a = ls.sessions.find(x => x.name === 'MS6 second')?.address;
+  // The first send has no wait open, exactly; a wait that ended less than 5 s ago still counts as open (POLL_GRACE_MS), so later ones may say either.
   for (const kind of ['fyi', 'decision', 'request', 'question']) {
     await drain(O2.token, ME.userId, O2.sid); // hand over anything older first
     await idle(ME.userId, O2.sid);
     const m = await must(chat, 'send_message', { to: o2a, kind, body: `ms6: a ${kind} wakes` });
     const w = await wait(O2.token);
-    check(`2: a ${kind} wakes the idle session`, w.json?.wake === true && (w.json.ack ?? []).includes(m.id) && /idle; (woken now|it reads it at its next turn \(no wait open\))/.test(m.target), `${m.target} | ${w.text.slice(0, 160)}`);
+    check(`2: a ${kind} wakes the idle session`, w.json?.wake === true && (w.json.ack ?? []).includes(m.id) && (kind === 'fyi' ? /idle; it reads it at its next turn \(no wait open\)/ : /idle; (woken now|it reads it at its next turn \(no wait open\))/).test(m.target), `${m.target} | ${w.text.slice(0, 160)}`);
     await ack(O2.token, w.json?.ack);
   }
+  // With a wait open at the send, the note says "woken now", exactly.
+  await drain(O2.token, ME.userId, O2.sid);
+  await idle(ME.userId, O2.sid);
+  await new Promise(r => setTimeout(r, 5500)); // past the grace of the last wait
+  const pw = wait(O2.token);
+  await new Promise(r => setTimeout(r, 1500));
+  const mw = await must(chat, 'send_message', { to: o2a, kind: 'fyi', body: 'ms6: woken now' });
+  const ww = await pw;
+  check('2: with a wait open the note says "idle; woken now", exactly', /idle; woken now/.test(mw.target) && !/no wait open/.test(mw.target) && ww.json?.wake === true && (ww.json.ack ?? []).includes(mw.id), `${mw.target} | ${ww.text.slice(0, 160)}`);
+  await ack(O2.token, ww.json?.ack);
+
+  // A message from a key with no session does not wake (S2 follow-up): with a wait open the note says so, and a later wake by a person's word carries only that one.
+  await drain(O2.token, ME.userId, O2.sid);
+  await idle(ME.userId, O2.sid);
+  await new Promise(r => setTimeout(r, 5500)); // past the grace of the last wait
+  const pw2 = wait(O2.token);
+  await new Promise(r => setTimeout(r, 1500));
+  const mn = await must(kA, 'send_message', { to: o2a, kind: 'fyi', body: 'ms6: from a key with no session' });
+  check('2: a message from no session does not wake: the note says so, with a wait open', /idle; it reads it at its next turn \(a message from no session does not wake\)/.test(mn.target), mn.target);
+  const mp = await must(chat, 'send_message', { to: o2a, kind: 'fyi', body: 'ms6: a person\'s word wakes it' });
+  const w2 = await pw2;
+  check('2: …the wait is woken by the one that may wake, not by the one from no session', w2.json?.wake === true && (w2.json.ack ?? []).includes(mp.id) && !(w2.json.ack ?? []).includes(mn.id), w2.text.slice(0, 200));
+  await ack(O2.token, w2.json?.ack);
 
   // ---- 6. A registered session without the hook ----
   const H = await must(kA, 'start_work', { project: NAME, label: 'MS6 no hook' });
