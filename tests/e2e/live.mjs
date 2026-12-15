@@ -4,7 +4,7 @@
 // in a field and catches up when they leave it; a hidden tab catches up when it is shown again; the unread badge
 // follows an assignment. Phone (390, touch) and desktop (1280). Seed profile: none.
 import { randomBytes } from 'node:crypto';
-import { B, ME, MCP, check, finish, launch, login, makeUser, mkKey, rawDb, setProfile } from './lib.mjs';
+import { B, EMAIL, PW, ME, MCP, check, finish, launch, login, makeUser, mkKey, rawDb, setProfile } from './lib.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, ms = 10000) {
@@ -45,8 +45,15 @@ try {
     let rsc = 0;
     p.on('request', r => { if (r.headers()['rsc'] && new URL(r.url()).origin === B) rsc++; });
     await login(p, { phone, next: '/tasks' });
+    // S8 round 5 (item 1): a page loaded with no hint since its render does not fetch itself again when its stream says hello.
+    let loadFetches = 0;
+    const onReq = r => { if (r.headers()['rsc'] && !r.headers()['next-router-prefetch'] && new URL(r.url()).origin === B) loadFetches++; };
+    p.on('request', onReq);
     await p.goto(B + '/tasks');
     await p.waitForLoadState('networkidle').catch(() => {});
+    await sleep(2500);
+    p.off('request', onReq);
+    check(`${vp} a fresh page load with no hint since its render costs no extra page fetch`, loadFetches === 0, `page fetches ${loadFetches}`);
     // Set after each navigation; still there when a change shows means the page was not reloaded.
     const keep = () => p.evaluate(() => { window.__keep = 1; });
     const kept = () => p.evaluate(() => window.__keep === 1);
@@ -172,6 +179,42 @@ try {
     }
 
     await ctx.close();
+  }
+  // S8 round 5 (item 1): the stream's hello says missed only when a hint went out after the render stamp (server clock), or the stamp predates the server process.
+  {
+    const r = await fetch(B + '/api/auth/sign-in/email', { method: 'POST', headers: { origin: B, 'content-type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password: PW }), redirect: 'manual' });
+    const cookie = r.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => !/=$/.test(c)).join('; ');
+    const hello = async since => {
+      const ac = new AbortController();
+      const res = await fetch(B + '/api/stream' + (since === undefined ? '' : '?since=' + since), { headers: { accept: 'text/event-stream', cookie }, signal: ac.signal });
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      const end = Date.now() + 8000;
+      while (Date.now() < end && !/event: hello\ndata: [^\n]*\n/.test(buf)) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+      }
+      ac.abort();
+      const m = /event: hello\ndata: ([^\n]*)\n/.exec(buf);
+      return m ? JSON.parse(m[1]) : null;
+    };
+    await sleep(1500);
+    const stamp = Date.now();
+    await sleep(600);
+    const h0 = await hello(stamp);
+    check('stream hello: no hint since the render stamp, missed is not true', !!h0 && h0.missed !== true, JSON.stringify(h0));
+    await as(kB, 'add_task', { title: `Between render and stream ${tag()}`, project: 'Live Team' }); // a hint goes out before the page's stream registers
+    await sleep(500);
+    const h1 = await hello(stamp);
+    check('stream hello: a hint sent after the render stamp and before the stream opened: missed is true', h1?.missed === true, JSON.stringify(h1));
+    const h2 = await hello(Date.now());
+    check('stream hello: a stamp newer than the last hint: missed is not true', !!h2 && h2.missed !== true, JSON.stringify(h2));
+    const h3 = await hello(1);
+    check('stream hello: a stamp older than the server process: missed is true', h3?.missed === true, JSON.stringify(h3));
+    const h4 = await hello();
+    check('stream hello: no stamp (a reconnect): no missed', !!h4 && h4.missed === undefined, JSON.stringify(h4));
   }
 } catch (e) {
   check('suite ran to the end', false, e.stack ?? String(e));

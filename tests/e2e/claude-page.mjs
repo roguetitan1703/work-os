@@ -321,6 +321,17 @@ async function suite(vp) {
   await p.screenshot({ path: `${SP}/cl-${vp}-listed-unknown-working-dark.png` });
   await p.evaluate(() => document.documentElement.classList.remove('dark'));
   await db.collection('devices').updateOne({ _id: D1 }, { $unset: { claudeSessions: '' } });
+  // S8 round 5 (item 9): a dead launcher record no list shows, its own hook row live: the sheet has Stop and no Resume or Remove.
+  {
+    const sGone = await mkSess(D1, 'f_alpha1', A, 'dead', { updatedAt: new Date(Date.now() - 20 * 60_000) });
+    await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-hook4', label: 'Gone record hook row' }, { 'x-work-os-hook': '1' });
+    await db.collection('presence').updateOne({ _id: `${ME.userId}:s:cp-hook4:${A}` }, { $set: { ccSession: sGone, machine: D1, lastSeen: new Date(), activity: { state: 'working', at: new Date() } }, $unset: { endedAt: '' } });
+    await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+    const sg = await stopSheet(`${D1}:${sGone}`, 'gone-record-live-hook');
+    check(T('a dead record no list shows, with a live hook row: its sheet has Stop and no Resume or Remove'), sg.stop === 1 && sg.resume === 0 && sg.remove === 0, JSON.stringify(sg));
+    await db.collection('presence').deleteOne({ _id: `${ME.userId}:s:cp-hook4:${A}` });
+    await db.collection('workerSessions').deleteOne({ _id: sGone });
+  }
 
   // ── Set up (step 1 must be done for the PC step to open: Claude was used through MCP above; make it certain) ──
   await rawDb.collection('settings').updateOne({ _id: 'status:' + ME.userId }, { $set: { area: 'status', orgId: ME.orgId, userId: ME.userId, lastMcpAt: new Date() } }, { upsert: true });
