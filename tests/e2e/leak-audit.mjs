@@ -474,7 +474,9 @@ try {
       for (const k of ['btnUndo', 'btnDone', 'btnFor', 'btnReply']) {
         const r = await mustMcp(A.chat, 'add_task', { title: can(tg + k, allow) + ' recorded from Discord', project: o.projectName, assignee: 'me' });
         o[k] = r.created.ref;
-        await rawDb.collection('tasks').updateOne({ orgId: A.orgId, ref: o[k] }, { $set: { source: { kind: 'discord', guildId: G1, channelId: GEN1, messageId: '88800000000000' + String(1000 + ++mid), url: 'https://discord.com/channels/1/2/3', tracked: 'issue', replyId: '777000000000' + String(100000 + mid), replyChannelId: GEN1 } } });
+        const btnMid = '88800000000000' + String(1000 + ++mid);
+        if (o === P && k === 'btnReply') P.btnMsg = btnMid; // the file route probe (build 4) aims at this report's post
+        await rawDb.collection('tasks').updateOne({ orgId: A.orgId, ref: o[k] }, { $set: { source: { kind: 'discord', guildId: G1, channelId: GEN1, messageId: btnMid, url: 'https://discord.com/channels/1/2/3', tracked: 'issue', replyId: '777000000000' + String(100000 + mid), replyChannelId: GEN1 } } });
       }
     }
   }
@@ -568,6 +570,8 @@ try {
   // Discord messages: the first organization's #general (A and T), its #secret (A only), the second's (X)
   const mid = n => '8880000000000000' + String(n).padStart(2, '0');
   msgs[GEN1] = [{ id: mid(1), channel_id: GEN1, content: can('dgen1', ['A', 'T']), author: { id: DU, username: 'u' }, timestamp: now.toISOString(), mentions: [], mention_roles: [], mention_everyone: false, embeds: [], attachments: [], type: 0 }];
+  // the post of A's private bug-channel report (P.btnMsg), with one file: only A's own organization-scoped lookup finds it (route /api/discord/file)
+  msgs[GEN1].push({ id: P.btnMsg, channel_id: GEN1, content: '', author: { id: DU, username: 'u' }, timestamp: now.toISOString(), mentions: [], mention_roles: [], mention_everyone: false, embeds: [], attachments: [{ filename: 'lkq-report.png', url: `http://127.0.0.1:${process.env.E2E_DISCORD_PORT || 4401}/cdn/lkq.png`, size: 8, content_type: 'image/png' }], type: 0 });
   msgs[SEC1] = [{ id: mid(2), channel_id: SEC1, content: can('dsec1', ['A']), author: { id: DU, username: 'u' }, timestamp: now.toISOString(), mentions: [], mention_roles: [], mention_everyone: false, embeds: [], attachments: [{ filename: 'lkq-secret.png', url: `http://127.0.0.1:${process.env.E2E_DISCORD_PORT || 4401}/cdn/lkq.png`, size: 8, content_type: 'image/png' }], type: 0 }];
   msgs[GEN2] = [{ id: mid(3), channel_id: GEN2, content: can('dgen2', ['X']), author: { id: DU, username: 'u' }, timestamp: now.toISOString(), mentions: [], mention_roles: [], mention_everyone: false, embeds: [], attachments: [{ filename: 'lkq-other.png', url: `http://127.0.0.1:${process.env.E2E_DISCORD_PORT || 4401}/cdn/lkq.png`, size: 8, content_type: 'image/png' }], type: 0 }];
 
@@ -646,11 +650,15 @@ try {
   Object.assign(TARGET.T, { btnUndo: P.btnUndo, btnDone: P.btnDone, btnFor: P.btnFor, btnReply: P.btnReply });
   Object.assign(TARGET.X, { btnUndo: S.btnUndo, btnDone: S.btnDone, btnFor: S.btnFor, btnReply: S.btnReply });
   Object.assign(FAKE, { btnUndo: 95001, btnDone: 95002, btnFor: 95003, btnReply: 95004 });
+  // The file route's post (P.btnMsg, in #general): T and X aim at it (X is in another organization), a made-up post id is the twin.
+  Object.assign(TARGET.T, { btnMsg: P.btnMsg });
+  Object.assign(TARGET.X, { btnMsg: P.btnMsg });
+  FAKE.btnMsg = '888000000000099999';
   // A's own (the control calls)
   FAKE_REF.v = FAKE;
   const OWN = { task: P.task, ref: P.taskRef, looseRef: P.looseRef, trashRef: P.trashRef, archRef: P.archRef, project: P.project, projectName: P.projectName, note: P.projNote, noteTitle: P.projNoteTitle, taskNote: P.noteId, sub: P.subNote, comment: P.comment, item: P.itemRef, itemProject: P.project, device: A.dev, folder: A.folder, session: A.session, markSess: markCc, job: A.job, review: A.review, push: A.push, passkey: String(A.passkey), invite: A.invite, member: R.userId, remote: P.remote, trashRef2: P.trashRef2, trashRef3: P.trashRef3, trashRef4: P.trashRef4, comment2: P.comment2, sub2: P.subNote2, invite2: A.invite2, boiler: P.boiler, give: P.giveRef };
 
-  Object.assign(OWN, { btnUndo: P.btnUndo, btnDone: P.btnDone, btnFor: P.btnFor, btnReply: P.btnReply });
+  Object.assign(OWN, { btnUndo: P.btnUndo, btnDone: P.btnDone, btnFor: P.btnFor, btnReply: P.btnReply, btnMsg: P.btnMsg });
   OWN.ordersNote = P.ordersNote;
   FAKE.ordersNote = mutate(P.ordersNote);
   OWN.msg = P.msg;
@@ -1709,6 +1717,11 @@ function AUDIT() {
   add('route POST /api/cron/reel', { kind: 'route', ok: r => two(r.status), call: ({ p }) => req('POST', '/api/cron/reel', { cookie: p.cookie, bearer: p.chat, body: { post: 'lkq', container: '10000001', slot: 1900000000 } }), control: false /* the CRON_SECRET holder is the server timer; the reel suite runs it */ });
   add('route GET /api/discord/connect', route('GET', '/api/discord/connect', { ok: r => r.status === 303 && /oauth2\/authorize/.test(r.location ?? ''), controlOk: r => r.status === 303 && /oauth2\/authorize/.test(r.location ?? '') }));
   add('route GET /api/discord/connect/callback', route('GET', '/api/discord/connect/callback?code=lkqcode&state=lkqstatelkqstatelkqstate1', { ok: r => r.status === 303 && /discord=linked/.test(r.location ?? ''), controlOk: r => r.status === 303 && /discord=failed/.test(r.location ?? '') }));
+  // A bug-channel report's file link: a fresh Discord link for whoever may see the task (scope), 404 for everyone else.
+  const fileRoute = o => `/api/discord/file/${o.btnMsg}/1`;
+  add('route GET /api/discord/file/[message]/[n]',
+    { kind: 'route', label: 'signed in', aim: true, aimKeys: ['btnMsg'], ok: r => r.status === 302, controlOk: r => r.status === 302, call: ({ p, o }) => req('GET', fileRoute(o), { cookie: p.cookie }) },
+    { kind: 'route', label: 'chat key alone', aim: true, aimKeys: ['btnMsg'], ok: r => r.status === 302, controlOk: r => r.status === 302, call: ({ p, o }) => req('GET', fileRoute(o), { bearer: p.chat }) });
   add('route POST /api/discord/gateway', { kind: 'route', ok: r => two(r.status), call: ({ p }) => req('POST', '/api/discord/gateway', { cookie: p.cookie, bearer: p.chat, body: { event: 'READY', data: {} } }), control: false /* only the listener holds the CRON_SECRET; the discord-v4 suite runs it */ });
   add('route POST /api/discord/interactions', { kind: 'route', ok: r => two(r.status), call: () => req('POST', '/api/discord/interactions', { body: '{"type":1}', headers: { 'x-signature-ed25519': '00'.repeat(64), 'x-signature-timestamp': String(Math.floor(Date.now() / 1000)) } }), label: 'unsigned', control: false });
   // Mailloom's intake (lib/intake.ts): only the intake token opens it, never a session or a Work OS key (in this suite's
