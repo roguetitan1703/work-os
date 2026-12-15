@@ -4,7 +4,7 @@ import { addDays, clockInTz, dateInTz, isTimeZone, startOfDay } from '../dates';
 import { getUserSetting, scoped, setUserSetting, type Scope } from '../scope';
 import { quietly } from '../live';
 import { InputError } from './errors';
-import { identityOf } from '../session/resolve';
+import { identitiesOf } from '../session/resolve';
 import { groupKey, stampOf } from './usage-ident';
 
 // Claude usage per session (Work OS note a289ffec58). Workers send each day's token counts per session, part (main
@@ -184,10 +184,10 @@ export async function saveUsage(s: Scope, deviceId: string, raw: unknown): Promi
   const c = await scoped(s);
   const now = new Date();
   const ov = await ordersVersion(c);
-  // Whose it is: the session record that holds the Claude Code session id (a /clear gives one record several ids), through its owner (identityOf). The record's account wins over the worker's; its id is stored as `ident`.
+  // Whose it is: the session record that holds the Claude Code session id (a /clear gives one record several ids), through its owner (identitiesOf, one query). Its id is stored as `ident`; the account is the worker's, per line.
   const ids = [...new Set([...rows.map(r => r.sessionId), ...buckets.map(b => b.sessionId), ...events.map(e => e.sessionId)])];
-  const recs = (await Promise.all(ids.map(id => identityOf(s, id)))).flatMap(r => (r ? [{ _id: r._id, accountId: r.accountId, ccSessions: r.ccSessions }] : []));
-  const stamp = (sessionId: string, acct: string) => stampOf(recs, sessionId, acct);
+  const recs = (await identitiesOf(s, ids, deviceId)).map(r => ({ _id: r._id, ccSessions: r.ccSessions }));
+  const stamp = (sessionId: string, acct: string) => ({ ...stampOf(recs, sessionId), acct });
   await quietly(async () => {
     if (rows.length) await c.claudeUsage.bulkWrite(
       rows.map(r => {

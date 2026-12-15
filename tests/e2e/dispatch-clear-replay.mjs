@@ -43,6 +43,22 @@ try {
   const t = await task(901);
   check('after /clear to cc2 the reconcile leaves the dispatched task running', t.claude.state === 'running', JSON.stringify(t.claude));
 
+  // The stuck alert reads the record too: cc1's list item has been quiet 25 minutes, but cc2 (after the /clear) is active now, so the session is not stuck.
+  // It also reads the worker's list only while the list is current (a list over 5 minutes old with no stream says nothing).
+  await mkTask(902, cc1);
+  await db.collection('tasks').updateOne({ ref: 902 }, { $set: { 'claude.claimedAt': new Date(Date.now() - 40 * 60_000) } });
+  const item = (sessionId, ago) => ({ sessionId, folder: 'fold1', title: 't', lastActiveAt: new Date(Date.now() - ago * 60_000), subagentsActive: 0, startedByWorkOs: true, running: true });
+  await rawDb.collection('devices').updateOne({ _id: pc.id }, { $set: { claudeSessions: { at: new Date(), items: [item(cc1, 25), item(cc2, 0)] } } });
+  await cron();
+  check('after /clear the stuck alert looks at cc2 too: no "may be stuck" for #902', (await db.collection('notifications').countDocuments({ kind: 'claude_stuck', title: /#902/ })) === 0, JSON.stringify((await db.collection('notifications').find({ kind: 'claude_stuck' }).toArray()).map(n => n.title)));
+  const cc3 = randomUUID();
+  await mkTask(903, cc3);
+  await db.collection('tasks').updateOne({ ref: 903 }, { $set: { 'claude.claimedAt': new Date(Date.now() - 40 * 60_000) } });
+  await db.collection('workerSessions').insertOne({ _id: cc3, deviceId: pc.id, folderId: 'fold1', projectId: ONE, state: 'running', startedAt: new Date(Date.now() - 40 * 60_000), updatedAt: new Date(), dispatched: true, taskId: 'dc903' });
+  await rawDb.collection('devices').updateOne({ _id: pc.id }, { $set: { lastSeenAt: new Date(), claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: [item(cc3, 25)] } } });
+  await cron();
+  check('a list older than 5 minutes with no stream is not read: no stuck alert for #903 (still running)', (await db.collection('notifications').countDocuments({ kind: 'claude_stuck', title: /#903/ })) === 0 && (await task(903)).claude.state === 'running');
+
   // A record that really ended (offBy end) stops the run.
   const rec = recs[0];
   await rawDb.collection('presence').updateMany({ userId: ME.userId, $or: [{ session: rec._id }, { ccSession: { $in: [cc1, cc2] } }] }, { $set: { endedAt: new Date(), activity: { state: 'off', at: new Date() } } });

@@ -48,6 +48,16 @@ export function currentRows<T extends Pick<PresenceDoc, 'userId' | 'key' | 'ende
 }
 
 /**
+ * The person's presence rows of one session record: the rows keyed by the record id, and the rows of any of its Claude Code session ids
+ * (a /clear gives the record a new id, and an older start may have written a row under either), newest first, at most 50. `open` leaves
+ * the ended rows out. The one query for "the rows of a record" (the dispatcher's sessionStateOf and closeLeftBehind call it).
+ */
+export async function rowsOfRecord(s: Scope, rec: { _id: string; ccSessions?: string[] }, o: { open?: boolean } = {}): Promise<PresenceDoc[]> {
+  const ccs = rec.ccSessions ?? [];
+  return (await scoped(s)).presence.find({ userId: s.userId, ...(o.open ? { endedAt: { $exists: false } } : {}), $or: [{ session: rec._id }, ...(ccs.length ? [{ ccSession: { $in: ccs } }] : [])] }).sort({ lastSeen: -1 }).limit(50).toArray();
+}
+
+/**
  * Which presence rows a to_session names: an exact session id (only among the caller's own rows), else an exact label
  * (case-insensitive, trimmed), else an exact client name. Never a substring. Several matches all count.
  */
