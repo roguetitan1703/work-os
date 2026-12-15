@@ -42,6 +42,9 @@ try {
   let seen = '';
   for (let i = 0; i < 20 && seen !== 'idle'; i++) { await sleep(250); seen = await listState(W.sid); }
   check('a row with no activity and an open wait is idle in the Sessions list', seen === 'idle', String(seen));
+  // G1, after S9: an open poll shows as reachable now through list_sessions (and why is not set for an idle session).
+  const wl = (await must(MCP, 'list_sessions', { project: P, include_off: true })).sessions.find(x => x.session === W.sid);
+  check('...and list_sessions says reachable: now', wl?.reachable === 'now' && wl?.why === undefined, JSON.stringify(wl));
   // A second, MCP-only session of the same person sends to the hook session (as tests/e2e/flow-h7.mjs does).
   const kA = await mkKey({ agent: 'claude-code', name: 'State Code' });
   const other = await must(kA, 'start_work', { project: P, label: 'state lead' });

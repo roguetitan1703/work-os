@@ -1,5 +1,5 @@
 import type { PresenceState, StateLine } from '../db';
-import { presenceState, type StateRow } from './presence-state';
+import type { StateRow } from './presence-state';
 
 // Lanes (R7, plan note 666b20a6e9 Step 0): pure helpers, no database. The Now holder and held lines build on these.
 
@@ -17,8 +17,6 @@ export type LaneRow = StateRow & {
   /** True when the row's session is a dispatched run. */
   dispatched?: boolean;
 };
-
-type Needs = { needs?: boolean };
 
 /** A judged state as the rules need it (lib/session/state.ts answers it; this file judges nothing itself). `gone`: off for 30 minutes or more. */
 export type Judged = { state: PresenceState; why?: 'need' | 'prompt' | 'question'; gone?: boolean };
@@ -63,8 +61,8 @@ export type LaneOut = {
   writtenBy: boolean;
 };
 
-export function laneOut(row: LaneRow, now: number, o: Needs & { writtenBy?: boolean } = {}): LaneOut {
-  const s = presenceState(row, { now, needs: o.needs });
+/** One session as briefs and get_state show it. `s` is the row's judged state (state(), lib/session/state.ts): this file judges nothing. */
+export function laneOut(row: LaneRow, s: Pick<Judged, 'state' | 'why'>, o: { writtenBy?: boolean } = {}): LaneOut {
   const out: LaneOut = { label: row.label, person: row.person ?? '', state: s.state, writtenBy: !!o.writtenBy };
   if (s.why) out.why = s.why;
   if (row.branch) out.branch = row.branch;

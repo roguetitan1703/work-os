@@ -268,16 +268,11 @@
       "lib/alerts.ts": 1,
       "lib/data/claude-overview.ts": 9,
       "lib/data/dispatcher.ts": 2,
-      "lib/data/lanes.ts": 1,
       "lib/data/messages.ts": 1,
-      "lib/data/need-sessions.ts": 1,
-      "lib/data/needs.ts": 1,
-      "lib/data/presence.ts": 12,
+      "lib/data/presence.ts": 10,
       "lib/data/roster.ts": 2,
       "lib/data/today-projects.ts": 2,
-      "lib/mcp/server.ts": 4,
-      "lib/nudges-core.ts": 1,
-      "lib/search/sessions.ts": 1,
+      "lib/mcp/server.ts": 2,
       "lib/session-item.ts": 2
     },
     "holdings": {

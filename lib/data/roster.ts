@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { PresenceDoc, PresenceState, StateLine } from '../db';
 import { orgWide, scoped, type Scope } from '../scope';
 import { memberNames } from '../people';
-import { presenceState, isQuiet, lastActive, WORKING_MIN, GONE_MIN } from './presence-state';
+import { presenceState, isQuiet, lastActive, WORKING_MIN, GONE_MIN, type Reachable } from './presence-state';
 import { state as sessionStates, type SessionState } from '../session/state';
 import { holders } from '../session/holdings';
 import { shortAddress } from './presence';
@@ -42,6 +42,8 @@ export type WorkerRow = {
   slot: string;
   doing: { ref: number; title: string; /** false when the worker is off: nobody holds the task */ held: boolean } | null;
   state: WorkerState;
+  /** How soon a message reaches it (state(): now, next-turn or no). */
+  reachable: Reachable;
   /** For a waiting worker: an open Need, or (own sessions only) a permission prompt in its terminal. */
   waitingOn?: 'need' | 'prompt' | 'question';
   /** Own rows only, waiting with why question: the question its turn ended with (written by the agent, never checked). */
@@ -149,6 +151,7 @@ function buildWorkers(s: Scope, raw: Raw[], x: Ctx): WorkerRow[] {
         slot: row.slot ?? '',
         doing: row.doing && x.tasks.get(row.doing.taskId) ? { ...x.tasks.get(row.doing.taskId)!, held: state !== 'off' } : null,
         state,
+        reachable: st.reachable,
         // A permission prompt is the owner's business; teammates see only that it waits on a person.
         ...(state === 'waiting' ? { waitingOn: (st.why === 'prompt' || st.why === 'question') && !mine ? ('need' as const) : st.why } : {}),
         ...(state === 'waiting' && st.why === 'question' && mine && row.activity?.ask ? { ask: row.activity.ask } : {}),
