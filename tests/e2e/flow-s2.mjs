@@ -95,7 +95,7 @@ try {
   const HOOK = { 'x-work-os-hook': '7', 'x-work-os-host': 's2-pc' };
   const wr = await must(cc, 'save_state', { project: NAME, ops: [{ op: 'set_where', machine: 'laptop', branch: 'builder-a', head: 'aaa1111', dirty: false }, { op: 'set_where', machine: 'desktop', branch: 'builder-b', head: 'abc1234', dirty: true }] }, HOOK);
   r = await withState(cc, wr);
-  check('S2: set_where keys by the session\'s computer (S2-PC holds the last op\'s branch, head and dirty; no laptop or desktop key)', !r.state.where.laptop && !r.state.where.desktop && Object.keys(r.state.where).join() === 'S2-PC' && r.state.where['S2-PC'].branch === 'builder-b' && r.state.where['S2-PC'].head === 'abc1234' && r.state.where['S2-PC'].dirty === true, JSON.stringify([r.state.where, wr.note]));
+  check('S2: set_where keys by the session\'s computer (S2-PC holds the last op\'s branch, head and dirty; no laptop or desktop key)', !r.state.where.laptop && !r.state.where.desktop && Object.keys(r.state.where).join() === 'S2-PC' && r.state.where['S2-PC'].branch === 'builder-b' && r.state.where['S2-PC'].head === 'abc1234' && r.state.where['S2-PC'].dirty === true && /is ignored/.test(wr.note ?? ''), JSON.stringify([r.state.where, wr.note]));
   // No computer known (no hook facts): nothing is written and a note says so.
   const wr2 = await must(cc, 'save_state', { project: NAME, ops: [{ op: 'set_where', machine: 'laptop', branch: 'x' }] });
   const r2 = await withState(cc, wr2);
