@@ -118,6 +118,19 @@ export async function stampStartHook(identity: Pick<AgentIdentityDoc, '_id'>, st
   await c.agentIdentities.updateOne({ _id: identity._id }, { $set: { startHook } });
 }
 
+/** The hook's record of the person's typed words (a sha256 of the quote; worker/said.mjs) for this session, with the project it was said on. The newest wins. */
+export async function recordSaid(s: Scope, sid: string, hash: string, projectId: string): Promise<void> {
+  const c = await collections(); // scope-ok: session records: found by the verified session's own id
+  await c.agentIdentities.updateOne({ _id: sid, ownerId: s.userId, orgId: s.orgId }, { $set: { said: { hash, at: new Date(), projectId } } });
+}
+
+/** Spends the record: true when this session holds that hash for that project, recorded in the last 10 minutes. One atomic update; the record is gone after it. */
+export async function takeSaid(s: Scope, sid: string, hash: string, projectId: string): Promise<boolean> {
+  const c = await collections(); // scope-ok: session records: found by the verified session's own id
+  const r = await c.agentIdentities.findOneAndUpdate({ _id: sid, ownerId: s.userId, orgId: s.orgId, 'said.hash': hash, 'said.projectId': projectId, 'said.at': { $gt: new Date(Date.now() - 10 * 60_000) } }, { $unset: { said: '' as const } });
+  return !!r;
+}
+
 /**
  * What a start records on its session's record: the Claude Code session id (a /clear gives the same session a new one; one that
  * already belongs to another record stays there), the claude process, the project (null: filed nowhere) and the time.

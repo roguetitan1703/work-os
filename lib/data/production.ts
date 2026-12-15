@@ -6,6 +6,8 @@ import { timezoneOf } from '../profile';
 import { scoped, type Scope } from '../scope';
 import { normalizeRemote } from './code-locations';
 import { InputError, NotFoundError } from './errors';
+import { branchInQuote, branchOf, normQuote, quoteHash, quoteOk } from '../../worker/said.mjs';
+import type { AgentIdentityDoc } from '../db';
 import { liveOf, productionSummary, type Live, type ProductionConfig, type ProductionView } from '../production-view';
 
 // Production per project, and the release grant (docs/flows/agent-system.md section 10, "Three blocks only"; H8).
@@ -173,10 +175,61 @@ export async function setProduction(s: Scope, projectId: string, input: unknown)
   return view;
 }
 
-/** The brief's production fields for the hook: the effective setting (null when not live), whether the project is live, and the project's name and id, or null when the project is not found. */
-export async function productionForBrief(s: Scope, projectId: string): Promise<{ production: ProductionConfig | null; live: Live; project: string; projectId: string } | null> {
-  const p = await (await scoped(s)).projects.findOne({ _id: projectId }, { projection: { code: 1, production: 1, live: 1, name: 1 } });
-  return p ? { production: effectiveProduction(p), live: liveOf(p), project: p.name, projectId: p._id } : null;
+/**
+ * The brief's production fields for the hook: the effective setting (null when not live), whether the project is live, and the project's name and id, or null when the project is not found.
+ * With `row` (the session record start_work just wrote) it adds the ask: `ask` is true only when production is unset and the session is not a dispatched, subagent or slot run;
+ * `owner` (first name), `mine` (the caller owns the project) and `summary` (productionSummary of the effective view) go with it. The event route passes no row and ignores them.
+ */
+export async function productionForBrief(s: Scope, projectId: string, row?: { dispatched?: unknown; parent?: unknown; slot?: unknown }): Promise<{ production: ProductionConfig | null; live: Live; project: string; projectId: string; ask: boolean; owner: string; mine: boolean; summary: string } | null> {
+  const p = await (await scoped(s)).projects.findOne({ _id: projectId }, { projection: { code: 1, production: 1, live: 1, name: 1, ownerId: 1 } });
+  if (!p) return null;
+  const live = liveOf(p);
+  const owner = firstName((await memberNames(s.orgId))[p.ownerId]) || 'the owner';
+  return { production: effectiveProduction(p), live, project: p.name, projectId: p._id, ask: live === 'unset' && !!row && !row.dispatched && !row.parent && !row.slot, owner, mine: p.ownerId === s.userId, summary: productionSummary({ ...configOf(p), live }) };
+}
+
+const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
+
+export type MarkLiveCode = 'no-session' | 'dispatched' | 'no-project' | 'quote' | 'branch' | 'live' | 'many' | 'unsaid' | 'changed';
+export type MarkLiveResult = { ok: false; code: MarkLiveCode; project?: string; summary?: string; url?: string } | { ok: true; project: string; projectId: string; production: ProductionConfig; summary: string; productionFor: string };
+
+/**
+ * mark_live: the session's person said in chat that the project is live, on a branch (docs/plans/production-per-project.md 6.5.3). Returns a refusal
+ * code with its facts (lib/mcp/docs.ts markLiveText words it) or the new setting. Only adds guard: a member's session may turn an unset or not-live project on;
+ * a live project, and every narrowing, stays the person's in the app. The person's words (the hook's record, takeSaid) are spent only after every other check passed.
+ */
+export async function markLive(s: Scope, input: { branch: string; quote: string }, o: { identity?: AgentIdentityDoc; sid?: string; dispatched?: unknown; actor: Actor; url: (projectId: string) => string }): Promise<MarkLiveResult> {
+  if (!o.identity || !o.sid) return { ok: false, code: 'no-session' };
+  if (o.identity.dispatched || o.dispatched) return { ok: false, code: 'dispatched' };
+  const { placementOf } = await import('../session/placement'); // a top-level import would close the cycle production -> agent-sessions -> presence -> projects -> production
+  const projectId = await placementOf(s, o.identity);
+  const c = await scoped(s);
+  const p = projectId ? await c.projects.findOne({ _id: projectId }) : null;
+  if (!p) return { ok: false, code: 'no-project' };
+  const live = liveOf(p);
+  const now = effectiveProduction(p) ?? configOf(p);
+  const facts = { project: p.name, summary: productionSummary({ ...configOf(p), live }), url: o.url(p._id) };
+  const branch = branchOf(input.branch);
+  if (!quoteOk(input.quote)) return { ok: false, code: 'quote', ...facts };
+  if (!branchInQuote(branch, input.quote) || branch.length > PRODUCTION_LIMITS.branch || /\s/.test(branch)) return { ok: false, code: 'branch', ...facts };
+  if (live === 'yes') return { ok: false, code: 'live', ...facts };
+  const branches = live === 'unset' ? uniq([branch, ...now.branches]) : [branch];
+  if (branches.length > PRODUCTION_LIMITS.branches) return { ok: false, code: 'many', ...facts };
+  const { takeSaid } = await import('../agent-sessions');
+  if (!(await takeSaid(s, o.sid, quoteHash(input.quote), p._id))) return { ok: false, code: 'unsaid', ...facts };
+  const st = p.production;
+  const targets = live === 'unset' ? now.targets : (st?.targets ?? []);
+  const remotes = st?.remotesFromCode ? { remotes: st.remotes, remotesFromCode: true as const } : st && st.remotes.length ? { remotes: st.remotes } : { remotes: codeRemotes(p), remotesFromCode: true as const };
+  const production: NonNullable<ProjectDoc['production']> = { ...remotes, branches, targets };
+  const at = new Date();
+  const filter = { _id: p._id, live: p.live ?? { $exists: false }, production: p.production ?? { $exists: false } };
+  const r = await c.projects.updateOne(filter as never, { $set: { live: 'yes', production, productionBy: s.userId, productionVia: 'chat', productionAt: at, productionQuote: normQuote(input.quote), updatedAt: at } });
+  if (!r.matchedCount) return { ok: false, code: 'changed', ...facts };
+  const config: ProductionConfig = { remotes: production.remotes, branches, targets };
+  const summary = productionSummary({ ...config, live: 'yes' });
+  const { logChange } = await import('./tasks');
+  await logChange(c, p, o.actor, 'production', { subject: { kind: 'project', id: p._id, title: p.name }, projectId: p._id, note: `Production now: ${summary} (said in chat)` });
+  return { ok: true, project: p.name, projectId: p._id, production: config, summary, productionFor: o.sid };
 }
 
 export const RELEASE_WHAT = ['push', 'tag', 'release', 'cli'] as const;
@@ -189,13 +242,15 @@ const WHAT_WORD: Record<ReleaseWhat, string> = { push: 'push', tag: 'tag', relea
  * feed row on the project ("Production push (master) under Need #41": what and a name, never a command). Else
  * { allowed: false, live?: false, open?, owner } (open: the number of a release Need waiting for its answer; owner: their first name; live: false
  * when the project is marked not live and no grant is open: no feed row, and an old hook still refuses). Every answer names the token's project
- * (`project`, `projectId`).
+ * (`project`, `projectId`). With `opts.markerProject` (the hook's marker id) that is not this project: { allowed: false, elsewhere: true, project, projectId } before anything else, with no feed row.
  */
-export async function checkRelease(s: Scope, projectId: string, what: ReleaseWhat, name: string | undefined, actor: Actor): Promise<{ allowed: true; until: string; need: number; project: string; projectId: string } | { allowed: false; live?: false; open?: number; owner: string; project: string; projectId: string }> {
-  const g = await releaseGrant(s, projectId);
+export async function checkRelease(s: Scope, projectId: string, what: ReleaseWhat, name: string | undefined, actor: Actor, opts?: { markerProject?: string }): Promise<{ allowed: true; until: string; need: number; project: string; projectId: string } | { allowed: false; elsewhere: true; project: string; projectId: string } | { allowed: false; elsewhere?: undefined; live?: false; open?: number; owner: string; project: string; projectId: string }> {
   const c = await scoped(s);
   const p = await c.projects.findOne({ _id: projectId });
   if (!p) throw new NotFoundError('Project not found');
+  // The hook's marker names another project than the token's now (start_work moved the session): this answer is about the token's project, so say so before the grant, the not-live answer and any feed row.
+  if (opts?.markerProject && opts.markerProject !== p._id) return { allowed: false, elsewhere: true, project: p.name, projectId: p._id };
+  const g = await releaseGrant(s, projectId);
   if (g && 'until' in g) {
     const label = String(name ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
     const { logChange } = await import('./tasks');

@@ -19,6 +19,7 @@ import { InputError, NotFoundError } from '@/lib/data/errors';
 //   200 { allowed: true, until, need, project, projectId }      the window is open: one feed row on the project ("Production push (master) under Need #41")
 //   200 { allowed: false, open?, owner, project, projectId }    no window; open = the number of a release Need waiting for its answer, owner = their first name
 //   200 { allowed: false, live: false, open?, owner, project, projectId }   no window, and the token's project is marked not live: no feed row; allowed stays false (the grant is checked first, and an old hook refuses)
+//   200 { allowed: false, elsewhere: true, project, projectId }   the hook's marker (header x-work-os-project, matching /^[A-Za-z0-9_-]{1,100}$/, else ignored) names another project than the token's now (start_work moved it): answered before the grant and the not-live check, no feed row
 //                                project = its name (for texts), projectId = its id (the one a hook compares)
 //   400 bad body · 401 no or bad credential · 404 the person can no longer read the session's project
 //   413 body too large · 429 over the hourly limit (lib/mcp/policy.ts AGENT_PER_HOUR.release)
@@ -58,7 +59,8 @@ export async function POST(req: Request): Promise<Response> {
     const hook = hookHeader(req.headers.get('x-work-os-hook'));
     const tz = await timezoneOf(s);
     return await runWithRequestContext({ userId: s.userId, tz, hook, sid: session.id, src: session.id }, async () => {
-      return reply(200, await checkRelease(s, sessionProject, b.what, b.name, agentActor('claude-code', s.userId)));
+      const marker = req.headers.get('x-work-os-project') ?? '';
+      return reply(200, await checkRelease(s, sessionProject, b.what, b.name, agentActor('claude-code', s.userId), /^[A-Za-z0-9_-]{1,100}$/.test(marker) ? { markerProject: marker } : undefined));
     });
   } catch (err) {
     if (err instanceof InputError) return reply(400, { error: err.message });

@@ -357,7 +357,7 @@ test('a refusal names the ask call; a waiting Need is named; both under 600 char
   seen.length = 0; mode = 'refused';
   const out = await pre('p1', 'git push origin master');
   assert.equal(out.permissionDecision, 'deny');
-  assert.match(out.permissionDecisionReason, /Production push \(master to acme\/prod\) needs an answered release Need\. Call ask \{project: "Demo", kind: "approve", release: true/);
+  assert.match(out.permissionDecisionReason, /Production push \(master to acme\/prod\) needs an answered release Need\. Call ask \{project: "p1", kind: "approve", release: true/);
   assert.ok(out.permissionDecisionReason.length < 600);
   mode = 'open';
   const o2 = await pre('p1', 'git push origin master');
@@ -493,7 +493,7 @@ test('attended (prompt 29 minutes ago): the push passes with a note to record th
   assert.equal(out.permissionDecision, undefined);
   assert.match(out.additionalContext, /Production push \(master to acme\/prod\) passes without a release Need because the person is in this session/);
   assert.match(out.additionalContext, /their yes in chat/);
-  assert.match(out.additionalContext, /save_state \{project: "Demo", add_decision\}/);
+  assert.match(out.additionalContext, /save_state \{project: "p1", add_decision\}/);
   assert.equal(releases().length, 0);
   assert.equal(await preRaw('at1', 'git push origin dev'), null, 'not production: untouched');
 });

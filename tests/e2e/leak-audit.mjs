@@ -630,6 +630,11 @@ try {
   // A second target for owner calls that destroy one (each control needs its own; the attackers aim at the same one)
   Object.assign(TARGET.T, { trashRef2: P.trashRef, trashRef3: P.trashRef, trashRef4: P.trashRef, comment2: P.comment, sub2: P.subNote, invite2: A.invite, boiler: P.projNote, give: P.giveRef });
   Object.assign(TARGET.X, { trashRef2: S.trashRef, trashRef3: S.trashRef, trashRef4: S.trashRef, comment2: S.comment, sub2: P.subNote, invite2: A.invite, boiler: S.note, give: S.taskRef });
+  // A's own hook-style session on A's project (no words recorded for it): the one mark_live probes name
+  const markCc = randomUUID();
+  const markSt = await req('POST', '/api/agent/start', { bearer: A.wkr, headers: { 'x-work-os-hook': '3' }, body: { folders: ['lkqf0001'], remote: P.remote, branch: 'main', ccSession: markCc, source: 'startup' } });
+  if (markSt.status !== 200) throw new Error('mark_live setup: ' + markSt.text.slice(0, 200));
+  TARGET.T.markSess = TARGET.X.markSess = markCc;
   Object.assign(TARGET.T, { ordersNote: P.ordersNote, msg: P.msg, msgReq: P.msgReq, sid: P.sid, sidRow: (await rawDb.collection('presence').findOne({ _id: { $regex: ':s:' + P.sid } }))?._id });
   Object.assign(TARGET.X, { ordersNote: S.ordersNote, msg: S.msg, msgReq: S.msgReq, sid: S.sid, sidRow: (await rawDb.collection('presence').findOne({ _id: { $regex: ':s:' + S.sid } }))?._id });
   Object.assign(FAKE, { trashRef2: 92001, trashRef3: 92002, trashRef4: 92003, comment2: fakeUuid(), sub2: mutate(P.subNote2), invite2: oid(), boiler: mutate(P.boiler), give: 94000 });
@@ -643,7 +648,7 @@ try {
   Object.assign(FAKE, { btnUndo: 95001, btnDone: 95002, btnFor: 95003, btnReply: 95004 });
   // A's own (the control calls)
   FAKE_REF.v = FAKE;
-  const OWN = { task: P.task, ref: P.taskRef, looseRef: P.looseRef, trashRef: P.trashRef, archRef: P.archRef, project: P.project, projectName: P.projectName, note: P.projNote, noteTitle: P.projNoteTitle, taskNote: P.noteId, sub: P.subNote, comment: P.comment, item: P.itemRef, itemProject: P.project, device: A.dev, folder: A.folder, session: A.session, job: A.job, review: A.review, push: A.push, passkey: String(A.passkey), invite: A.invite, member: R.userId, remote: P.remote, trashRef2: P.trashRef2, trashRef3: P.trashRef3, trashRef4: P.trashRef4, comment2: P.comment2, sub2: P.subNote2, invite2: A.invite2, boiler: P.boiler, give: P.giveRef };
+  const OWN = { task: P.task, ref: P.taskRef, looseRef: P.looseRef, trashRef: P.trashRef, archRef: P.archRef, project: P.project, projectName: P.projectName, note: P.projNote, noteTitle: P.projNoteTitle, taskNote: P.noteId, sub: P.subNote, comment: P.comment, item: P.itemRef, itemProject: P.project, device: A.dev, folder: A.folder, session: A.session, markSess: markCc, job: A.job, review: A.review, push: A.push, passkey: String(A.passkey), invite: A.invite, member: R.userId, remote: P.remote, trashRef2: P.trashRef2, trashRef3: P.trashRef3, trashRef4: P.trashRef4, comment2: P.comment2, sub2: P.subNote2, invite2: A.invite2, boiler: P.boiler, give: P.giveRef };
 
   Object.assign(OWN, { btnUndo: P.btnUndo, btnDone: P.btnDone, btnFor: P.btnFor, btnReply: P.btnReply });
   OWN.ordersNote = P.ordersNote;
@@ -1450,6 +1455,9 @@ function AUDIT() {
   );
   add('mcp usage', M('usage', {}), M('usage', { range: 'today' }, { label: 'today' }), Mc('usage', {}, { label: 'code key' }));
   add('mcp list_sessions', M('list_sessions', { include_gone: true }), M('list_sessions', t => ({ project: t.project, include_gone: true }), aim(['project'], { label: 'by project', control: false, ok: r => r.ok && r.json?.sessions?.length > 0 })));
+  // mark_live takes no project (the server knows the placement) and no field can say "not live". A probe has no session record, so it is refused with words that name no project.
+  // Every probe names A's session (the seeded one, t.sid): only A's own call finds its record, and is refused for the missing words; T and X naming it find no record of theirs.
+  add('mcp mark_live', { ...Mc('mark_live', {}, aim(['markSess'], { label: "A's session, no record of the words", controlOk: r => /did not see these words/.test(r.text) })), call: ({ cred, o: t }) => mcpCall(cred, 'mark_live', { branch: 'lkqmain', quote: 'lkq says it is live on lkqmain' }, { ...OLD_HOOK, 'X-Work-OS-Session': t.markSess }) });
   add('mcp slot', M('slot', { action: 'acquire', machine: 'lkq-slot-box' }, { label: 'acquire' }), M('slot', { action: 'release', machine: 'lkq-slot-box' }, { label: 'release' }));
   const dOk = r => r.ok;
   add('mcp discord_list_channels', M('discord_list_channels', {}, { ok: dOk }));
