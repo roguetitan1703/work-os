@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 444. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 445. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -21,8 +21,8 @@ Copy of the Work OS state, version 444. WORK-STATE.md is a copy of the State, wr
 13. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
 14. Groundwork release 2 pushed (master c0e693c on origin and delpat, npm run check passed; deploys 03:00 IST 16 Dec). After deploy: confirm it is live, then the one prod backfill run (scripts/backfill-device-names.mjs, docs/ops/hosting.md S6) on Om's yes; PCs without a worker git pull + hooks install; check on prod /clear, idle over 1 h, sender notes, Resume guard. — waits on 03:00 IST deploy, then Om's yes for the backfill run
 15. Fable's coding process, what is left after Groundwork: builder.md:21 says a fresh builder at 150K but the Working plan says 100K; no process index page; M6 (lib/rules.ts, check:rules) not built. Proposed: fix the line, one index page, then M6. Asked Om in chat 15 Dec. — waits on Om's answer (asked in chat 15 Dec)
-16. Bug (Om 15 Dec): continuing sessions (pick up / resume) sometimes don't rename themselves even though Work OS has their name; the name nudge misses them. Cause found (one name line only on a fresh handover take; brief never carries the held name; hooks never set sessionTitle; key path sends aiTitle as label). Plan docs/plans/session-title.md (last set wins; hook titles fine in the desktop list), plan v2 after review (stale title fix); building in slot B. — waits on diagnosis by a thinker
-17. Prod is NOT on release 1 or 2: the box runs db193b7 (22 Nov). GitHub Actions has been locked over billing since 22 Nov (Server build runs fail in 7 s: account locked), so f80615a, 46f028b and c0e693c have no build; the 03:00 update said 'no build'. PC build of c0e693c (worker 20261215.085805 signed) uploaded to manual-builds 15 Dec, sha256 c93169f3; the box fetches it (200), 4.7 GB free; deploy/ diff is doc paths only. 03:00 IST 16 Dec deploys it. Om to fix GitHub billing for later releases. — waits on PC build and upload; Om fixes GitHub billing
+16. Prod is NOT on release 1 or 2: the box runs db193b7 (22 Nov). GitHub Actions has been locked over billing since 22 Nov (Server build runs fail in 7 s: account locked), so f80615a, 46f028b and c0e693c have no build; the 03:00 update said 'no build'. PC build of c0e693c (worker 20261215.085805 signed) uploaded to manual-builds 15 Dec, sha256 c93169f3; the box fetches it (200), 4.7 GB free; deploy/ diff is doc paths only. 03:00 IST 16 Dec deploys it. Om to fix GitHub billing for later releases. — waits on PC build and upload; Om fixes GitHub billing
+17. Bug (Om 15 Dec): continuing sessions don't rename themselves. Plan v2 docs/plans/session-title.md (reviewed). Slot B fast-forwarded to dev 66bf278 (the first builder's reset was refused by auto mode, nothing built); builder B building from plan v2, replays first. Then fresh diff review, merge, push dev; server ships before the signed worker. — waits on builder B, then diff review
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -150,7 +150,8 @@ Copy of the Work OS state, version 444. WORK-STATE.md is a copy of the State, wr
 - claude-page e2e '[390] N3: a report that changes only a session's word refreshes the open page' fails on dev b36df85 (and builder-s 5ad29cf): page stays working 9 s. Reviewer diagnosing (real refresh bug or test timing) with the S8 follow-ups review, 15 Dec.
 - S8 round 6 review follow-ups (low): no check fails on 906abaf for B1 (use a door write with no activity row, e.g. dispatcher.ts:280 sweep, or a pushed() unit test); lateViewer() widens the audience to everyone on the per-document path (scope.ts:412); stale comments live.ts:86/91/110, live-stream.ts:6; ?since= oracle open within 5 min; lastSweep onto the globalThis hub; HANDOVER to say a load within 1 s of a write refreshes once.
 - Per-project Working plan code (server swaps a project's '## Working plan' into the Orders, 80aee73/330d27c) is now unused after Om's 15 Dec decision (one Delpat plan); remove it in a later cleanup round. Also try a real post in #delpat-os and set the bug channels once the bug-channel build lands (Discord steps done per Om).
+- Slot reset after merge: auto mode refuses a builder's `git reset --hard dev` in its worktree (15 Dec). Use `git merge --ff-only dev` when the slot branch is contained in dev; update the CLAUDE.md slot line if this repeats.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:715cd544bf86a5600cac96ec982c72927c663200 -->
+<!-- work-os-copy sha1:2015e8dc86fe96af17e1e2367c0f4054fa1cb8f2 -->
