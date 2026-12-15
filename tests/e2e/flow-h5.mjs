@@ -1,7 +1,7 @@
 // H5 end_work and list_sessions (docs/flows/agent-system.md 5.5, 16.5, 16.6): the State is saved first (made when missing),
 // a session's slots, task and row are freed, one friction line goes into the feed, and an optional capped handover note
 // is shown first to the next session of the same person (any tool), once. Seed profile: none.
-import { ME, check, finish, makeUser, mkKey, rawDb } from './lib.mjs';
+import { ME, check, finish, makeUser, mkDevice, mkKey, rawDb } from './lib.mjs';
 import { mcpH, must } from './flow-lib.mjs';
 
 const P = 'H5 Alpha';
@@ -20,6 +20,7 @@ try {
   const chat = await mkKey({ agent: 'claude', name: 'H5 chat' });
   const kT = await mkKey({ agent: 'claude-code', userId: T.userId, name: 'Tess cc' });
   const kX = await mkKey({ agent: 'claude-code', userId: X.userId, orgId: X.orgId, name: 'Xavier cc' });
+  await mkDevice('h5box'); // the test person's computer: end_work's set_where is keyed by the session's own computer (Groundwork S6)
   await must(cc, 'add_project', { name: P, visibility: 'org' });
   await must(cc, 'add_project', { name: Q, visibility: 'private' });
   // Groundwork S5: a start_work with no hook header ignores the machine it types, so the row of a session that names a computer gets it written directly, as a hook's start would have written it
@@ -60,11 +61,11 @@ try {
   const need = await must(cc, 'ask', { project: P, to: 'me', kind: 'decide', ask: 'H5 ship tonight or Monday?', options: [{ label: 'tonight', means: 'ship now' }, { label: 'Monday', means: 'wait' }], session: 'h5s3' }, hdr('h5s3'));
   const wBefore = (await rawDb.collection('presence').findOne({ session: 'h5s3' })).writesSinceSave;
   const handoverIn = { step: 'flow-h5 cases 1-8 pass; next: write the rest', in_flight: ['Sonnet agent "hook tests" on builder-b'], tried: ['marking pick-up on read_note: dropped'], rules: ['Om 19 Nov: questions go to me in chat'], check: ['tests/e2e/run.sh flow-h5'] };
-  const ended = await must(cc, 'end_work', { project: P, state: [{ op: 'set_where', machine: 'h5box', branch: 'builder-b', head: '4c1e9a0' }], friction: 'save answer still long', handover: handoverIn, session: 'h5s3' }, hdr('h5s3'));
+  const ended = await must(cc, 'end_work', { project: P, state: [{ op: 'set_where', machine: 'h5box', branch: 'builder-b', head: '4c1e9a0' }], friction: 'save answer still long', handover: handoverIn, session: 'h5s3' }, { ...hdr('h5s3'), 'x-work-os-hook': '7', 'x-work-os-host': 'h5box' });
   const hid = ended.handover?.id;
   check('H5 handover: the answer has the id, title, url, for, the pick-up line and the chat line', !!hid && ended.handover.title === 'Handover: H5 builder B' && ended.handover.for === 'me' && ended.handover.pickUp === `/transfer pick up ${hid}` && ended.handover.chat === `Continue from Work OS handover ${hid}` && ended.handover.url.endsWith(`/notes/${hid}`), JSON.stringify(ended));
   const note = await noteOf(hid);
-  check('H5 handover: a project note with the handover field, whole body with headings and the automatic Where, Task and Waiting', note.title === 'Handover: H5 builder B' && note.projectId === (await pid(P)) && note.handover.by === ME.userId && note.handover.for === ME.userId && ['## Next step', '## Where', 'h5box, branch builder-b', '## Task', `#${task.ref} H5 the task in hand`, '## Waiting', `Need #${need.need?.ref ?? need.ref}`, '## In flight', '## Tried', '## Rules', '## Check'].every(x => note.body.includes(x)), note.body);
+  check('H5 handover: a project note with the handover field, whole body with headings and the automatic Where, Task and Waiting', note.title === 'Handover: H5 builder B' && note.projectId === (await pid(P)) && note.handover.by === ME.userId && note.handover.for === ME.userId && ['## Next step', '## Where', 'h5box, branch builder-b', 'head 4c1e9a0', '## Task', `#${task.ref} H5 the task in hand`, '## Waiting', `Need #${need.need?.ref ?? need.ref}`, '## In flight', '## Tried', '## Rules', '## Check'].every(x => note.body.includes(x)), note.body);
   check('H5 leftovers: the slot and the task are released, the open Need is listed and still open', ended.released?.slots?.length === 1 && ended.released.doing === `#${task.ref}` && ended.leftovers?.some(l => /^Need #\d+ to me \(decide\)/.test(l)) && ended.leftovers?.some(l => l.includes(`Task #${task.ref} is still`)) && !(await holds('h5s3')) && (await rawDb.collection('needs').countDocuments({ status: 'open' })) === 1, JSON.stringify(ended));
   const row3 = await rawDb.collection('presence').findOne({ session: 'h5s3' });
   check('H5 leftovers: the row is ended with no task, and the save count restarts', !!row3.endedAt && !row3.doing && wBefore > 0 && row3.writesSinceSave === 0, JSON.stringify({ wBefore, row3 }));

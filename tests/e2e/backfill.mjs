@@ -109,9 +109,13 @@ try {
   const child = spawn(process.execPath, ['scripts/backfill-device-names.mjs', '--db', DBNAME, '--org', org, '--apply'], { env: { ...process.env, BACKFILL_E2E_PAUSE_STATE: 'bf-race' }, cwd });
   let raceOut = '';
   child.stdout.on('data', c => (raceOut += c));
-  await new Promise(r => { const iv = setInterval(() => { if (/PAUSING bf-race/.test(raceOut)) { clearInterval(iv); r(); } }, 20); });
+  let closed = false;
+  child.on('close', () => { closed = true; });
+  const paused = await new Promise(r => { const t0 = Date.now(); const iv = setInterval(() => { const ok = /PAUSING bf-race/.test(raceOut); if (ok || closed || Date.now() - t0 > 30000) { clearInterval(iv); r(ok); } }, 20); });
+  check('the race test reached the pause marker', paused, raceOut);
+  if (!paused) child.kill();
   await rawDb.collection('states').updateOne({ _id: 'bf-race' }, { $set: { 'where.VICTUS.branch': 'race-live' } });
-  await new Promise(r => child.on('close', r));
+  if (!closed) await new Promise(r => child.on('close', r));
   const race = await st('bf-race');
   check('a live write between the read and the update is kept, and the script says it skipped that State', race.where.VICTUS?.branch === 'race-live' && !race.where['Victus-Knight'] && /changed meanwhile: 1 /.test(raceOut), JSON.stringify(race.where) + raceOut);
   run('--apply');
