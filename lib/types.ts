@@ -160,6 +160,8 @@ export type TaskSource =
       /** The poster's Discord id, and the Work OS person who reacted (emoji). The buttons on the bot's reply allow them. */
       authorId?: string;
       reactorId?: string;
+      /** When the post was written (ISO, from Discord): a later post from the same author within 10 minutes joins this report as a comment (lib/discord/issues.ts). */
+      postedAt?: string;
       /** The bot's reply "Recorded #N" (its message id, in `replyChannelId`): buttons, edits, and replies to it. */
       replyId?: string;
       replyChannelId?: string;

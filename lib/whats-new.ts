@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'bug-channel-intake',
+    date: '2026-12-16',
+    title: 'Quieter bug channels in Discord',
+    line: 'Short chat like "Lol" no longer becomes a report, quick follow-up posts from the same person join their report, and the bot marks a recorded report with one emoji instead of a reply (invite the bot again to let it react).',
+    where: 'Settings, Notifications, Discord (the invite link)',
+    href: '/settings?section=notifications#discord',
+  },
+  {
     id: 'production-live-ask',
     date: '2026-12-15',
     title: 'Claude asks whether a new project is live',

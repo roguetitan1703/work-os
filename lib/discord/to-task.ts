@@ -22,7 +22,7 @@ export type MessageTaskOverrides = {
   /** Recorded by the bot: a post in a project's channel (issue) or a message marked with the track emoji (emoji). */
   tracked?: 'issue' | 'emoji';
   /** More fields of the task's source (the poster, the reactor). */
-  sourceExtra?: { authorId?: string; reactorId?: string };
+  sourceExtra?: { authorId?: string; reactorId?: string; postedAt?: string };
   /** The Work OS member whose linked Discord account wrote the message: the task's text is theirs, not an outside author's. */
   authorUser?: string;
   /** The attachments' links go on the task (name and url). */
@@ -31,6 +31,8 @@ export type MessageTaskOverrides = {
   authorName?: string;
   /** The title when the message has no text (a screenshot alone). */
   emptyTitle?: string;
+  /** Words before the drafted title ("Report: "). */
+  titlePrefix?: string;
   /** No guess of a due date from the words. */
   noDue?: boolean;
   /** Who the task is for (Work OS user ids). */
@@ -140,7 +142,7 @@ export async function taskFromMessage(
   const task = await createTask(
     s,
     {
-      title: overrides.title?.trim() || draftTitle(text, overrides.emptyTitle),
+      title: overrides.title?.trim() || (overrides.titlePrefix ?? '') + draftTitle(text, overrides.emptyTitle),
       description: `From Discord, ${author} in ${where} (${m.timestamp.slice(0, 10)}):\n\n${quote}${replyCtx}${files}\n\n${url}`,
       project: overrides.project !== undefined ? overrides.project : await guessProject(s, ctx.channel, text),
       mode: overrides.mode !== undefined ? overrides.mode : await guessMode(s, `${channelName} ${ctx.channel?.parentName ?? ''} ${ctx.channel?.category ?? ''}`),
