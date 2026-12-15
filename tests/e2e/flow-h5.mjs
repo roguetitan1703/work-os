@@ -149,6 +149,13 @@ try {
   const tAny = await start(kT, 'h5tess2');
   check('H5 for: "anyone" reaches a teammate\'s fresh session', tAny.handover?.some(h => h.id === anyone.handover.id), JSON.stringify(tAny.handover));
 
+  // end_work's State Where line is found under the session's device name (the hook header), not under the row's stale machineName
+  await start(cc, 'h5stale', { machine: 'h5box' });
+  await rawDb.collection('presence').updateMany({ session: 'h5stale' }, { $set: { machineName: 'h5old' } });
+  const staleEnd = await must(cc, 'end_work', { project: P, state: [{ op: 'set_where', machine: 'h5old', branch: 'stale-row-branch', head: 'dead123' }], friction: 'stale row name', handover: { step: 'where lookup probe', title: 'Handover: stale row' }, session: 'h5stale' }, { ...hdr('h5stale'), 'x-work-os-hook': '7', 'x-work-os-host': 'h5box' });
+  const staleNote = await noteOf(staleEnd.handover?.id);
+  check('H5 where: the handover finds the State Where under the device name even when the row names a stale machine', /State Where: branch stale-row-branch, head dead123/.test(staleNote?.body ?? ''), staleNote?.body);
+
   // ── 9. list_sessions: gone after end_work, working after a new start_work; nobody else's sessions
   const ls = async (key, args = {}) => must(key, 'list_sessions', args);
   const listed = await ls(cc, { project: P, include_off: true });
