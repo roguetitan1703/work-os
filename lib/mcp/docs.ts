@@ -547,7 +547,7 @@ export type MarkLiveCode = 'no-session' | 'dispatched' | 'no-project' | 'quote' 
 export function markLiveText(code: MarkLiveCode, f: { project?: string; summary?: string; url?: string }): string {
   switch (code) {
     case 'no-session': return 'mark_live works only from a Claude Code session started with the Work OS hook. This call has no session record; the hook may be old, so update the Work OS worker.';
-    case 'dispatched': return 'mark_live is not for a run the dispatcher started: it has no person in the chat. Your person sets production in the app.';
+    case 'dispatched': return 'mark_live is not for a dispatched run: it has no person in the chat. Your person sets production in the app.';
     case 'no-project': return 'This session is not in a project. Call start_work on the project first.';
     case 'quote': return "Quote at least two of your person's words, naming the branch.";
     case 'branch': return "The branch must be one word, exactly as your person wrote it in the quote (the same capitals). Pass the branch as they wrote it.";
