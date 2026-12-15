@@ -11,7 +11,7 @@ Atlas. Akash runs the server side with Om. This is the whole runbook, in order; 
 | `deploy/nginx/work-os.conf`, `work-os-default-deny.conf` | the same for a box that serves with nginx (alternative, section 5) |
 | `deploy/systemd/work-os.service` | the app (`next start` on 127.0.0.1:`WORK_OS_PORT`, default 3100), with its own Node 22 and memory caps |
 | `deploy/systemd/work-os-discord.service`, `deploy/discord-gateway.mjs` | the Discord live listener: plain Node 22, holds the gateway connection as the bot and posts new messages and reactions to `/api/discord/gateway` on this box (with `CRON_SECRET`); stops quietly when `DISCORD_BOT_TOKEN` is not set |
-| `deploy/systemd/work-os-alerts.{service,timer}` | the alert check every 15 minutes (was cron-job.org) |
+| `deploy/systemd/work-os-alerts.{service,timer}` | the alert check every 15 minutes (was cron-job.org); the same run makes the next copy of recurring tasks and closes bug-channel reports that have been Blocked with no news for 7 days |
 | `deploy/systemd/work-os-backup.{service,timer}` | nightly encrypted `mongodump` to Cloudflare R2 (section 11) |
 | `deploy/env.template` | every variable the server needs, names only |
 | `deploy/backup-env.template` | the backup's own env file (`/etc/work-os/backup-env`; section 11) |
