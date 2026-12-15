@@ -2,7 +2,7 @@ import type { PresenceState } from '../db';
 
 // The one function that says what state a session is in (docs/flows/agent-system.md section 11; plan H6 D4).
 // Pure: no database, no server-only import, so tests and the client can use it. state() in
-// lib/session/state.ts calls it with the evidence it loads; the callers still listed in docs/ARCHITECTURE.md (alive row) call it directly.
+// lib/session/state.ts calls it with the evidence it loads; no caller outside state() and listedState calls it.
 //
 // A row that a Claude Code hook reports on has `activity` (state and time of the last event the server accepted):
 //   endedAt, activity off, or the worker daemon reporting the process stopped -> off at once

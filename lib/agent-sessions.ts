@@ -6,7 +6,7 @@ import { normalizeRemote } from './data/code-locations';
 import { busy } from './data/lanes';
 import { state as judge } from './session/state';
 import { move } from './session/holdings';
-import { hookRowId } from './data/presence';
+import { hookRowId, rowsOfRecord } from './data/presence';
 
 // Sessions and session tokens for the Work OS hook (docs/flows/agent-system.md sections 4 and 16 item 8; route
 // app/api/agent/start/route.ts). A PC is connected once: its worker's device key (wkr_, lib/devices.ts) signs the hook in.
@@ -154,7 +154,7 @@ export async function closeLeftBehind(s: Scope, sid: string, projectId: string |
   const c = await scoped(s);
   const now = Date.now();
   const ccs = rec.ccSessions ?? [];
-  const rows = await c.presence.find({ userId: s.userId, endedAt: { $exists: false }, $or: [{ session: sid }, ...(ccs.length ? [{ ccSession: { $in: ccs } }] : [])] }).limit(50).toArray();
+  const rows = await rowsOfRecord(s, rec, { open: true });
   const toId = hookRowId(s.userId, sid, projectId);
   let to: PresenceDoc | null | undefined;
   let left: { doing: NonNullable<PresenceDoc['doing']>; at: number; from: string } | undefined;

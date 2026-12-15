@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 414. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 422. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -24,7 +24,7 @@ Copy of the Work OS state, version 414. WORK-STATE.md is a copy of the State, wr
 16. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
 17. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
 18. Production per project (Om, 14 Dec): no default guard; each project states live or not and its prod branch; the start brief asks when unset; sessions may turn it on from the person's words, only a person turns it off. Design in chat 14 Dec; build waits on Om's go (Groundwork pause). — waits on Om's go to build
-19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1-S4 released (46f028b). On dev: S2 follow-ups, S5, S6 (all, 97665c5), S7. S10 merged f3d6b82 (review: merge), follow-ups in slot A (usage replay, drop record-account branch, stuckClaims after /clear). S8 third review running; S9 in slot B. Then push dev, ask Om for release 2 and the one prod backfill run (docs/ops/hosting.md S6).
+19. Groundwork (docs/plans/groundwork.md): step 0, 1, S1-S4 released (46f028b). On dev: S2 follow-ups, S5, S6 (all, 97665c5), S7. S10 merged f3d6b82 (review: merge), S10 done: follow-ups 05c6ace, small fixes b391db0. S8 review 4: change (flow-h15 setup vs Resume guard); round-4 fixes + dev merge in slot S. S9 done (42f9282 + follow-ups). Then push dev, ask Om for release 2 and the one prod backfill run (docs/ops/hosting.md S6).
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -148,7 +148,8 @@ Copy of the Work OS state, version 414. WORK-STATE.md is a copy of the State, wr
 - S5 review asks: did Q5 (15 Dec) cover non-Claude agents? If prod has hook-less non-Claude callers, their sessions lose machine, model and account and slot is refused (plan line 87 accepts this). Check in the next prod read.
 - S6 review, 15 Dec, before the prod backfill run: hosting.md backup/rollback lacks the Atlas URI (would dump the docker DB); 3-way merge test passes on old code (add bf-s9); same device name across people collides in Where; set_where {machine} still typed (HANDOVER says nothing writes a hostname key); race test uses a 1200 ms timer; dotted hostnames never move; HOST_OK/MAX_HOSTS copied. Fixes in slot B.
 - S6 review 2 (15 Dec, later): two people's computers with the same name share one Where key in a shared project (live writers and set_where); make the key owner-aware or refuse an org-duplicate device name. Old Where keys of revoked devices stay as unmapped.
+- S9 review 15 Dec, left for later: lib/mcp/server.ts one brief calls state() twice (lanes and alsoHere), judge once; need-sessions.ts:48 JUST_ANSWERED sets working by hand outside the owner; builders should commit the replay before the fix (S9 did one commit).
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:0ab94e8fcecfa34ac765e32bb7971507b5969d3b -->
+<!-- work-os-copy sha1:1cdfe855156befed9db32a10ec57075d6009f515 -->

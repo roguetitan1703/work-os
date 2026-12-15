@@ -2,7 +2,8 @@ import 'server-only';
 import type { PresenceDoc, PresenceState, ProjectDoc } from '../db';
 import { createHash, createHmac } from 'node:crypto';
 import { authSecret } from '../auth';
-import { eventState, presenceState, type EventKind, type EventName } from './presence-state';
+import { eventState, type EventKind, type EventName } from './presence-state';
+import { state as sessionStates, type SessionState } from '../session/state';
 import { scoped, type Scope } from '../scope';
 import { placeIn } from './projects';
 import { liveDevices, pickDevice } from './machine-names';
@@ -45,6 +46,16 @@ export function currentRows<T extends Pick<PresenceDoc, 'userId' | 'key' | 'ende
     if (!n || r.lastSeen.getTime() > n.lastSeen.getTime()) newest.set(k, r);
   }
   return rows.filter(r => (open.has(rowKey(r)) ? !r.endedAt : newest.get(rowKey(r)) === r));
+}
+
+/**
+ * The person's presence rows of one session record: the rows keyed by the record id, and the rows of any of its Claude Code session ids
+ * (a /clear gives the record a new id, and an older start may have written a row under either), newest first, at most 50. `open` leaves
+ * the ended rows out. The one query for "the rows of a record" (the dispatcher's sessionStateOf and closeLeftBehind call it).
+ */
+export async function rowsOfRecord(s: Scope, rec: { _id: string; ccSessions?: string[] }, o: { open?: boolean } = {}): Promise<PresenceDoc[]> {
+  const ccs = rec.ccSessions ?? [];
+  return (await scoped(s)).presence.find({ userId: s.userId, ...(o.open ? { endedAt: { $exists: false } } : {}), $or: [{ session: rec._id }, ...(ccs.length ? [{ ccSession: { $in: ccs } }] : [])] }).sort({ lastSeen: -1 }).limit(50).toArray();
 }
 
 /**
@@ -481,11 +492,15 @@ export async function setFolderKey(s: Scope, r: { sid: string; projectId: string
   await (await scoped(s)).presence.updateOne({ _id: hookRowId(s.userId, r.sid, r.projectId), userId: s.userId }, { $set: { folderKey: key } });
 }
 
-/** Live (not off) rows of a project that work in this folder, oldest first; the session's own row is left out when `exceptId` is given. */
-export async function folderRows(s: Scope, projectId: string, key: string, exceptId?: string): Promise<PresenceDoc[]> {
+/** Live (not off) rows of a project that work in this folder with their state (state()), oldest first; the session's own row is left out when `exceptId` is given. */
+export async function folderRows(s: Scope, projectId: string, key: string, exceptId?: string): Promise<{ row: PresenceDoc; st: SessionState }[]> {
   const now = Date.now();
   const rows = await (await scoped(s)).presence.find({ projectId, folderKey: key, endedAt: { $exists: false }, ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).sort({ createdAt: 1 }).limit(30).toArray();
-  return rows.filter(r => presenceState(r, { now }).state !== 'off');
+  const sts = await sessionStates(s.orgId, rows, { now });
+  return rows.flatMap(row => {
+    const st = sts.get(row._id);
+    return st && st.state !== 'off' ? [{ row, st }] : [];
+  });
 }
 
 /**
@@ -496,9 +511,9 @@ export async function sameFolderOf(s: Scope, projectId: string, key: string | nu
   if (!key) return null;
   const rows = await folderRows(s, projectId, key, exceptId);
   if (!rows.length) return null;
-  const mine = rows.filter(r => r.userId === s.userId);
+  const mine = rows.filter(r => r.row.userId === s.userId);
   const first = mine[0];
   const others = rows.length - (first ? 1 : 0);
-  const label = first ? cleanLabel(first.label) || 'unnamed session' : 'another session';
-  return { label, state: presenceState(first ?? rows[0], { now: Date.now() }).state, ...(others > 0 ? { more: others } : {}) };
+  const label = first ? cleanLabel(first.row.label) || 'unnamed session' : 'another session';
+  return { label, state: (first ?? rows[0]).st.state, ...(others > 0 ? { more: others } : {}) };
 }

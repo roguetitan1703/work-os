@@ -45,6 +45,14 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     href: '/claude',
   },
   {
+    id: 'same-session-word',
+    date: '2026-12-15',
+    title: 'Waiting on a Need reads Waiting',
+    line: 'A session waiting for the answer to a Need it asked reads Waiting in search, on its Need row and in Claude › Sessions.',
+    where: 'Needs, search, Claude › Sessions',
+    href: '/needs',
+  },
+  {
     id: 'facts-from-the-hook',
     date: '2026-12-15',
     title: 'Sessions show facts from the hook, not typed ones',

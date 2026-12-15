@@ -116,6 +116,10 @@
         {
           "name": "open Need rows read",
           "re": "\\bopenNeedRows\\("
+        },
+        {
+          "name": "list currency read",
+          "re": "\\blistCurrent\\("
         }
       ]
     },
@@ -265,14 +269,9 @@
       "lib/session-move.ts": 1
     },
     "alive": {
-      "lib/data/lanes.ts": 1,
       "lib/data/messages.ts": 1,
-      "lib/data/need-sessions.ts": 1,
-      "lib/data/needs.ts": 1,
-      "lib/data/presence.ts": 12,
-      "lib/mcp/server.ts": 4,
-      "lib/nudges-core.ts": 1,
-      "lib/search/sessions.ts": 1
+      "lib/data/presence.ts": 10,
+      "lib/mcp/server.ts": 2
     },
     "holdings": {
       "lib/agent-sessions.ts": 2

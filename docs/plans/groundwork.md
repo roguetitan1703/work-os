@@ -173,7 +173,7 @@ Nothing below comes from text a model typed.
 * model: the transcript (lib/session/start-args.ts), or the hook's header.
 * Header facts: x-work-os-host, x-work-os-model, x-work-os-account, x-work-os-account-id, sent only by the hook's own MCP calls, URI-encoded, validated on the server.
 * Whether a call was made by the hook: the x-work-os-hook header, already read into the request context (lib/request-context.ts:84; app/api/mcp/[[...key]]/route.ts:182; the route already uses its absence to recognise a model's call at :110).
-* Usage account: the record's accountId, found by ccSessions; with no record, the worker's reading.
+* Usage account: the record's accountId, found by ccSessions; with no record, the worker's reading. (Not built: see the S10 review note in section 5.)
 
 5. OUTSIDE ASSUMPTIONS
 
@@ -318,6 +318,7 @@ S10. Dispatcher and usage (M5). Questions: alive, placement, facts.
 * lib/data/dispatcher.ts (its reconcile, near :481): finds the record by ccSessions, takes its rows through currentRows and placementOf, asks state(). Ended means offBy end.
 * lib/data/claude-usage.ts: ingest finds the record by ccSessions; acct is its accountId when present; `ident` (the record id) is stored; readers group by ident, else by sessionId. worker/usage.mjs is unchanged.
 * New tests/e2e/dispatch-clear-replay.mjs and tests/usage-session.test.mjs. docs/ops/dispatcher.md.
+* S10 review, 15 Dec: no writer of record accountId; the worker's acct is per line. The account half of this step was not built (acct is never taken from the record); `ident` is.
 * Before building, the builder runs both replays of R5c on dev and sees them fail for the stated reason. If one passes on dev, that half of the step is not built and the report says so (review finding 7).
 
 7. REPLAY
@@ -338,7 +339,7 @@ Each replay line fails on dev today for the reason given. Guards are marked.
 * G2 (S2, guard, tests/e2e/detection.mjs). An answered Need stays with a live asker. Two askers, each with a live sibling that holds Now: a chat row seen 2 minutes ago, and a hook row idle 5 minutes with no wait open. Answer each Need. Then: `assert.equal(need.handedTo, undefined)`; the holder's next prompt event with deliver does not carry the Need; the asker's next call carries "Need #N was answered". It passes on dev and must still pass after S2 (review finding 1).
 * R5a, case surfaces-disagree (S8, surfaces-replay.mjs). One session with lastSeen 57 minutes ago (its last wait poll) and activity idle 90 minutes ago, its process running. Must fail on dev: `assert.equal(new Set(words).size, 1)` across Sessions, Claude and Today. On dev today-projects.ts:38 passes no worker evidence and says off while the roster says idle. The times are those of a real idle session whose waiter has just left (review finding 7); a check at 20 minutes would pass on dev (v6 finding I).
 * R5b (S9, brief-replay.mjs). A hook row idle 5 minutes with an open Need it asked. Must fail on dev: `assert.equal(briefOthers[0].state, listSessions[0].state)`; server.ts:478 passes no Needs and says idle, the roster says waiting.
-* R5c (S10). dispatch-clear-replay.mjs: a run on cc1, /clear to cc2 on one record, then the reconcile; `assert.equal(task.claude.state, 'running')`. usage-session.test.mjs: cc1 and cc2 of one record, worker account X, record accountId Y; one group, account Y. I did not read dispatcher.ts or claude-usage.ts, so whether these fail on dev is not checked: the builder runs them on dev first and builds only what fails (S10).
+* R5c (S10). dispatch-clear-replay.mjs: a run on cc1, /clear to cc2 on one record, then the reconcile; `assert.equal(task.claude.state, 'running')`. usage-session.test.mjs: cc1 and cc2 of one record, worker account X, record accountId Y; one group, account Y. Tests: tests/e2e/usage-clear-replay.mjs (usage grouping on the real ingest). The account half was not built (see the S10 review note in section 5). I did not read dispatcher.ts or claude-usage.ts, so whether these fail on dev is not checked: the builder runs them on dev first and builds only what fails (S10).
 * R6 (S6, backfill.mjs). Rows, a where key, a quiet folder and a code location on VICTUS with a record mapping it, plus another person's unmapped VICTUS row. After the script: one where key, the folder and location match the device, the unmapped row is untouched and counted. On dev the script does not exist.
 
 8. SEEN ON PRODUCTION

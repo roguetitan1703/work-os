@@ -40,7 +40,7 @@ import * as messageData from '../data/messages';
 import * as ordersData from '../data/orders';
 import { ordersChangesFor, ordersFor, ordersServed, ordersWrittenBy, shortFormForSubagent } from '../data/orders';
 import { cleanLabel, endPresence, namesOtherSession, rowKey, setOrdersSeen, othersPresent, presentRow, readerRow, registerPresence, resolveMachine, rowFor, sessionKey, setDoing, type Ident } from '../data/presence';
-import { presenceState } from '../data/presence-state';
+import { state as sessionStates } from '../session/state';
 import { laneOut, type LaneOut } from '../data/lanes';
 import { clientWord, opaqueId, roster, taskInfo, withLaneMarks } from '../data/roster';
 import * as holdingsData from '../session/holdings';
@@ -487,12 +487,14 @@ async function conflictOut(s: Parameters<typeof stateData.stateLists>[0], r: { s
  */
 async function lanesFor(s: ReturnType<typeof sOf>, projectId: string, names: Record<string, string>, readerKey: string | undefined): Promise<LaneOut[]> {
   const now = Date.now();
-  const rows = (await othersPresent(s, projectId)).filter(p => presenceState(p, { now }).state !== 'off');
+  const present = await othersPresent(s, projectId);
+  const sts = await sessionStates(s.orgId, present, { now });
+  const rows = present.filter(p => sts.get(p._id)?.state !== 'off');
   const info = await taskInfo(s, rows.flatMap(p => (p.doing ? [p.doing.taskId] : [])));
   return rows.map(p =>
     laneOut(
-      { ...p, person: p.userId === s.userId ? 'me' : names[p.userId] || 'another member', doing: p.doing ? info.get(p.doing.taskId)?.ref : undefined, lastResult: p.userId === s.userId ? (p.lastResult ?? null) : null, dispatched: !!p.dispatched },
-      now,
+      { ...p, mine: p.userId === s.userId, person: p.userId === s.userId ? 'me' : names[p.userId] || 'another member', doing: p.doing ? info.get(p.doing.taskId)?.ref : undefined, lastResult: p.userId === s.userId ? (p.lastResult ?? null) : null, dispatched: !!p.dispatched },
+      sts.get(p._id)!,
       { writtenBy: !readerKey || rowKey(p) !== readerKey },
     ),
   );
@@ -626,6 +628,7 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
   };
   // 5. Who else was here in the last 30 minutes.
   const othersRows = await othersPresent(s, project._id, row._id);
+  const othersSts = await sessionStates(s.orgId, othersRows);
   const doingInfo = await taskInfo(s, othersRows.flatMap(p => (p.doing ? [p.doing.taskId] : [])));
   const others = othersRows.map(p => ({
     ai: p.userId === s.userId ? p.ai : clientWord(p.agent),
@@ -636,8 +639,8 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     ...(p.machine ? { machine: p.machineName ?? p.machine } : {}),
     ...(p.model ? { model: p.model } : {}),
     ...(p.doing && doingInfo.get(p.doing.taskId) ? { doing: `#${doingInfo.get(p.doing.taskId)!.ref}` } : {}),
-    // working, waiting, idle, on or off: from the session's hook, else from its last call (no daemon or Need lookup here: no extra reads).
-    state: presenceState(p, { now: Date.now() }).state,
+    // working, waiting, idle or off: the owner's word (state(), lib/session/state.ts), the same as list_sessions.
+    state: othersSts.get(p._id)!.state,
     minutesAgo: Math.round((Date.now() - p.lastSeen.getTime()) / 60_000),
     ...(p.userId === s.userId ? {} : { writtenBy: names[p.userId] || 'another member' }),
   }));
@@ -1889,6 +1892,9 @@ export function createMcpServer(ctx: Ctx): McpServer {
           branch: w.branch,
           doing: w.doing ? `#${w.doing.ref}` : null,
           state: w.state,
+          // now: it gets a message inside its turn or a wait it holds open; next-turn: at its next turn; no: only when it starts again (state(), lib/session/state.ts).
+          reachable: w.reachable,
+          ...(w.waitingOn ? { why: w.waitingOn } : {}), // for waiting: your own sessions prompt, question or need (an open Need it asked); a teammate's always need (roster.ts masks it)
           minutesAgo: Math.round((now - new Date(w.lastSeen).getTime()) / 60_000),
           ...(w.parent ? { parent: w.parent } : {}),
         })),
