@@ -66,11 +66,11 @@ function actionsOf(s: SessionItem): Action[] {
   const c = s.control;
   if (!c) return [];
   const out: Action[] = [];
-  if (c.canResume) out.push('resume');
+  if (c.canResume && !isLive(s)) out.push('resume');
   if (c.canStop) out.push('stop');
   if (c.origin === 'vscode' && c.canVscode) out.push('vscode');
   if (!c.projectId && c.folderKey) out.push('link');
-  if (c.canRemove) out.push('remove');
+  if (c.canRemove && !isLive(s)) out.push('remove');
   return out;
 }
 

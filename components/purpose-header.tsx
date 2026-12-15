@@ -54,7 +54,7 @@ export function PurposeHeader({ projectId, initial, description }: { projectId: 
     });
   };
 
-  const sub = [now?.holder ? (now.holderGone ? `${now.holder}, gone` : `held by ${now.holder}`) : '', next ? `Next: ${next}` : ''].filter(Boolean);
+  const sub = [now?.holder ? (now.holderGone ? `${now.holder}, off · Now is free to take` : `held by ${now.holder}`) : '', next ? `Next: ${next}` : ''].filter(Boolean);
 
   return (
     <section className={`${CARD} px-4 md:px-3 pb-3 md:pb-2.5`} data-card="purpose" data-state-version={state?.version ?? 0}>
@@ -93,16 +93,18 @@ export function PurposeHeader({ projectId, initial, description }: { projectId: 
               {now.text}
             </p>
           </button>
-          {(sub.length > 0 || now.writtenBy) && (
-            <p className="mt-1 text-[13px] md:text-xs text-muted-foreground truncate" data-purpose-sub>
-              {now.writtenBy && <span data-now-writer>by {now.writtenBy}{sub.length ? ' · ' : ''}</span>}
+          {(sub.length > 0 || now.writtenBy || now.holder) && (
+            <p className="mt-1 text-[13px] md:text-xs text-muted-foreground line-clamp-2 break-words" data-purpose-sub>
               {now.holder && (
                 <span data-now-holder>
-                  {now.holderGone ? `${now.holder}, gone` : `held by ${now.holder}`}
+                  {now.holderGone ? `${now.holder}, off` : `held by ${now.holder}`}
                   {!now.holderGone && now.holderState ? ` (${now.holderState})` : ''}
-                  {next ? ' · ' : ''}
                 </span>
               )}
+              {now.holder && now.holderGone && <span data-now-free> · Now is free to take</span>}
+              {now.holder && (now.writtenBy || next) ? ' · ' : ''}
+              {now.writtenBy && <span data-now-writer className="inline-block max-w-[10rem] align-bottom truncate">by {now.writtenBy}</span>}
+              {now.writtenBy && next ? ' · ' : ''}
               {next && <span data-purpose-next>Next: {next}</span>}
             </p>
           )}

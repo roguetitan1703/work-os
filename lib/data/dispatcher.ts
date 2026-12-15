@@ -3,8 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { ActivityDoc, ClaudeMark, TaskDoc, WorkerFolderDoc } from '../db';
 import { forUser, getUserSetting, scoped, setUserSetting, takeUserSetting, type Scope, type ScopedCollections as Collections } from '../scope';
 import { afterCommit, inTransaction, nextSeq } from '../db';
-import { connectedDevice, wake } from '../live';
-import { listCurrent } from './presence-state';
+import { wake } from '../live';
 import { requestContext } from '../request-context';
 import { actorUserId, agentActor, userActor, viaLabel, type Actor } from '../actors';
 import type { Status } from '../types';
@@ -13,7 +12,7 @@ import { placeOf } from './projects';
 import { currentRows, rowsOfRecord } from './presence';
 import { identityOf } from '../session/resolve';
 import { placementOf } from '../session/placement';
-import { state } from '../session/state';
+import { state, listCurrentFor } from '../session/state';
 import { addJob, createStartJob, deviceMap, stopSession, type DeviceScope } from './launcher';
 import { createCloneJob, turboAvailable, turboPlanFor } from './turbo';
 
@@ -512,7 +511,7 @@ export async function reconcileDispatched(s: Scope, now: Date = new Date()): Pro
 /**
  * Running claims whose session has been quiet for STUCK_MS (worker's lastActiveAt), for the scheduled stuck alert. The session is its
  * record: every list item whose id is one of the record's Claude Code ids counts (a /clear gives a new id), the newest lastActiveAt wins
- * and the subagents add up. A list that is not current (listCurrent) says nothing, so there is no alert.
+ * and the subagents add up. A list that is not current (listCurrentFor) says nothing, so there is no alert.
  */
 export async function stuckClaims(s: Scope, now: Date): Promise<{ t: TaskDoc; quietMins: number }[]> {
   const c = await scoped(s);
@@ -523,7 +522,7 @@ export async function stuckClaims(s: Scope, now: Date): Promise<{ t: TaskDoc; qu
     if (!m.deviceId || !m.sessionId || !m.claimedAt || now.getTime() - m.claimedAt.getTime() < STUCK_MS) continue;
     const dev = await c.devices.findOne({ _id: m.deviceId }, { projection: { claudeSessions: 1 } });
     const list = dev?.claudeSessions;
-    if (!list || !listCurrent(list.at, connectedDevice(m.deviceId), now.getTime())) continue; // no current news: the reconciler decides, not a stuck alert
+    if (!list || !listCurrentFor(m.deviceId, list.at, now.getTime())) continue; // no current news: the reconciler decides, not a stuck alert
     const ids = new Set((await identityOf(s, m.sessionId))?.ccSessions ?? []);
     ids.add(m.sessionId);
     const its = list.items.filter(i => ids.has(i.sessionId));

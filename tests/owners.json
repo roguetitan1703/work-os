@@ -269,15 +269,9 @@
       "lib/session-move.ts": 1
     },
     "alive": {
-      "lib/alerts.ts": 1,
-      "lib/data/claude-overview.ts": 9,
-      "lib/data/dispatcher.ts": 1,
       "lib/data/messages.ts": 1,
       "lib/data/presence.ts": 10,
-      "lib/data/roster.ts": 2,
-      "lib/data/today-projects.ts": 2,
-      "lib/mcp/server.ts": 2,
-      "lib/session-item.ts": 2
+      "lib/mcp/server.ts": 2
     },
     "holdings": {
       "lib/agent-sessions.ts": 2

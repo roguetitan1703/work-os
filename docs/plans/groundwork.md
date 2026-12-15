@@ -57,7 +57,7 @@ What the rule means when carried through, checked against the code for v7.1:
 How each action works:
 
 * Taking: unchanged in rule. Now is refused only by a busy holder. A line is refused only by a holder in force that is busy, or in force and not the Now holder's or doer's business (states.ts:325-340 as today). Changed in evidence: busy is judged by state(), so a holder whose process the worker reports stopped refuses nobody.
-* Reading: the project header, the compact State text, briefs, get_state, the refusal texts, leadOf and its four callers, the Need hand-over, the nudges and the Sessions rows ask one function who holds what and whether it is in force. A hold not in force is shown as "LABEL, gone" and treated as free.
+* Reading: the project header, the compact State text, briefs, get_state, the refusal texts, leadOf and its four callers, the Need hand-over, the nudges and the Sessions rows ask one function who holds what and whether it is in force. A hold not in force is shown as "LABEL, off · Now is free to take" (S8 review, 15 Dec) and treated as free.
 * Handing on: today's sweep, unchanged in what it writes, called from deliverFor in turn mode. It moves a gone session's Needs and unread to a live session of the same person and frees its lines with a `left` record. It keeps its cap of 3 rows per call.
 * Moving: one function with three callers (the /clear link, a handover pickup, the sweep) and a table of what each moves.
 * Ending: end_work does what it does today: slot, doing, endedAt (server.ts:1679, presence.ts:447). Nothing else.
@@ -292,7 +292,7 @@ S7. Holdings (M4). Questions: holdings, session, alive.
   * tellLead (lib/discord/issues.ts:56): when the lead is gone it uses the target it already has for "no lead" (kind reply, no toSids), which reaches the project owner's next session (messages.ts:484-494). Today a gone holder gets the notice on its dead key.
   * The lead mark of list_sessions (server.ts:1833-1837): same rule, judged with evidence; the row shows its own state word beside the mark.
 * Display. stateOut stays a pure function (states.ts:1022-1050): the answer of holders is passed in, and the State out gains `holderGone: true` on Now when the hold is not in force. One function does the join for every caller (today's withLaneMarks, roster.ts:326): the page callers page.tsx:105 and state-actions.ts:25, :26, :48, and the agent callers server.ts:467, :657, :1573, :1577. No caller builds holderGone itself. What each place prints when the Now holder is gone:
-  * The project header (components/purpose-header.tsx:57, :99-102): "LABEL, gone" in place of "held by LABEL (STATE)".
+  * The project header (components/purpose-header.tsx:57, :99-102): "LABEL, off · Now is free to take" in place of "held by LABEL (STATE)" (S8 review, 15 Dec).
   * stateCompact (states.ts:1065): "(holder LABEL is gone; Now is free to take)" in place of "(held by LABEL)".
   * The brief and get_state: "Now is free to take: its holder LABEL is gone" in the lanes note.
   * lineHeldText (lanes.ts:94-99): it no longer names a gone Now holder as someone who can edit the line; it says Now is free to take.
@@ -305,7 +305,7 @@ S7. Holdings (M4). Questions: holdings, session, alive.
 
 S8. Pages (M5). Question: alive.
 
-* lib/data/claude-overview.ts (liveState and the `daemon: 'running'` at :200 go), lib/session-item.ts (overviewState goes; it takes the state object), lib/data/today-projects.ts:38, roster.ts:80 and :343, lib/alerts.ts (its alive line). Every surface shows state()'s word. LIST_DROP_MS stays, read from since.
+* lib/data/claude-overview.ts (liveState and the `daemon: 'running'` at :200 go), lib/session-item.ts (overviewState goes; it takes the state object), lib/data/today-projects.ts:38, roster.ts:80 and :343, lib/alerts.ts (its alive line). Every surface shows state()'s word. The 6-hour list filter (LIST_DROP_MS) stays; the times a row shows come from state()'s since. A computer-only row (no hook row) has no `since`: it shows the list's lastActiveAt.
 * New tests/e2e/surfaces-replay.mjs. UI check: Claude, Sessions and Today at 390 and 1280 px, light and dark, before and after on real data, each state named in the report. What's new: "Claude, Sessions and Today say the same word for a session".
 
 S9. Agent-side readers (M5). Question: alive.
@@ -349,7 +349,7 @@ Read-only unless marked. Om looks at the screens; the lead looks over SSH as wor
 * State (S1, S2, S8, S9): Om leaves a session idle for two hours with the PC awake. Sessions, Claude and Today all say idle. `list_sessions` shows its reachable. A message to it answers "idle; it reads it at its next turn (no wait open)", or "woken now" after S3b.
 * Waiter (S3, S3b): on Om's PC, `ls ~/.claude/work-os/sessions/*.wait` shows a lock file for a session idle more than one hour after S3b.
 * Facts (S4 to S6), in mongosh: `db.devices.find({}, {name: 1, hosts: 1})` shows lowercase hosts, at most 10; `db.slots.distinct("machine")` shows one value per device; `db.presence.distinct("machineName", {lastSeen: {$gt: ISODate("DEPLOY")}})` shows device names only; `db.presence.distinct("account", {lastSeen: {$gt: ISODate("DEPLOY")}})` shows no typed label.
-* Holdings (S7): Om opens a project whose Now holder has been off for more than 30 minutes: the header reads "LABEL, gone", and `get_state` from any session says Now is free to take. In mongosh, for a session Om left open and idle overnight: `db.presence.find({session: "SID"}, {swept: 1, movedTo: 1})` shows neither field, and its line in `db.states.findOne({_id: "PROJECT"}, {next: 1})` still carries its hold.
+* Holdings (S7): Om opens a project whose Now holder has been off for more than 30 minutes: the header reads "LABEL, off · Now is free to take" (S8 review, 15 Dec), and `get_state` from any session says Now is free to take. In mongosh, for a session Om left open and idle overnight: `db.presence.find({session: "SID"}, {swept: 1, movedTo: 1})` shows neither field, and its line in `db.states.findOne({_id: "PROJECT"}, {next: 1})` still carries its hold.
 * Usage and dispatch (S10): `db.claudeUsageBuckets.distinct("acct", {at: {$gt: ISODate("DEPLOY")}})` shows one value per account; a dispatched task whose session ran /clear stays running on its task page.
 
 EVERY REVIEW FINDING

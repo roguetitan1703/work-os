@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'one-word-per-session',
+    date: '2026-12-15',
+    title: 'Claude, Sessions and Today say the same word',
+    line: 'A session reads the same on the Claude page, a project page and Today: an idle session whose computer still runs it is idle everywhere, and a gone Now holder is off in the project header as in its row.',
+    where: 'Claude › Sessions, Today › Projects now, a project page',
+    href: '/claude',
+  },
+  {
     id: 'same-session-word',
     date: '2026-12-15',
     title: 'Waiting on a Need reads Waiting',
@@ -56,7 +64,7 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: 'holdings-lapse',
     date: '2026-12-15',
     title: 'A gone session no longer holds Now',
-    line: 'When the session holding Now has been off for 30 minutes, the project header says it is gone and Now is free to take; a message to the project is kept for it and tells the sender no lead session of its person is live.',
+    line: 'When the session holding Now has been off for 30 minutes, the project header says it is off and Now is free to take; a message to the project is kept for it and tells the sender no lead session of its person is live.',
     where: 'A project page, the header above the State',
     href: '/projects',
   },

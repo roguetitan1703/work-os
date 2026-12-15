@@ -2,7 +2,7 @@ import type { PresenceState } from '../db';
 
 // The one function that says what state a session is in (docs/flows/agent-system.md section 11; plan H6 D4).
 // Pure: no database, no server-only import, so tests and the client can use it. state() in
-// lib/session/state.ts calls it with the evidence it loads; the direct callers that remain until S8 are listed in docs/ARCHITECTURE.md (alive row).
+// lib/session/state.ts calls it with the evidence it loads; no caller outside state() and listedState calls it.
 //
 // A row that a Claude Code hook reports on has `activity` (state and time of the last event the server accepted):
 //   endedAt, activity off, or the worker daemon reporting the process stopped -> off at once
@@ -190,4 +190,38 @@ export function lastActive(row: ActiveRow): Date {
 /** Idle and nothing done for over 2 hours. */
 export function isQuiet(state: PresenceState, row: ActiveRow, now: number): boolean {
   return (state === 'idle' || state === 'on') && now - lastActive(row).getTime() > QUIET_MIN * 60_000;
+}
+
+/** A session a computer lists but no hook row reports on (a `claude -p` run, an Agent SDK run, a PC whose worker runs without hooks) reads Working while its process runs and it was active under this long ago. */
+export const LISTED_WORKING_MS = 2 * 60_000;
+
+/** The word for a listed session with no hook row. */
+export type ListedWord = 'working' | 'idle' | 'quiet' | 'off';
+
+/**
+ * The state of a session that a computer's list shows and no hook row reports on (re-exported by lib/session/state.ts, the owner). `it` is the list
+ * item: `daemon` (running, stopped, or unknown when the computer has no word), `lastActiveAt` (the transcript's last write) and `subagents`.
+ * The list's own age decides whether its word counts (listCurrent). Working only while the list is current, the process runs, and it was active under
+ * LISTED_WORKING_MS ago (or its subagents run); otherwise the rules of presenceState apply to a row with no events: off when stopped, idle while
+ * alive, quiet after 2 hours, off after 30 silent minutes.
+ */
+export function listedState(it: { daemon: DaemonSays; lastActiveAt: Date; subagents: number }, o: { now: number; listAt: Date; connected?: boolean }): ListedWord {
+  const current = listCurrent(o.listAt, !!o.connected, o.now);
+  const daemon: DaemonSays = current ? it.daemon : 'unknown';
+  const row = { lastSeen: it.lastActiveAt, unlinked: true };
+  const st = presenceState(row, { now: o.now, daemon }).state;
+  if (st === 'off') return 'off';
+  const fresh = o.now - it.lastActiveAt.getTime() < LISTED_WORKING_MS;
+  if (daemon === 'running' && (it.subagents > 0 || fresh)) return 'working';
+  // Lead ruling, S8 review 2: an unknown listed item (no process evidence: an Agent SDK or outside `claude -p` run) with a fresh transcript (or running subagents) on a current list reads Working. A stale list never does.
+  if (current && daemon === 'unknown' && (fresh || it.subagents > 0)) return 'working';
+  return isQuiet(st, row, o.now) ? 'quiet' : 'idle';
+}
+
+/** The word of a judged session on the pages (Claude page, Sessions, Today): state()'s word, with quiet for an idle one nothing happened in for 2 hours; a session whose subagents run reads as working, as on the roster. */
+export function wordOf(row: ActiveRow, st: { state: PresenceState; subagents: number }, now: number): 'working' | 'waiting' | 'idle' | 'quiet' | 'off' {
+  if (st.state === 'off') return 'off';
+  if (st.state === 'waiting') return 'waiting';
+  if (st.state === 'working' || st.subagents > 0) return 'working';
+  return isQuiet(st.state, row, now) ? 'quiet' : 'idle';
 }

@@ -43,7 +43,7 @@ test('a project page keeps only that project of the computer list', () => {
 });
 
 test('state words: waiting on your prompt, a closed row is off, a trust prompt says so', () => {
-  const v = mergeSessions([worker('w', { state: 'waiting', waitingOn: 'prompt' })], [row('d1:c', { state: 'closed', live: false, lastActiveAt: iso(5) }), row('d1:t', { state: 'starting', needsTrust: true })], { tz, now });
+  const v = mergeSessions([worker('w', { state: 'waiting', waitingOn: 'prompt' })], [row('d1:c', { state: 'off', live: false, lastActiveAt: iso(5) }), row('d1:t', { state: 'starting', needsTrust: true })], { tz, now });
   assert.equal(v.live.find(i => i.id === 'w').word, 'Waiting on you');
   assert.equal(v.finished.find(i => i.id === 'd1:c').state, 'off');
   assert.match(v.live.find(i => i.id === 'd1:t').word, /trust this new repo on Om-PC/);
