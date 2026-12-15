@@ -118,7 +118,7 @@ What dev does today (each point read in the code):
 | Where does a stored fact come from? | `factsOf` and the hook headers | Changes the owner's row (Part 2). A new hook fact, "the person typed these words in this session", is stored only by the hook through its session token, never from a tool argument. The row gets one sentence. |
 | What does a start say? | `startWorkBrief` (server.ts), reshaped by `formatBrief` (worker/hook-session-start.mjs) | Uses the owner. New brief fields: `live` (Part 1) and `productionAsk` (Part 2). `formatBrief` prints the ask. Whether to ask is answered by `productionForBrief` (production.ts), not by server.ts. The words are made once, in lib/mcp/docs.ts. |
 | Is it alive? / What does it own? / Did the text reach it? | | Not touched. `attended()` stays the hook's own. |
-| Is this a production action on this project, and is the project live? | Not in the table today. Server half: `productionView` / `effectiveProduction` (lib/data/production.ts). Hook half: `prodAction` (worker/hook-release.mjs). | New question (Part 1). It needs Om's yes (ARCHITECTURE.md:32, "a new question needs your person's yes"). The lead has asked Om. Part 1 adds the row and its `tests/owners.json` entry only if he says yes, recorded as a Decision before the merge. Otherwise Part 1 merges without them. See below. |
+| Is this a production action on this project, and is the project live? | Server half: `productionView` / `effectiveProduction` (lib/data/production.ts). Hook half: `prodAction` (worker/hook-release.mjs). | New question, added on Om's yes (16 Dec, a Decision): the row in docs/ARCHITECTURE.md and the `production` entry in `tests/owners.json`. |
 
 **The one owner of "is this push a production push for this project".** It stays one answer in two halves that never
 overlap:
@@ -139,7 +139,7 @@ Recommended, if Om says yes: add the row to docs/ARCHITECTURE.md and guard it in
   `app` and `worker` (worker/test is skipped, tests/owners-check.mjs:135).
 - Patterns: a read of `production.off` or `.off ===` on a production view, `DEFAULT_PRODUCTION_BRANCHES`, a test of `.live`
   against `'yes'`, `'no'` or `'unset'`, and a literal `main`/`master` pair.
-- One known copy stays in the baseline: `RELEASE_CMD` (worker/hook-stop.mjs:198) matches a push to `master|main` by name for
+- `RELEASE_CMD` (worker/hook-stop.mjs:198) matches a push to `master|main` by name for
   the turn-end save reminder. It answers "did this turn ship something, so save State", not the guard, and is left as it is
   (6.1).
 - The Part 2 hook's `answer.live === false` test in `productionBlock` reads a boolean of the release answer, not a project's
@@ -419,10 +419,8 @@ The build goes ahead on the recommended answers (lead, 15 Dec). Each stays open 
 3. When a session marks a project live, may it ever guard less than today? Recommended (build assumption): never looser.
    On an unset project the named branch is added to today's branches and nothing is dropped. Only a person narrows, in the
    app.
-4. The new owned question in docs/ARCHITECTURE.md (section 2). The lead asked Om on 15 Dec. On yes, record it as a
-   Decision before the Part 1 merge, and Part 1 adds the row and the `tests/owners.json` entry. On no, or with no answer by
-   the merge, Part 1 merges without them, and the plan otherwise holds unchanged. The sentences each part adds to
-   existing rows (6.4.7, 6.5.7) clarify those rows and need no yes (ARCHITECTURE.md:32 asks one only for a new question).
+4. The new owned question in docs/ARCHITECTURE.md (section 2). Added on Om's yes (16 Dec, recorded as a Decision): the row and the `tests/owners.json` entry `production` (baseline 0).
+   The sentences each part adds to existing rows (6.4.7, 6.5.7) clarify those rows and need no yes (ARCHITECTURE.md:32 asks one only for a new question).
 
 ### 6.4 Part 1, server and app
 
