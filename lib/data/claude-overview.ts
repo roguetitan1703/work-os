@@ -1,13 +1,10 @@
 import 'server-only';
 import { scoped } from '../scope';
-import { connectedDevice } from '../live';
 import { deviceMap, derivedState, ownedDeviceIds, reopenPrompts, WAITING_MS, type DeviceScope, type ReopenPrompt, type SessionView } from './launcher';
 import { friendlyError } from '../worker-errors';
 import type { SessionOrigin } from '../db';
-import { wordOf } from './presence-state';
-import { state as judge, listedState } from '../session/state';
+import { state as judge, listedStateOf, listCurrentFor, wordOf } from '../session/state';
 import type { SessionState } from '../session-item';
-import type { PresenceDoc } from '../db';
 
 // The Claude area (/claude) reads everything Claude-related across projects in one go: every Claude Code session on
 // their computers (named, from the worker's list) and the computers' activity. Read-only; the writes go through the
@@ -16,7 +13,7 @@ import type { PresenceDoc } from '../db';
 /** A computer's session list older than this is dropped (the computer is off or the worker stopped). It says nothing about whether a session is alive: state() judges that. */
 const LIST_DROP_MS = 6 * 3600_000;
 
-/** Counts a computer last reported (numbers only). `fresh` is false after ACTIVITY_STALE_MS without news: then show "no news", not the old numbers. */
+/** Counts a computer last reported (numbers only). `fresh` is false when the report is not current (listCurrent, lib/session/state.ts: a connected computer's last report is current however old it is): then show "no news", not the old numbers. */
 export type ComputerActivity = { deviceId: string; name: string; fresh: boolean; sessions: number; sessionsWorkOs: number; sessionsOther: number; subagents: number; at: string };
 export type ActivityTotal = { sessions: number; sessionsWorkOs: number; sessionsOther: number; subagents: number; /** Computers with fresh numbers. */ reporting: number };
 
@@ -76,10 +73,6 @@ export type ClaudeOverview = {
   reopen: ReopenPrompt[];
 };
 
-// The worker reports about every 2 min, or, while it holds a push stream (lib/live.ts), only when something changed:
-// a connected computer's last report is current however old it is.
-export const ACTIVITY_STALE_MS = 5 * 60_000;
-
 const lastSeg = (p: string) => p.split(/[\\/]+/).filter(Boolean).pop() ?? p;
 
 /** Latest reported counts per computer plus a total over the computers that are not stale. Read-only. */
@@ -90,7 +83,7 @@ export async function activityOverview(scope: DeviceScope): Promise<ClaudeOvervi
   const computers: ComputerActivity[] = ds.flatMap(d => {
     const a = d.activity;
     if (!a) return [];
-    return [{ deviceId: d._id, name: d.name, fresh: nowMs - a.at.getTime() <= ACTIVITY_STALE_MS || connectedDevice(d._id), sessions: a.sessions, sessionsWorkOs: a.sessionsWorkOs, sessionsOther: a.sessionsOther, subagents: a.subagents, at: a.at.toISOString() }];
+    return [{ deviceId: d._id, name: d.name, fresh: listCurrentFor(d._id, a.at, nowMs), sessions: a.sessions, sessionsWorkOs: a.sessionsWorkOs, sessionsOther: a.sessionsOther, subagents: a.subagents, at: a.at.toISOString() }];
   });
   const total: ActivityTotal = { sessions: 0, sessionsWorkOs: 0, sessionsOther: 0, subagents: 0, reporting: 0 };
   for (const x of computers) {
@@ -99,8 +92,6 @@ export async function activityOverview(scope: DeviceScope): Promise<ClaudeOvervi
   }
   return { computers, total };
 }
-
-export { wordOf };
 
 /**
  * Sessions and computers are the signed-in person's own (scope).
@@ -127,7 +118,7 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
   const known = reportedIds.length ? await c.workerSessions.find({ _id: { $in: reportedIds }, deviceId: { $in: mine } }).toArray() : [];
   const wsById = new Map([...known, ...live, ...ended].map(s => [s._id, s]));
   // What each session's own Claude Code hook last reported (the owner's rows only, keyed by Claude Code's session id): it beats guessing from transcript timing.
-  const hookRows = reportedIds.length ? await c.presence.find({ userId: scope.userId, ccSession: { $in: reportedIds } }).toArray() : [];
+  const hookRows = reportedIds.length ? await c.presence.find({ userId: scope.userId, ccSession: { $in: reportedIds } }, { projection: { userId: 1, machine: 1, machineName: 1, session: 1, ccSession: 1, projectId: 1, activity: 1, endedAt: 1, lastSeen: 1, activeAt: 1, promptAt: 1, createdAt: 1, hook: 1, unlinked: 1, doing: 1, lastResult: 1 } }).toArray() : [];
   const hookOf = new Map<string, (typeof hookRows)[number]>();
   for (const r of hookRows) {
     const prev = r.ccSession ? hookOf.get(r.ccSession) : undefined;
@@ -188,7 +179,7 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
     const list = d.claudeSessions;
     const dev = devices.get(d._id);
     if (!list || !dev || nowMs - list.at.getTime() > LIST_DROP_MS) continue;
-    const stale = nowMs - list.at.getTime() > ACTIVITY_STALE_MS && !connectedDevice(d._id);
+    const stale = !listCurrentFor(d._id, list.at, nowMs);
     for (const it of list.items) {
       const doc = wsById.get(it.sessionId);
       if (doc && doc.deviceId === d._id && doc.hidden) continue;
@@ -198,9 +189,10 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
       const st = hook ? judged.get(hook._id) : undefined;
       let state: SessionState = hook
         ? st ? wordOf(hook, st, nowMs) : 'off'
-        : listedState({ daemon: it.unknown ? 'unknown' : it.running ? 'running' : 'stopped', lastActiveAt: it.lastActiveAt, subagents: it.running ? it.subagentsActive : 0 }, { now: nowMs, listAt: list.at, connected: connectedDevice(d._id) });
-      // Off only for quiet time while the computer's list is stale: the process may still run, so Stop stays and Resume and Remove do not (a second process).
-      let unsure = stale && state === 'off' && (hook ? st?.offBy === 'silent' : true);
+        : stale ? 'unknown' : listedStateOf(d._id, list, it, nowMs); // a stale list says nothing about a session with no hook row: "No news"
+      // Off while the computer's list is stale (quiet time only), or off while the list's last word is that the item may run (it.running, also for stored unknown items): the process may still run, so Stop stays and Resume and Remove do not (a second process).
+      const mayRun = it.running;
+      let unsure = (stale && state === 'off' && (hook ? st?.offBy === 'silent' : true)) || (mayRun && state === 'off');
       let stopped = false;
       if (own && !it.running && (own.state === 'starting' || own.state === 'stopped' || own.state === 'failed')) {
         state = own.state === 'starting' ? 'starting' : own.state === 'failed' ? 'failed' : 'off';
@@ -239,9 +231,9 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
         // A dispatched run opens with its own key only (Resume), never with the person's in VS Code. A Claude desktop app session
         // lives in the app: opening it in VS Code as well would run one conversation in two places.
         canVscode: dev.online && !doc?.dispatched && it.origin !== 'desktop',
-        canStop: !!own?.projectId && (isLive || state === 'unknown' || unsure),
-        canResume: !!own?.projectId && linked && !isLive && state !== 'unknown' && !unsure,
-        canRemove: !!own?.projectId && !isLive && !unsure,
+        canStop: !!own?.projectId && (isLive || state === 'unknown' || unsure || mayRun),
+        canResume: !!own?.projectId && linked && !isLive && state !== 'unknown' && !unsure && !mayRun,
+        canRemove: !!own?.projectId && !isLive && state !== 'unknown' && !unsure && !mayRun,
       });
     }
   }
@@ -280,8 +272,8 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
       ...(s.dispatched ? { dispatched: true as const } : {}),
       canVscode: false, // not in the computer's own list: it has no transcript to open
       canStop: isLive || st === 'unknown',
-      canResume: linked && !isLive,
-      canRemove: !isLive,
+      canResume: linked && !isLive && st !== 'unknown',
+      canRemove: !isLive && st !== 'unknown',
     });
   }
   rows.sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''));

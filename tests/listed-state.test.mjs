@@ -37,6 +37,10 @@ test('a stale list says nothing about the process: never working, off after 30 q
 test('no word from the computer: idle within 30 minutes, then off', () => {
   assert.equal(listedState(it(5, { daemon: 'unknown' }), cur), 'idle');
   assert.equal(listedState(it(45, { daemon: 'unknown' }), cur), 'off');
+  // lead ruling, S8 review 2: an unknown listed item with a fresh transcript on a current list reads Working, as dev did; a stale list never does
+  assert.equal(listedState(it(1, { daemon: 'unknown' }), cur), 'working');
+  assert.equal(listedState(it(3, { daemon: 'unknown' }), cur), 'idle');
+  assert.equal(listedState(it(1, { daemon: 'unknown' }), { now, listAt: ago(10) }), 'idle');
 });
 
 test('wordOf: the quiet rule for a computer-only row, subagents, waiting, off', () => {

@@ -305,7 +305,7 @@ S7. Holdings (M4). Questions: holdings, session, alive.
 
 S8. Pages (M5). Question: alive.
 
-* lib/data/claude-overview.ts (liveState and the `daemon: 'running'` at :200 go), lib/session-item.ts (overviewState goes; it takes the state object), lib/data/today-projects.ts:38, roster.ts:80 and :343, lib/alerts.ts (its alive line). Every surface shows state()'s word. The 6-hour list filter (LIST_DROP_MS) stays; the times a row shows come from state()'s since.
+* lib/data/claude-overview.ts (liveState and the `daemon: 'running'` at :200 go), lib/session-item.ts (overviewState goes; it takes the state object), lib/data/today-projects.ts:38, roster.ts:80 and :343, lib/alerts.ts (its alive line). Every surface shows state()'s word. The 6-hour list filter (LIST_DROP_MS) stays; the times a row shows come from state()'s since. A computer-only row (no hook row) has no `since`: it shows the list's lastActiveAt.
 * New tests/e2e/surfaces-replay.mjs. UI check: Claude, Sessions and Today at 390 and 1280 px, light and dark, before and after on real data, each state named in the report. What's new: "Claude, Sessions and Today say the same word for a session".
 
 S9. Agent-side readers (M5). Question: alive.

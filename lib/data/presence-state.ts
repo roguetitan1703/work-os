@@ -206,11 +206,15 @@ export type ListedWord = 'working' | 'idle' | 'quiet' | 'off';
  * alive, quiet after 2 hours, off after 30 silent minutes.
  */
 export function listedState(it: { daemon: DaemonSays; lastActiveAt: Date; subagents: number }, o: { now: number; listAt: Date; connected?: boolean }): ListedWord {
-  const daemon: DaemonSays = listCurrent(o.listAt, !!o.connected, o.now) ? it.daemon : 'unknown';
+  const current = listCurrent(o.listAt, !!o.connected, o.now);
+  const daemon: DaemonSays = current ? it.daemon : 'unknown';
   const row = { lastSeen: it.lastActiveAt, unlinked: true };
   const st = presenceState(row, { now: o.now, daemon }).state;
   if (st === 'off') return 'off';
-  if (daemon === 'running' && (it.subagents > 0 || o.now - it.lastActiveAt.getTime() < LISTED_WORKING_MS)) return 'working';
+  const fresh = o.now - it.lastActiveAt.getTime() < LISTED_WORKING_MS;
+  if (daemon === 'running' && (it.subagents > 0 || fresh)) return 'working';
+  // Lead ruling, S8 review 2: an unknown listed item (no process evidence: an Agent SDK or outside `claude -p` run) with a fresh transcript on a current list reads Working. A stale list never does.
+  if (current && daemon === 'unknown' && fresh) return 'working';
   return isQuiet(st, row, o.now) ? 'quiet' : 'idle';
 }
 

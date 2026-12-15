@@ -3,7 +3,7 @@ import type { Filter } from 'mongodb';
 import type { PresenceDoc } from '../db';
 import { orgWide, scoped, type Scope } from '../scope';
 import { connectedDevice, pollOpen } from '../live';
-import { claimDaemon, listCurrent, presenceState, reachableOf, GONE_MIN, type DaemonSays, type OffBy, type Reachable, type StateResult } from '../data/presence-state';
+import { claimDaemon, listCurrent, listedState, presenceState, reachableOf, GONE_MIN, type DaemonSays, type ListedWord, type OffBy, type Reachable, type StateResult } from '../data/presence-state';
 import { openNeedRows } from '../data/roster-needs';
 import { rowKey } from '../data/presence';
 
@@ -82,7 +82,22 @@ export async function state(org: string | Scope, rows: PresenceDoc[], o: { now?:
 }
 
 // A session a computer lists with no hook row is judged by listedState (the pure rule lives with the others in lib/data/presence-state.ts, so tests can load it).
-export { listedState, LISTED_WORKING_MS, type ListedWord } from '../data/presence-state';
+export { listedState, LISTED_WORKING_MS, wordOf, type ListedWord } from '../data/presence-state';
+
+type ListedItem = { sessionId: string; running: boolean; unknown?: boolean; lastActiveAt: Date; subagentsActive: number };
+
+/** Whether a computer's list still says anything about its processes (listCurrent, with the device's stream looked up here). */
+export function listCurrentFor(deviceId: string, listAt: Date, now: number): boolean {
+  return listCurrent(listAt, connectedDevice(deviceId), now);
+}
+
+/** The word of a session a computer's list shows and no hook row reports on: raw facts in (the device, its list, the item), the owner maps the item to the worker's word and loads the stream itself. */
+export function listedStateOf(deviceId: string, list: { at: Date }, item: ListedItem, now: number): ListedWord {
+  return listedState(
+    { daemon: item.unknown ? 'unknown' : item.running ? 'running' : 'stopped', lastActiveAt: item.lastActiveAt, subagents: item.running ? item.subagentsActive : 0 },
+    { now, listAt: list.at, connected: connectedDevice(deviceId) },
+  );
+}
 
 /** A row last seen before this may be gone (the 30 minute window lives here only): a query prefilter for the sweep; state() says who is gone. */
 export const goneCutoff = (now: number): Date => new Date(now - GONE_MIN * 60_000);

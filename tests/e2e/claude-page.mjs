@@ -184,11 +184,14 @@ async function suite(vp) {
   // S8 review: a quiet linked session Work OS started, not running per the list. Current list: off, Resume offered. List 10 minutes old (no stream): the
   // process may still run, so the row keeps Stop and offers no Resume or Remove (a second process).
   const staleItem = [{ sessionId: sRun, folder: 'alpha', title: 'Quiet one', lastActiveAt: new Date(Date.now() - 40 * 60_000), subagentsActive: 0, startedByWorkOs: true, running: false }];
-  const stopSheet = async () => {
-    await click(p.locator(`[data-session-row="${D1}:${sRun}"] button`).first());
-    const sheet = p.locator(`[data-session-sheet="${D1}:${sRun}"]`);
+  const stopSheet = async (viaLink = '', shot = '') => {
+    const sid = viaLink || `${D1}:${sRun}`;
+    if (viaLink) await p.goto(`${B}/claude?s=${encodeURIComponent(sid)}`); // an off row sits under Finished (folded): the link opens its sheet
+    else await click(p.locator(`[data-session-row="${D1}:${sRun}"] button`).first());
+    const sheet = p.locator(`[data-session-sheet="${sid}"]`);
     await sheet.waitFor({ timeout: 6000 });
-    const r = { stop: await sheet.locator('[data-sheet-action="stop"]').count(), remove: await sheet.locator('[data-sheet-action="remove"]').count() };
+    if (shot) { await p.screenshot({ path: `${SP}/cl-${vp}-${shot}.png` }); await p.evaluate(() => document.documentElement.classList.add('dark')); await p.screenshot({ path: `${SP}/cl-${vp}-${shot}-dark.png` }); await p.evaluate(() => document.documentElement.classList.remove('dark')); }
+    const r = { stop: await sheet.locator('[data-sheet-action="stop"]').count(), remove: await sheet.locator('[data-sheet-action="remove"]').count(), resume: await sheet.locator('[data-sheet-action="resume"]').count() };
     if (phone) await click(p.getByRole('dialog').locator('button[aria-label="Close"]').first());
     else await p.keyboard.press('Escape');
     await sheet.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {});
@@ -201,8 +204,37 @@ async function suite(vp) {
   await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem } } });
   await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
   check(T('stale list: no Resume on the quiet linked session'), (await curRow.count()) === 1 && (await curRow.locator('[data-session-action="resume"]').count()) === 0, await curRow.innerText().catch(() => 'no row'));
-  const ss = await stopSheet();
+  await p.screenshot({ path: `${SP}/cl-${vp}-stale-row.png` });
+  await p.evaluate(() => document.documentElement.classList.add('dark'));
+  await p.screenshot({ path: `${SP}/cl-${vp}-stale-row-dark.png` });
+  await p.evaluate(() => document.documentElement.classList.remove('dark'));
+  const ss = await stopSheet('', 'stale-sheet');
   check(T('stale list: its sheet keeps Stop and has no Remove'), ss.stop === 1 && ss.remove === 0, JSON.stringify(ss));
+  check(T('stale list, no hook row: the word is No news (not Off), not under Finished today'), (await curRow.getAttribute('data-state')) === 'unknown' && (await p.locator(`[data-section="finished"] [data-session-row="${D1}:${sRun}"]`).count()) === 0, (await curRow.getAttribute('data-state')) ?? 'no row');
+  // S8 review 2 (B1): a hook row off while the list is stale. Off by silence, and off by end with the list's last word running:true: Stop, no Resume, no Remove.
+  await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-hook2', label: 'Stale list hook row' }, { 'x-work-os-hook': '1' });
+  const HOOK2 = `${ME.userId}:s:cp-hook2:${A}`;
+  const long = new Date(Date.now() - 40 * 60_000);
+  await db.collection('presence').updateOne({ _id: HOOK2 }, { $set: { ccSession: sRun, machine: D1, lastSeen: long, activity: { state: 'idle', at: long } }, $unset: { endedAt: '' } });
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  let sh2 = await stopSheet(HOOK2);
+  check(T('stale list, hook row off by silence: Stop, no Resume, no Remove'), sh2.resume === 0 && sh2.stop === 1 && sh2.remove === 0, JSON.stringify(sh2));
+  await db.collection('presence').updateOne({ _id: HOOK2 }, { $set: { lastSeen: new Date(), endedAt: new Date(), activity: { state: 'off', at: new Date() } } });
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem.map(i => ({ ...i, running: true })) } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  sh2 = await stopSheet(HOOK2);
+  check(T('stale list, hook row ended, list says running: Stop, no Resume, no Remove'), sh2.resume === 0 && sh2.stop === 1 && sh2.remove === 0, JSON.stringify(sh2));
+  await db.collection('presence').deleteOne({ _id: HOOK2 });
+  // M1 (lead ruling): a listed item the computer has no word on (`unknown`), transcript written 30 seconds ago, current list: Working.
+  const sUnk = 'unk-' + randomUUID();
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: [{ sessionId: sUnk, folder: 'alpha', title: 'Outside run', lastActiveAt: new Date(Date.now() - 30_000), subagentsActive: 0, startedByWorkOs: false, running: true, unknown: true }] } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  check(T('an unknown listed run with a fresh transcript on a current list reads Working'), (await p.locator(`[data-session-row="${D1}:${sUnk}"]`).getAttribute('data-state')) === 'working');
+  await p.screenshot({ path: `${SP}/cl-${vp}-listed-unknown-working.png` });
+  await p.evaluate(() => document.documentElement.classList.add('dark'));
+  await p.screenshot({ path: `${SP}/cl-${vp}-listed-unknown-working-dark.png` });
+  await p.evaluate(() => document.documentElement.classList.remove('dark'));
   await db.collection('devices').updateOne({ _id: D1 }, { $unset: { claudeSessions: '' } });
 
   // ── Set up (step 1 must be done for the PC step to open: Claude was used through MCP above; make it certain) ──
