@@ -99,7 +99,8 @@ export async function stopNudge(s: Scope, row: PresenceDoc, projectId: string | 
 }
 
 /**
- * The idle nudge for a waiting session: the text to wake it with, or null. Everything but the clock is checked here (the clock is
+ * The idle nudge for an idle session (one waiting on a Need it asked counts as idle): the text to wake it with, or null. `st` is its
+ * judged state, asked of state() by the wait route. Everything but the clock is checked here (the clock is
  * lib/nudges-core.ts nudgeTimeOk): a main session of a project (not dispatched), the project's switch, a session that holds Now, a line
  * or a task, and at least one Next line that waits on nobody. The nudge is claimed on the row first (a second waiter or a retry does not send it twice).
  */

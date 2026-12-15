@@ -9,6 +9,8 @@ export type LaneRow = StateRow & {
   label: string;
   /** The person's name (for texts and LaneOut). */
   person?: string;
+  /** True when the row is the reader's own session (a teammate's prompt or question is masked as a need). */
+  mine?: boolean;
   slot?: string;
   branch?: string;
   /** Task ref of what the session says it is on (set_doing), already resolved. */
@@ -65,7 +67,7 @@ export type LaneOut = {
 export function laneOut(row: LaneRow, s: Pick<Judged, 'state' | 'why'>, o: { writtenBy?: boolean } = {}): LaneOut {
   const out: LaneOut = { label: row.label, person: row.person ?? '', state: s.state, writtenBy: !!o.writtenBy };
   // A teammate's prompt or question is theirs: others see only that it waits on a person (as the roster does).
-  if (s.why) out.why = row.person !== 'me' && (s.why === 'prompt' || s.why === 'question') ? 'need' : s.why;
+  if (s.why) out.why = !row.mine && (s.why === 'prompt' || s.why === 'question') ? 'need' : s.why;
   if (row.branch) out.branch = row.branch;
   if (row.slot) out.slot = row.slot;
   if (row.doing != null) out.task = row.doing;
