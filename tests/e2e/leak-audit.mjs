@@ -1450,6 +1450,8 @@ function AUDIT() {
   );
   add('mcp usage', M('usage', {}), M('usage', { range: 'today' }, { label: 'today' }), Mc('usage', {}, { label: 'code key' }));
   add('mcp list_sessions', M('list_sessions', { include_gone: true }), M('list_sessions', t => ({ project: t.project, include_gone: true }), aim(['project'], { label: 'by project', control: false, ok: r => r.ok && r.json?.sessions?.length > 0 })));
+  // mark_live takes no project (the server knows the placement) and no field can say "not live". A probe has no session record, so it is refused with words that name no project.
+  add('mcp mark_live', M('mark_live', { branch: 'lkqmain', quote: 'lkq says it is live on lkqmain' }, { label: 'no session record', controlOk: r => !r.ok, ok: r => !r.ok && !/lkqpvproj|lkqshproj/.test(r.text) }));
   add('mcp slot', M('slot', { action: 'acquire', machine: 'lkq-slot-box' }, { label: 'acquire' }), M('slot', { action: 'release', machine: 'lkq-slot-box' }, { label: 'release' }));
   const dOk = r => r.ok;
   add('mcp discord_list_channels', M('discord_list_channels', {}, { ok: dOk }));

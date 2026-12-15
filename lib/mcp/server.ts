@@ -17,7 +17,7 @@ import * as productionData from '../data/production';
 import * as contextWarnData from '../data/context-warn';
 import * as results from '../data/results';
 import { InputError, NotFoundError } from '../data/errors';
-import { serverInstructions, STATE_COPY, TOOLS, UNMATCHED_HINT, type InstructionsFor, type ToolName } from './docs';
+import { markLiveText, productionAskText, serverInstructions, STATE_COPY, TOOLS, UNMATCHED_HINT, type InstructionsFor, type ToolName } from './docs';
 import { beforeTool, callerScope, checkBatch, notifyChanges, PolicyError, watchTarget, watchTasks, type Caller, type WatchTarget } from './policy';
 import { actorOut, agentActor } from '../actors';
 import { memberNames } from '../people';
@@ -547,9 +547,8 @@ export function nameNowLine(projectName: string, fromLabel: string, held?: { lab
 export const HOOK_LISTS_INBOX = 6;
 
 /** The start brief's fields for the Work OS hook only: what counts as production here (null when not live, or the project is not found), whether it is live ('yes', 'no' or 'unset'), and the context warning. */
-async function hookFields(ctx: BriefCtx, projectId: string) {
+async function hookFields(ctx: BriefCtx, projectId: string, pb: Awaited<ReturnType<typeof productionData.productionForBrief>>) {
   const s = sOf(ctx);
-  const pb = await productionData.productionForBrief(s, projectId);
   return { production: pb?.production ?? null, ...(pb ? { live: pb.live } : {}), contextWarn: await contextWarnData.contextWarnForBrief(s, projectId) };
 }
 
@@ -652,6 +651,7 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     minutesAgo: Math.round((Date.now() - p.lastSeen.getTime()) / 60_000),
     ...(p.userId === s.userId ? {} : { writtenBy: names[p.userId] || 'another member' }),
   }));
+  const pb = await productionData.productionForBrief(s, project._id, { dispatched: row.dispatched ?? dispatched, parent: row.parent, slot: row.slot });
   return {
     project: { id: project._id, name: project.name, url: `${ctx.baseUrl}/projects/${project._id}`, ...(matchedBy ? { matchedBy } : {}) },
     ...(sid ? { session: sid } : {}),
@@ -695,7 +695,9 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     alsoHere: others.length ? others : 'nobody else in the last 30 minutes',
     stateVersion: state?.version ?? 0,
     // What counts as production here, for the Work OS hook only (it decides locally whether a command is a production one).
-    ...(a.hook ? await hookFields(ctx, project._id) : {}),
+    ...(a.hook ? await hookFields(ctx, project._id, pb) : {}),
+    // Production is not set here: ask the person once (never for a dispatched run, a subagent or a slot). `reach`: only the hook's own start is guarded on this project.
+    ...(pb?.ask ? { productionAsk: productionAskText({ project: project.name, summary: pb.summary, hasRemote: pb.production !== null && pb.production.remotes.length > 0, owner: pb.owner, mine: pb.mine, url: `${ctx.baseUrl}/projects/${project._id}`, reach: a.viaHook === true }) } : {}),
   };
 }
 
@@ -1539,6 +1541,23 @@ export function createMcpServer(ctx: Ctx): McpServer {
       const short = hook === undefined && typeof st === 'object' && st && Array.isArray(st.later) && st.later.length > LATER_IN_BRIEF ? { ...brief, state: { ...st, later: st.later.slice(0, LATER_IN_BRIEF), laterCount: st.later.length, laterMore: `Later has ${st.later.length} lines, the first ${LATER_IN_BRIEF} are here: get_state for the rest.` } } : brief;
       // ccIds: the hook reads it as "this server matches Claude Code's own session id", so only then does it inject that id (worker/hook-lib.mjs; a hook never sends an id an old server would file as a new session).
       return { ...short, ...(filed ? { filed } : {}), ...(rcx.hook !== undefined ? { ccIds: true as const } : {}) };
+    }),
+  );
+
+  tool(
+    'mark_live',
+    {
+      inputSchema: {
+        branch: z.string().min(1).max(200).regex(/^\S+$/, 'one word, no spaces').describe('The production branch, exactly as your person wrote it in their sentence (the same capitals)'),
+        quote: z.string().min(1).max(120).describe("Your person's own sentence from this chat, exactly as they wrote it, naming the branch (at most 120 characters)"),
+      },
+      annotations: { destructiveHint: false, idempotentHint: false },
+    },
+    handler(async a => {
+      const rcx = requestContext();
+      const r = await productionData.markLive(s, a, { identity: rcx.identity, sid: rcx.sid, dispatched: caller.dispatched, actor: ACTOR, url: id => `${ctx.baseUrl}/projects/${id}` });
+      if (!r.ok) throw new InputError(markLiveText(r.code, r));
+      return { live: true, project: r.project, projectId: r.projectId, production: r.production, summary: r.summary, productionFor: r.productionFor, note: markLiveText('ok', r) };
     }),
   );
 

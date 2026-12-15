@@ -52,6 +52,7 @@ export function serverInstructions(who: InstructionsFor, claudeCode: boolean): s
 }
 
 export type ToolName =
+  | 'mark_live'
   | 'list_tasks'
   | 'get_task'
   | 'add_task'
@@ -192,6 +193,14 @@ const MAIL_TOOLS: Record<Extract<ToolName, `mail_${string}`>, { title: string; d
 
 export const TOOLS: Record<ToolName, { title: string; description: string; writes: boolean; /** A tool addressed to a session: a call with no session (noKey) is refused (lib/mcp/server.ts NO_SESSION_ID). */ addressed?: boolean; example: string }> = {
   ...MAIL_TOOLS,
+  mark_live: {
+    title: 'Mark this project live',
+    description:
+      "Record that your person said, in this chat, that the project this session is on now (the last start_work) is live on a branch. Pass branch (the branch name exactly as your person wrote it, one word) and quote (their own sentence, exactly as they wrote it, at most 120 characters, at least two words, naming the branch). Work OS records live only from your person's own words in this chat: it checks that the quote is in a prompt they typed in this session in the last 30 minutes. It only adds guard (the branch joins what counts as production). Only your person turns production off or narrows it, in the app. The quote is shown to the project's members. Takes no project: it marks the one this session is on.",
+    writes: true,
+    addressed: true,
+    example: 'My person said it is live on main: mark it',
+  },
   start_work: {
     title: 'Start work (brief)',
     description:
@@ -517,3 +526,35 @@ export const TOOLS: Record<ToolName, { title: string; description: string; write
     example: 'What did my agents change in Work OS today?',
   },
 };
+
+export type ProductionAskFacts = { project: string; summary: string; hasRemote: boolean; owner: string; mine: boolean; url: string; /** True only for the hook's own start: that hook guards this project. */ reach: boolean };
+
+/** The start brief's question to the person when a project has no production setting yet, worded once from plain facts (docs/plans/production-per-project.md 6.5.3). */
+export function productionAskText(f: ProductionAskFacts): string {
+  const reach = f.hasRemote ? `a push to ${f.summary} and production commands such as \`vercel --prod\`` : 'production commands such as `vercel --prod`';
+  const who = f.mine ? 'their' : `${f.owner}'s`;
+  return [
+    `Production is not set for ${f.project}.`,
+    ...(f.reach ? [`Until your person says, ${reach} needs your person's yes in chat or ${who} answer to a release Need, as before.`] : []),
+    `Ask them once: is this project live, and which branch is production? Ask them to answer in a sentence that names the branch, for example 'it is live on main'. If they say it is live, call mark_live {branch, quote} while this session is on ${f.project}, with their sentence as quote, exactly as they wrote it (at most 120 characters of their words).`,
+    f.mine ? `If it is not live, only they can say so, in the app: ${f.url}?tab=info#code.` : `If it is not live, only ${f.owner} can mark it so, in the app: ${f.url}?tab=info#code.`,
+  ].join(' ');
+}
+
+export type MarkLiveCode = 'no-session' | 'dispatched' | 'no-project' | 'quote' | 'branch' | 'live' | 'many' | 'unsaid' | 'changed' | 'ok';
+
+/** The words of every mark_live refusal, and of its note when it worked, from the facts markLive (lib/data/production.ts) returns. */
+export function markLiveText(code: MarkLiveCode, f: { project?: string; summary?: string; url?: string }): string {
+  switch (code) {
+    case 'no-session': return 'mark_live works only from a Claude Code session started with the Work OS hook. This call has no session record; the hook may be old, so update the Work OS worker.';
+    case 'dispatched': return 'mark_live is not for a run the dispatcher started: it has no person in the chat. Your person sets production in the app.';
+    case 'no-project': return 'This session is not in a project. Call start_work on the project first.';
+    case 'quote': return "Quote at least two of your person's words, naming the branch.";
+    case 'branch': return "The branch must be one word, exactly as your person wrote it in the quote (the same capitals). Pass the branch as they wrote it.";
+    case 'live': return `Production on ${f.project} is already live on ${f.summary}. Only your person changes it, in the app: ${f.url}.`;
+    case 'many': return 'Too many branches; your person sets it in the app.';
+    case 'unsaid': return `Work OS did not see these words in a prompt your person typed in this session in the last 30 minutes. Ask them, or they set it in the app: ${f.url}.`;
+    case 'changed': return 'Your person or another session changed production just now; read it again.';
+    case 'ok': return `Marked ${f.project} live on ${f.summary}: the project this session is on now.`;
+  }
+}
