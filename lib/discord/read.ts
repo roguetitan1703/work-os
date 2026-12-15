@@ -28,6 +28,8 @@ import {
   assertNotBlocked,
   renderContent,
 } from './client';
+import { findTaskBySourceMessage } from '../data/tasks';
+import type { Scope } from '../scope';
 import { memberNames } from '../people';
 import { discordUser } from '../profile';
 
@@ -289,7 +291,7 @@ const typeByName = (name: string): string | null => {
   return ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : null;
 };
 /** Where a Discord file may be fetched from: its own CDN (and, in tests only, the fake API's host). */
-function cdnAllowed(url: string): boolean {
+export function cdnAllowed(url: string): boolean {
   try {
     const u = new URL(url);
     if (u.protocol === 'https:' && (u.hostname === 'cdn.discordapp.com' || u.hostname === 'media.discordapp.net')) return true;
@@ -297,6 +299,26 @@ function cdnAllowed(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * A bug-channel report's file, as a fresh Discord link: the task is found through the caller's scope (another organization's, a
+ * private one and a track-emoji task are not found), and the post is fetched again with the bot, so the link is newly signed.
+ * Null: no such report, file or post (or Discord no longer lets the bot read it). Any other error is thrown. Behind /api/discord/file.
+ */
+export async function freshFileUrl(s: Scope, messageId: string, n: number): Promise<string | null> {
+  const t = await findTaskBySourceMessage(s, messageId);
+  const src = t?.source;
+  if (!src || src.kind !== 'discord' || src.tracked !== 'issue') return null;
+  let m: RawMessage;
+  try {
+    m = await fetchMessage(src.channelId, messageId, budget(10_000));
+  } catch (e) {
+    if (e instanceof DiscordError && (e.status === 403 || e.status === 404)) return null;
+    throw e;
+  }
+  const a = m.attachments[n - 1];
+  return a && cdnAllowed(a.url) ? a.url : null;
 }
 
 /**

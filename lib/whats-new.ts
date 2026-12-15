@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'bug-channel-file-links',
+    date: '2026-12-16',
+    title: 'Screenshot links on reports open every time',
+    line: 'A file on a bug-channel report now opens through Work OS, which asks Discord for a fresh link each time, so it no longer goes dead after a day (reports made before today keep their old links).',
+    where: 'A report in a project with a bug channel',
+    href: '/tasks',
+  },
+  {
     id: 'bug-channel-intake',
     date: '2026-12-16',
     title: 'Quieter bug channels in Discord',

@@ -123,7 +123,7 @@ async function recordPost(orgId: string, guildId: string, project: ProjectDoc, m
       sourceExtra: { authorId: m.author.id, ...(Number.isFinite(postedMs) ? { postedAt: new Date(postedMs).toISOString() } : {}) },
       authorName: who.name,
       ...(who.userId ? { authorUser: who.userId } : {}),
-      attachmentLinks: true,
+      attachmentLinks: baseUrl,
       titlePrefix: 'Report: ',
       emptyTitle: `screenshot from ${plainName(who.name) || 'Discord'}`,
       noDue: true,
