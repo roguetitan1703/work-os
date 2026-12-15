@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 427. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 428. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -149,7 +149,8 @@ Copy of the Work OS state, version 427. WORK-STATE.md is a copy of the State, wr
 - S6 review, 15 Dec, before the prod backfill run: hosting.md backup/rollback lacks the Atlas URI (would dump the docker DB); 3-way merge test passes on old code (add bf-s9); same device name across people collides in Where; set_where {machine} still typed (HANDOVER says nothing writes a hostname key); race test uses a 1200 ms timer; dotted hostnames never move; HOST_OK/MAX_HOSTS copied. Fixes in slot B.
 - S6 review 2 (15 Dec, later): two people's computers with the same name share one Where key in a shared project (live writers and set_where); make the key owner-aware or refuse an org-duplicate device name. Old Where keys of revoked devices stay as unmapped.
 - S9 review 15 Dec, left for later: lib/mcp/server.ts one brief calls state() twice (lanes and alsoHere), judge once; need-sessions.ts:48 JUST_ANSWERED sets working by hand outside the owner; builders should commit the replay before the fix (S9 did one commit).
+- claude-page e2e '[390] N3: a report that changes only a session's word refreshes the open page' fails on dev b36df85 (and builder-s 5ad29cf): page stays working 9 s. Reviewer diagnosing (real refresh bug or test timing) with the S8 follow-ups review, 15 Dec.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:5733d894f1d690f212a72bba58e89386a5f67ab9 -->
+<!-- work-os-copy sha1:897638292cc7838703187116f374210d1418f8ab -->
