@@ -92,10 +92,12 @@ async function startBrief(input) {
   // Protocol 3: who the session is. The worker route takes title, aiTitle, model and tool; start_work (the key path) takes the name as its label and the model.
   const identity = identityOf(input.transcript_path);
   // The key path sends only the person's own title as the label: Claude's AI title is no name (the server would store it as an explicit one).
-  const keyIdentity = { ...(identity.title ? { label: identity.title } : {}), ...(identity.model ? { model: identity.model } : {}), ...(identity.account ? { account: identity.account } : {}) };
+  // The title the hook set itself (marker `titled`) is no one's rename: it is not sent back (the server would take it as the latest label and overwrite a newer name).
+  const ours = !!identity.title && identity.title === old?.titled;
+  const keyIdentity = { ...(identity.title && !ours ? { label: identity.title } : {}), ...(identity.model ? { model: identity.model } : {}), ...(identity.account ? { account: identity.account } : {}) };
   let a = null;
   if (workerHome()) {
-    try { a = await agentStart({ ...where, folders, ...repoFacts(cwd), ...ids, ...identity }, sid ? readKept(sid) : null, undefined, { fresh: true }); } catch { a = null; }
+    try { a = await agentStart({ ...where, folders, ...repoFacts(cwd), ...ids, ...identity, ...(ours ? { titleOurs: true } : {}) }, sid ? readKept(sid) : null, undefined, { fresh: true }); } catch { a = null; }
   }
   if (a?.unfiled && a.token && sid) keepToken(sid, a.token, a.until); // no project: the token opens only events and waits
   if (a?.brief) {
@@ -116,9 +118,9 @@ async function startBrief(input) {
   if (!r || r.unmatched || !r.project) return null;
   if (sid) briefMarker(sid, input, cwd, old, r, reports, a?.brief ? a.dispatched : undefined, a?.brief ? a : {});
   // The name Work OS holds for the session: set as its title when the transcript's current one differs (Claude Code writes it as a custom-title).
-  // The marker keeps it (the prompt hook sets a later change once) and counts it as the transcript's title, so it is not reported back as a /rename.
+  // The marker keeps it as `titled` (the prompt hook sets a later change, and sets this one once more if Claude Code's /clear reset ran after the start): a transcript title equal to it is reported as the hook's own, never as a /rename.
   const held = cleanTitle(r.name?.label);
-  if (held && sid) updateMarker(sid, (m) => ({ ...m, titled: held, ...(m.transcript ? { ident: identityKey({ ...identityOf(m.transcript), title: held }) } : {}) }));
+  if (held && sid) updateMarker(sid, (m) => ({ ...m, titled: held, titleTry: 0 }));
   return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: formatBrief(r, { delivers: reports }), ...(held && held !== identity.title ? { sessionTitle: held } : {}) } };
 }
 

@@ -40,8 +40,8 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
     id: 'session-takes-name',
     date: '2026-12-15',
     title: 'Continuing sessions take their Work OS name',
-    line: 'A session you resume, clear or pick up from a handover now takes the name Work OS holds for it, instead of keeping Claude\'s own title.',
-    where: 'Claude › Sessions, and the session list in Claude Code',
+    line: 'A session you resume, clear or pick up from a handover now takes the name Work OS holds for it, instead of keeping Claude\'s own title (with the next worker update).',
+    where: 'The session title in Claude Code',
     href: '/claude',
   },
   {

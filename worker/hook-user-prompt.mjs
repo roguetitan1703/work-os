@@ -5,7 +5,7 @@
 // it gets its token and one line, "Filed under X" (on the key path, with the ids of its unread messages: read each with message_status); still unfiled it gets a one-line reminder; marked not Work OS it is left alone.
 import { deliverOut, postEvent, readKept, readMarker, statusHash, unfiledReminder, updateMarker, workerHome, writeMarker } from './hook-lib.mjs';
 import { refile } from './hook-session-start.mjs';
-import { cleanTitle, identityKey, identityOf, transcriptMeta } from './hook-identity.mjs';
+import { cleanTitle, transcriptMeta } from './hook-identity.mjs';
 
 const WOKE_MS = 60_000;
 /** The prompt is held up by this call: past it the answer is dropped and what was waiting comes with the next call (nothing is read until acknowledged). */
@@ -37,16 +37,22 @@ export const AUTOMATED_PROMPT = /^(<task-notification|\[SYSTEM NOTIFICATION|<cro
 export const typedByPerson = (input) => typeof input?.prompt === 'string' && input.prompt.trim() !== '' && !AUTOMATED_PROMPT.test(input.prompt.trimStart());
 
 /**
- * The title this prompt sets, or ''. The answer carries the name Work OS holds (`name`); it is set when it differs from what this hook
- * last set (the marker's `titled`) and from the transcript's title, and then kept, so one name is set once.
+ * The title this prompt sets, or ''. The answer carries the name Work OS holds (`name`). The transcript's current title is read first: equal
+ * means nothing to set. A name that differs from the one this hook last set (marker `titled`) is set; the same name is set once more when the
+ * start set it (`titleTry` 0: Claude Code's /clear reset may have run after the start), then never again (Claude Code ignores a title for teammates).
  */
 function heldTitleFor(sid, r) {
   const name = cleanTitle(r?.b?.name);
   const m = readMarker(sid);
-  if (!name || !m || name === m.titled) return '';
+  if (!name || !m) return '';
   const current = typeof m.transcript === 'string' ? transcriptMeta(m.transcript).title : undefined;
-  updateMarker(sid, (x) => ({ ...x, titled: name, ...(x.transcript ? { ident: identityKey({ ...identityOf(x.transcript), title: name }) } : {}) }));
-  return name === current ? '' : name;
+  if (name === current) {
+    if (m.titled !== name) updateMarker(sid, (x) => ({ ...x, titled: name, titleTry: 1 }));
+    return '';
+  }
+  if (name === m.titled && (m.titleTry ?? 1) >= 1) return '';
+  updateMarker(sid, (x) => ({ ...x, titled: name, titleTry: 1 }));
+  return name;
 }
 
 export async function userPrompt(input) {

@@ -83,7 +83,7 @@ const Body = z
     result: z.string().max(2000).optional(),
     // On a stop: the question the turn ended with, for its person (the desktop wrap-up's question). The session then reads Waiting on you until the next prompt. Cleaned like result, 200 characters kept.
     ask: z.string().max(400).optional(),
-    identity: z.object({ title: z.string().max(300).optional(), aiTitle: z.string().max(300).optional(), model: z.string().max(60).optional(), account: z.string().max(400).optional() }).strict().optional(),
+    identity: z.object({ title: z.string().max(300).optional(), /** The hook says `title` is the one it set itself: recorded as titleSeen, never applied as a /rename. */ ours: z.boolean().optional(), aiTitle: z.string().max(300).optional(), model: z.string().max(60).optional(), account: z.string().max(400).optional() }).strict().optional(),
   })
   .strict()
   .refine(b => (b.files === undefined && b.reminded === undefined) || b.event === 'stop', { message: 'files and reminded belong to a stop' })

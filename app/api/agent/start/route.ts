@@ -75,6 +75,8 @@ const Body = z
     account: z.string().max(400).optional(), // longer than 40 is dropped below: a label never fails a start
     // Hook protocol 3 (Identity step 4): the session's own name (a /rename), Claude's title for it and where it runs. One line each, cut to 120 characters on the server.
     title: z.string().max(300).optional(),
+    // The hook's report that `title` is the one it set itself (its marker `titled`): recorded as titleSeen, never applied as a /rename.
+    titleOurs: z.boolean().optional(),
     aiTitle: z.string().max(300).optional(),
     tool: z.enum(['desktop', 'vscode', 'terminal']).optional(),
     ccSession: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i).optional(),
@@ -210,7 +212,7 @@ export async function POST(req: Request): Promise<Response> {
           identity = made.identity;
         }
         // It was on a project and is filed nowhere now (an older hook's foreign remote), or on another computer: those rows end (lib/session/placement.ts).
-        await placeSession(s, identity!, null, { patch: { ccSession: b.ccSession, proc: b.proc, ...hostOf(b), startHook: hook ?? 1 } }, () => again(() => registerUnfiledSession(ctx0, sid, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account }, folderName)));
+        await placeSession(s, identity!, null, { patch: { ccSession: b.ccSession, proc: b.proc, ...hostOf(b), startHook: hook ?? 1 } }, () => again(() => registerUnfiledSession(ctx0, sid, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, titleOurs: b.titleOurs, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account }, folderName)));
         await rememberFolder(sid, folderKeyOf(device.id, b.path)); // the folder this start was in: a later start there is not entering a project that folder gets linked to (keepsPlacement)
         return reply(200, { unfiled: true, session: sid, ccIds: true, ...(quiet ? { quiet: true } : {}), ...(token ? { token } : {}), expiresAt: until.toISOString() });
       };
@@ -263,7 +265,7 @@ export async function POST(req: Request): Promise<Response> {
         // Where this session works, keyed by the device name the token proves (never the hostname the hook reported; Groundwork S6): no version bump (lib/data/states.ts setWhere). Only when the hook sent something to show, and never from a folder that is not the project's.
         if (!elsewhere && (b.head || b.dirty !== undefined || b.worktrees || b.branch)) await setWhere(s, projectId, device.name, { branch: b.branch, head: b.head, dirty: b.dirty, worktrees: b.worktrees });
         if (req.headers.get('x-e2e-fail-brief') === '1' && simulatedStampsAllowed()) throw new Error('e2e: brief failed'); // test hook: only on a database named workos_e2e*, never on a real one
-        return again(() => startWorkBrief(ctx, projectId!, sidNow, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account, ...(dispatched ? { dispatched } : {}) }));
+        return again(() => startWorkBrief(ctx, projectId!, sidNow, { hook: hook ?? 1, viaHook: true, branch: b.branch, machine: device.id, ccSession: b.ccSession, source: b.source, label: b.label, title: b.title, titleOurs: b.titleOurs, aiTitle: b.aiTitle, tool: b.tool, model: b.model, account: b.account, ...(dispatched ? { dispatched } : {}) }));
       });
       // Lanes step 6: the folder's key (sha1 of the computer and the path, never the path) goes on the row; another live session in it is the brief's sameFolder.
       let sameFolder: Awaited<ReturnType<typeof sameFolderOf>> = null;

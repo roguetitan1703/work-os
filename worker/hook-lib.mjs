@@ -284,7 +284,7 @@ export async function postEvent(sid, event, extra = {}, timeoutMs = 1500, opts =
       const acct = typeof m0.noAccountAt === 'number' && at - m0.noAccountAt < 86_400_000 ? null : sessionAccount()?.label;
       const meta = { ...transcriptMeta(m0.transcript), ...(acct ? { account: acct } : {}) };
       const k = identityKey(meta);
-      if (k !== (m0.ident ?? '')) ident = { key: k, send: { ...(meta.title ? { title: meta.title } : {}), ...(meta.aiTitle ? { aiTitle: meta.aiTitle } : {}), ...(meta.model ? { model: meta.model } : {}), ...(meta.account ? { account: meta.account } : {}) } };
+      if (k !== (m0.ident ?? '')) ident = { key: k, send: { ...(meta.title ? { title: meta.title } : {}), ...(meta.title && meta.title === m0.titled ? { ours: true } : {}), ...(meta.aiTitle ? { aiTitle: meta.aiTitle } : {}), ...(meta.model ? { model: meta.model } : {}), ...(meta.account ? { account: meta.account } : {}) } };
     }
     const body = (id) => ({ event, ...extra, ...(id && Object.keys(id).length ? { identity: id } : {}), ...(sent ? { ack: sent } : {}), at });
     try { r = await postAgent('/api/agent/event', token, body(ident?.send), ms); } catch {}

@@ -328,6 +328,28 @@ try {
   // key path: an aiTitle alone never replaces a held explicit label
   const ti3 = await pt_hookStart(pt_CC2, { source: 'resume', aiTitle: 'Some AI title' });
   check('ai title: never replaces a held explicit name, and the brief names the held one', (await pt_rowCc(pt_CC2))?.label === 'PK Alpha · builder · Z renamed' && ti3.json?.brief?.name?.label === 'PK Alpha · builder · Z renamed', JSON.stringify([(await pt_rowCc(pt_CC2))?.label, ti3.json?.brief?.name]));
+  // review 1 (15 Dec): the real path of a title the hook set, the event path, a /rename back, and the MCP copy of a title
+  const pt_X = 'PK Alpha · builder · hook set X', pt_Y = 'PK Alpha · builder · newer Y';
+  const pt_CC4 = randomUUID();
+  const ti4 = await pt_hookStart(pt_CC4, { source: 'startup' });
+  await must(cc, 'start_work', { project: P, session: pt_CC4, label: pt_X }, hdr(pt_CC4));
+  const ti4p = await call('/api/agent/event', ti4.json?.token, { event: 'prompt' });
+  check('real path: a prompt answer carries the held name X', ti4p.json?.name === pt_X, JSON.stringify([ti4p.status, ti4p.json]));
+  await must(cc, 'start_work', { project: P, session: pt_CC4, label: pt_Y }, hdr(pt_CC4));
+  // a SessionStart before the next prompt: the transcript still holds the title the hook set (no event ever reported it)
+  const ti4r = await pt_hookStart(pt_CC4, { source: 'resume', title: pt_X, titleOurs: true });
+  const r4 = await pt_rowCc(pt_CC4);
+  check('real path: a start that reports the hook\'s own title X keeps Y on the row and in the brief; X is only titleSeen', r4?.label === pt_Y && r4?.labelSource === 'label' && r4?.titleSeen === pt_X && ti4r.json?.brief?.name?.label === pt_Y, JSON.stringify([r4?.label, r4?.labelSource, r4?.titleSeen, ti4r.json?.brief?.name]));
+  const ti4e = await call('/api/agent/event', ti4.json?.token, { event: 'stop', identity: { title: pt_Y, ours: true } });
+  const r4e = await pt_rowCc(pt_CC4);
+  check('event: the hook\'s own title Y is titleSeen only', ti4e.status === 200 && r4e?.label === pt_Y && r4e?.labelSource === 'label' && r4e?.titleSeen === pt_Y, JSON.stringify([ti4e.status, r4e?.label, r4e?.labelSource, r4e?.titleSeen]));
+  const ti4b = await call('/api/agent/event', ti4.json?.token, { event: 'prompt', identity: { title: pt_X } });
+  const r4b = await pt_rowCc(pt_CC4);
+  check('/rename back to X (seen before, not the hook\'s own) wins', ti4b.status === 200 && r4b?.label === pt_X && r4b?.labelSource === 'title', JSON.stringify([ti4b.status, r4b?.label, r4b?.labelSource, r4b?.titleSeen]));
+  await rawDb.collection('presence').updateOne({ ccSession: pt_CC4 }, { $set: { titleSeen: 'some other title' } });
+  await must(cc, 'start_work', { project: P, session: pt_CC4, label: 'ignored typed label' }, hdr(pt_CC4));
+  const r4m = await pt_rowCc(pt_CC4);
+  check('MCP start_work: titleSeen is not written from the row\'s own title', r4m?.titleSeen === 'some other title' && r4m?.label === pt_X, JSON.stringify([r4m?.titleSeen, r4m?.label]));
 } catch (e) {
   check('flow-pickup (error)', false, e?.stack || String(e));
 }
