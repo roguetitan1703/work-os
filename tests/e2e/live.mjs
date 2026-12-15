@@ -50,6 +50,7 @@ try {
     // Only this page's own fetch counts (a refresh); the nav preloads fetch other pages.
     const onReq = r => { if (r.headers()['rsc'] && !r.headers()['next-router-prefetch'] && new URL(r.url()).origin === B && new URL(r.url()).pathname === '/tasks') loadFetches++; };
     p.on('request', onReq);
+    await sleep(1500); // the sign-in's own writes are older than the server's second of slack below the render stamp
     await p.goto(B + '/tasks');
     await p.waitForLoadState('networkidle').catch(() => {});
     await sleep(2500);
