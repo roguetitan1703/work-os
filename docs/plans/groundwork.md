@@ -318,6 +318,7 @@ S10. Dispatcher and usage (M5). Questions: alive, placement, facts.
 * lib/data/dispatcher.ts (its reconcile, near :481): finds the record by ccSessions, takes its rows through currentRows and placementOf, asks state(). Ended means offBy end.
 * lib/data/claude-usage.ts: ingest finds the record by ccSessions; acct is its accountId when present; `ident` (the record id) is stored; readers group by ident, else by sessionId. worker/usage.mjs is unchanged.
 * New tests/e2e/dispatch-clear-replay.mjs and tests/usage-session.test.mjs. docs/ops/dispatcher.md.
+* S10 review, 15 Dec: no writer of record accountId; the worker's acct is per line. The account half of this step was not built (acct is never taken from the record); `ident` is.
 * Before building, the builder runs both replays of R5c on dev and sees them fail for the stated reason. If one passes on dev, that half of the step is not built and the report says so (review finding 7).
 
 7. REPLAY
