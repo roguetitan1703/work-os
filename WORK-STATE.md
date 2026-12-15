@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 457. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 458. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -22,7 +22,7 @@ Copy of the Work OS state, version 457. WORK-STATE.md is a copy of the State, wr
 14. Fable's coding process, what is left after Groundwork: builder.md:21 says a fresh builder at 150K but the Working plan says 100K; no process index page; M6 (lib/rules.ts, check:rules) not built. Proposed: fix the line, one index page, then M6. Asked Om in chat 15 Dec. — waits on Om's answer (asked in chat 15 Dec)
 15. Prod is NOT on release 1 or 2: the box runs db193b7 (22 Nov). GitHub Actions has been locked over billing since 22 Nov (Server build runs fail in 7 s: account locked), so f80615a, 46f028b and c0e693c have no build; the 03:00 update said 'no build'. PC build of c0e693c (worker 20261215.085805 signed) uploaded to manual-builds 15 Dec, sha256 c93169f3; the box fetches it (200), 4.7 GB free; deploy/ diff is doc paths only. 03:00 IST 16 Dec deploys it. Om to fix GitHub billing for later releases. — waits on PC build and upload; Om fixes GitHub billing
 16. Bug (Om 15 Dec): continuing sessions don't rename themselves. Plan v2 docs/plans/session-title.md (reviewed). Slot B fast-forwarded to dev 66bf278 (the first builder's reset was refused by auto mode, nothing built); built d756cc4 on builder-b (npm run check ok; flow-pickup 65, hook-identity 22, sessions-state 37, flow-hooks 28, leak-audit 283). Review 1: change; fixed in 2c105b4 (check ok, flow-pickup 70); review 3: 5 small fixes; then, merge, push dev; server ships before the signed worker. — waits on builder B, then diff review
-17. Production per project (Om 14-15 Dec, build yes): plan docs/plans/production-per-project.md written (live yes/no field, migration keeps every guard, mark_live from the person's typed words via hook hash, only a person sets Not live). v3 review: change; v4 being written, diff review, merge. 4 choices asked of Om (owner-only Not live, migration all live, one branch, ARCHITECTURE row); built with the recommended answers unless he says otherwise. — waits on plan review
+17. Production per project (Om 14-15 Dec, build yes): plan docs/plans/production-per-project.md written (live yes/no field, migration keeps every guard, mark_live from the person's typed words via hook hash, only a person sets Not live). v4 written; review 4 running, diff review, merge. 4 choices asked of Om (owner-only Not live, migration all live, one branch, ARCHITECTURE row); built with the recommended answers unless he says otherwise. — waits on plan review
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -151,7 +151,9 @@ Copy of the Work OS state, version 457. WORK-STATE.md is a copy of the State, wr
 - S8 round 6 review follow-ups (low): no check fails on 906abaf for B1 (use a door write with no activity row, e.g. dispatcher.ts:280 sweep, or a pushed() unit test); lateViewer() widens the audience to everyone on the per-document path (scope.ts:412); stale comments live.ts:86/91/110, live-stream.ts:6; ?since= oracle open within 5 min; lastSweep onto the globalThis hub; HANDOVER to say a load within 1 s of a write refreshes once.
 - Per-project Working plan code (server swaps a project's '## Working plan' into the Orders, 80aee73/330d27c) is now unused after Om's 15 Dec decision (one Delpat plan); remove it in a later cleanup round. Also try a real post in #delpat-os and set the bug channels once the bug-channel build lands (Discord steps done per Om).
 - Slot reset after merge: auto mode refuses a builder's `git reset --hard dev` in its worktree (15 Dec). Use `git merge --ff-only dev` when the slot branch is contained in dev; update the CLAUDE.md slot line if this repeats.
+- Production guard (found 15 Dec, exists today): after start_work moves a session to project B and it compacts in A's folder, keepsPlacement switches its hook guard to B's settings, so pushes to A's repos are not guarded. Also today a release grant on B opens a push to A's main (fixed by production-per-project v4).
+- holdsNowFor (worker/hook-post-tool.mjs:44-48) compares the kept token's hash with the session record id; after a compaction/resume the token is new, so it never matches (found 15 Dec by the production plan review). Compare with marker.wos instead.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:15f1caebf41ef3a9f921e84613747284f13da207 -->
+<!-- work-os-copy sha1:7f64056a438898378435e06d7923cdc6052c2586 -->
