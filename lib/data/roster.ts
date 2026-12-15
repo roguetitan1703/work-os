@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { PresenceDoc, PresenceState, StateLine } from '../db';
 import { orgWide, scoped, type Scope } from '../scope';
 import { memberNames } from '../people';
-import { isQuiet, lastActive } from './presence-state';
+import { isQuiet, lastActive, wordOf } from './presence-state';
 import { state as sessionStates, type SessionState } from '../session/state';
 import { holders } from '../session/holdings';
 import { shortAddress } from './presence';
@@ -298,6 +298,6 @@ export async function withLaneMarks<T extends { now: { holder?: string; holderSt
       return h ? { ...l, holder: h.label } : l;
     });
   const n = hs.now;
-  const nowOut = !out.now || !n ? out.now : n.gone ? { ...out.now, holder: out.now.holder ?? n.label, holderGone: true } : { ...out.now, holder: out.now.holder ?? n.label, holderState: n.row && n.st && isQuiet(n.st.state, n.row, now) ? 'quiet' : n.st!.state };
+  const nowOut = !out.now || !n ? out.now : n.gone ? { ...out.now, holder: out.now.holder ?? n.label, holderGone: true } : { ...out.now, holder: out.now.holder ?? n.label, holderState: n.row && n.st ? wordOf(n.row, n.st, now) : n.st!.state };
   return { ...out, now: nowOut, next: mark(out.next, doc.next), later: mark(out.later, doc.later) };
 }

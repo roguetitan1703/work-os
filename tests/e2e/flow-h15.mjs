@@ -63,6 +63,8 @@ try {
   const ord = randomUUID();
   await rawDb.collection('workerSessions').insertOne({ _id: ord, orgId: ME.orgId, ownerId: ME.userId, deviceId: pc.id, folderId: 'f1aa', projectId: proj, state: 'dead', startedAt: new Date(), updatedAt: new Date() });
   await rawDb.collection('workerSessions').updateOne({ _id: cc }, { $set: { state: 'dead' } });
+  // The two sessions' hook rows (posted above) stay fresh and never end by themselves: close them, so the guard (resume refuses while the session may run) sees dead sessions.
+  await rawDb.collection('presence').updateMany({ ccSession: cc }, { $set: { endedAt: new Date() } });
   await rawDb.collection('workerJobs').deleteMany({});
   const a1 = await act(cookie, 'resumeSessionAction', /launcher-actions\.ts$/, proj, cc);
   const a2 = await act(cookie, 'resumeSessionAction', /launcher-actions\.ts$/, proj, ord);
@@ -70,6 +72,19 @@ try {
   const j2 = await rawDb.collection('workerJobs').findOne({ sessionId: ord, kind: 'resume' });
   check('1: resuming a dispatched session: the job carries the task ref', a1.ok && j1?.dispatched === task.ref, JSON.stringify([a1.text.slice(0, 120), j1]));
   check('1: resuming an ordinary session: no dispatched in the job', a2.ok && !!j2 && !('dispatched' in j2), JSON.stringify([a2.text.slice(0, 120), j2]));
+
+  // S8 round 4: a second click on Resume (the record is starting now) queues no second job
+  const a1b = await act(cookie, 'resumeSessionAction', /launcher-actions\.ts$/, proj, cc);
+  check('1: a second Resume while the record is starting is refused and queues no second job', !a1b.ok && (await rawDb.collection('workerJobs').countDocuments({ sessionId: cc, kind: 'resume' })) === 1, JSON.stringify([a1b.ok, a1b.text.slice(0, 120)]));
+
+  // S8 round 4: a session closed without an end event (its hook row is fresh, no endedAt) whose launcher record went dead AFTER the row's last word is off:
+  // Resume is accepted at once (no 30 minute window with neither Stop nor Resume)
+  const cc3 = randomUUID();
+  const r3 = await post(pc.key, at({ ccSession: cc3, source: 'startup' }));
+  await new Promise(r => setTimeout(r, 1200));
+  await rawDb.collection('workerSessions').insertOne({ _id: cc3, orgId: ME.orgId, ownerId: ME.userId, deviceId: pc.id, folderId: 'f1aa', projectId: proj, state: 'dead', startedAt: new Date(Date.now() - 5000), updatedAt: new Date() });
+  const a3 = await act(cookie, 'resumeSessionAction', /launcher-actions\.ts$/, proj, cc3);
+  check('1: a dead launcher record newer than the hook row (no end event): Resume is accepted', r3.status === 200 && a3.ok && !!(await rawDb.collection('workerJobs').findOne({ sessionId: cc3, kind: 'resume' })), JSON.stringify([r3.status, a3.ok, a3.text.slice(0, 160)]));
 
   // ---- 2: the shell path: the real hook process (node worker/hook.mjs pre-tool) for a dispatched and an ordinary run ----
   const hook = path.join(ROOT, 'worker', 'hook.mjs');

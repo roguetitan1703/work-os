@@ -2,7 +2,7 @@
 // Seeds itself (device/folder/session docs inserted directly; no worker). Seed profile: none.
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { mcpH } from './flow-lib.mjs';
-import { check, db, rawDb, mcp, MCP, B, PW, SP, ME, launch, finish, fillLogin, pick } from './lib.mjs';
+import { check, db, rawDb, mcp, MCP, B, PW, SP, ME, launch, finish, fillLogin, pick, api, mkDevice } from './lib.mjs';
 
 const browser = await launch();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -177,10 +177,31 @@ async function suite(vp) {
   await db.collection('presence').updateOne({ _id: HOOKROW }, { $set: { activity: { state: 'working', at: new Date() } } });
   await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
   check(T('hook says working although the transcript is 20 minutes old: working'), (await p.locator(`[data-session-row="${D1}:${CC}"]`).getAttribute('data-state')) === 'working');
+  // S8 round 4 (F2): a hook row that is open (idle) with an open Need it asked reads Waiting on the page
+  await mcpH(MCP, 'ask', { project: 'Alpha', to: 'me', kind: 'approve', ask: 'Claude page F2 question?', session: 'cp-hook' }, { 'x-work-os-hook': '1' });
+  await db.collection('presence').updateOne({ _id: HOOKROW }, { $set: { ccSession: CC, lastSeen: new Date(), activity: { state: 'idle', at: new Date() } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  check(T('F2: an idle hook row with an open Need it asked reads Waiting'), (await p.locator(`[data-session-row="${D1}:${CC}"]`).getAttribute('data-state')) === 'waiting', await p.locator(`[data-session-row="${D1}:${CC}"]`).innerText().catch(() => 'no row'));
+  await db.collection('needs').deleteMany({ ask: 'Claude page F2 question?' });
   await db.collection('presence').updateOne({ _id: HOOKROW }, { $set: { activity: { state: 'off', at: new Date() } } });
   await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
   check(T('hook says off while the worker list still shows it running: off, under Finished today'), (await p.locator(`[data-session-row="${D1}:${CC}"]`).getAttribute('data-state')) === 'off' && (await p.locator(`[data-section="finished"] [data-session-row="${D1}:${CC}"]`).count()) === 1);
   await db.collection('presence').deleteOne({ _id: HOOKROW });
+  // S8 round 4 (N3): a worker report that changes only one session's word (working -> idle, same count, same flags) refreshes the open page, with no reload
+  {
+    const n3 = await mkDevice('N3-pc');
+    const n3id = randomUUID();
+    const rep = ago => api(n3.key, 'POST', '/api/worker/status', { worker: { version: '0.5.0', os: 'win32' }, jobs: [], sessions: [], claudeSessions: [{ sessionId: n3id, folder: 'alpha', title: 'N3 session', lastActiveAt: Date.now() - ago, subagentsActive: 0, startedByWorkOs: false, running: true }] });
+    const r1 = await rep(10_000);
+    await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+    const n3row = p.locator(`[data-session-row="${n3.id}:${n3id}"]`);
+    await n3row.waitFor({ timeout: 6000 }).catch(() => {});
+    const w0 = await n3row.getAttribute('data-state').catch(() => null);
+    const r2 = await rep(10 * 60_000);
+    const w1 = await wait(async () => (await n3row.getAttribute('data-state')) === 'idle' && 'idle', 9000);
+    check(T("N3: a report that changes only a session's word refreshes the open page"), r1.status === 200 && r2.status === 200 && w0 === 'working' && w1 === 'idle', JSON.stringify([r1.status, r2.status, w0, w1]));
+    await db.collection('devices').deleteOne({ _id: n3.id });
+  }
   // S8 review: a quiet linked session Work OS started, not running per the list. Current list: off, Resume offered. List 10 minutes old (no stream): the
   // process may still run, so the row keeps Stop and offers no Resume or Remove (a second process).
   const staleItem = [{ sessionId: sRun, folder: 'alpha', title: 'Quiet one', lastActiveAt: new Date(Date.now() - 40 * 60_000), subagentsActive: 0, startedByWorkOs: true, running: false }];

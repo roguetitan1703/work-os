@@ -315,7 +315,7 @@ function deviceView(deviceId: string, d: { activity?: unknown; claudeSessions?: 
   const items = (d.claudeSessions as { items?: ReportedClaudeSession[] } | undefined)?.items ?? [];
   const list = (d.claudeSessions as { at?: Date } | undefined)?.at;
   // The owner's word for a listed session (lib/session/state.ts), so the page refreshes when the word it shows changes.
-  const bucket = (it: ReportedClaudeSession) => (list ? listedStateOf(deviceId, { at: new Date(list) }, { ...it, lastActiveAt: new Date(it.lastActiveAt) }, nowMs) : 'off');
+  const bucket = (it: ReportedClaudeSession) => (list ? listedStateOf(deviceId, { at: new Date(list) }, { ...it, lastActiveAt: new Date(it.lastActiveAt) }, nowMs).word : 'off');
   return JSON.stringify([
     a ? [a.sessions, a.sessionsWorkOs, a.sessionsOther, a.sessionsActive, a.subagents] : null,
     items.map(it => [it.sessionId, it.folder, it.title, it.startedByWorkOs, it.subagentsActive > 0, bucket(it), it.origin ?? null]),
@@ -600,6 +600,9 @@ export async function resumeSession(scope: DeviceScope, projectId: string, sessi
   const c = await scoped(scope);
   const s = await sessionDoc(scope, projectId, sessionId);
   if (!(await c.workerFolders.findOne({ deviceId: s.deviceId, folderId: s.folderId, projectId }, { projection: { _id: 1 } }))) throw new InputError('That folder is no longer linked to this project; link it again first');
+  // A second click, or a second tab: the record is already starting or running (as the person sees it), so a job is queued already.
+  const nowState = derivedState(s);
+  if (nowState === 'starting' || nowState === 'running') throw new InputError('That session is already starting; give it a moment');
   // The owner says whether it may still run (a live hook row, or the computer's list says it runs): a second process would fight the first.
   if (await sessionMayRun(scope, sessionId)) throw new InputError('That session may still be running; stop it first, then resume it');
   // H15: a session the dispatcher started stays marked when the person resumes it (Reopen all included), so its hooks keep the refusals.

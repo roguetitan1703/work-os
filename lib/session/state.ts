@@ -19,6 +19,9 @@ import { rowKey } from '../data/presence';
 /** Rows last seen longer ago than this are not loaded at all. */
 const LOAD_HOURS = 24;
 
+/** A computer's list older than this is dropped: it says nothing about any session (the Claude page, sessionMayRun). */
+export const LIST_DROP_MS = 6 * 3600_000;
+
 export type SessionState = StateResult & {
   /** Only for off: end (endedAt or the end event), stopped (a current list says the process is not running), silent (quiet time only). */
   offBy?: OffBy;
@@ -73,9 +76,19 @@ export async function state(org: string | Scope, rows: PresenceDoc[], o: { now?:
         .toArray()
     : [];
   const needs = await openNeedRows(orgId, rows);
+  // A session Work OS started: its launcher record (workerSessions) says dead or stopped. When the record changed after the row's last word, the process
+  // is gone though the row was never ended (a session closed without an end event), so the row is off now, not 30 minutes from now.
+  const ccs = [...new Set(rows.flatMap(r => (ccOf(r) ? [ccOf(r)!] : [])))];
+  const recs = ccs.length ? await (await orgWide(orgId)).workerSessions.find({ _id: { $in: ccs }, state: { $in: ['dead', 'stopped'] } }, { projection: { ownerId: 1, deviceId: 1, updatedAt: 1 } }).toArray() : [];
+  const ended = new Map(recs.map(r => [`${r.ownerId}:${r.deviceId}:${r._id}`, r.updatedAt]));
   for (const { row, daemon, subagents } of claimDaemon(all, rows, says, subs)) {
     const polling = pollOpen(orgId, rowKey(row), row.projectId, now);
-    const st = presenceState(row, { now, daemon, needs: needs.has(row._id), polling });
+    let st = presenceState(row, { now, daemon, needs: needs.has(row._id), polling });
+    const endedAt = st.state !== 'off' && !polling && daemon !== 'running' ? ended.get(`${row.userId}:${row.machine}:${ccOf(row)}`) : undefined;
+    if (endedAt && endedAt.getTime() > row.lastSeen.getTime()) {
+      const newest = Math.max(row.lastSeen.getTime(), row.activity?.at.getTime() ?? 0, endedAt.getTime());
+      st = { state: 'off', since: endedAt, offBy: 'stopped', gone: now - newest >= GONE_MIN * 60_000 };
+    }
     out.set(row._id, { ...st, reachable: reachableOf(st.state, polling), waitingOn: needs.has(row._id), daemon, subagents });
   }
   return out;
@@ -91,12 +104,34 @@ export function listCurrentFor(deviceId: string, listAt: Date, now: number): boo
   return listCurrent(listAt, connectedDevice(deviceId), now);
 }
 
-/** The word of a session a computer's list shows and no hook row reports on: raw facts in (the device, its list, the item), the owner maps the item to the worker's word and loads the stream itself. */
-export function listedStateOf(deviceId: string, list: { at: Date }, item: ListedItem, now: number): ListedWord {
-  return listedState(
+/**
+ * What a computer's list says about one of its sessions that no hook row reports on: the word, whether the process may still run, and whether the list
+ * is stale (the raw facts in: the device, its list, the item; the owner maps the item to the worker's word and loads the stream itself). A stale list
+ * gives no word: "unknown" (No news) for an item that may run, off for one that does not. `mayRun` is the list's last word on the process, even stale
+ * (a second process must not start beside it): the Claude page's Stop, Resume and Remove and sessionMayRun answer from it. A list older than LIST_DROP_MS
+ * is not asked at all (callers skip it with listDropped).
+ */
+export type ListedVerdict = { word: ListedWord | 'unknown'; mayRun: boolean; stale: boolean };
+export function listedStateOf(deviceId: string, list: { at: Date }, item: ListedItem, now: number): ListedVerdict {
+  const stale = !listCurrentFor(deviceId, list.at, now);
+  const mayRun = item.running;
+  if (stale) return { word: mayRun ? 'unknown' : 'off', mayRun, stale };
+  const word = listedState(
     { daemon: item.unknown ? 'unknown' : item.running ? 'running' : 'stopped', lastActiveAt: item.lastActiveAt, subagents: item.running ? item.subagentsActive : 0 },
     { now, listAt: list.at, connected: connectedDevice(deviceId) },
   );
+  return { word, mayRun, stale };
+}
+
+/** A list this old says nothing any more (LIST_DROP_MS). */
+export const listDropped = (listAt: Date, now: number): boolean => now - listAt.getTime() > LIST_DROP_MS;
+
+/**
+ * Whether a listed session that reads off is still unsure: the list is stale and the row is off only for quiet time (no hook row: always), or the list's
+ * last word is that the process may run. The page then keeps Stop and offers neither Resume nor Remove.
+ */
+export function listedUnsure(v: ListedVerdict, word: string, hook?: { offBy?: OffBy }): boolean {
+  return word === 'off' && ((v.stale && (hook ? hook.offBy === 'silent' : true)) || v.mayRun);
 }
 
 /** A row last seen before this may be gone (the 30 minute window lives here only): a query prefilter for the sweep; state() says who is gone. */
@@ -118,7 +153,8 @@ export async function liveRows(s: Scope, filter: Filter<PresenceDoc>, o: { now?:
 
 /**
  * Whether a Claude Code session may still run, for the actions that start a second process (Resume): its own hook rows say a state other than
- * off, or a computer's list says its process runs. Asked of the owner, so a server guard and the page's buttons agree.
+ * off (a launcher record that went dead or stopped after the row's last word counts as off), or a computer's list (not older than LIST_DROP_MS) says its
+ * process may run (listedStateOf's mayRun, the same answer the Claude page's buttons use). Asked of the owner, so a server guard and the page's buttons agree.
  */
 export async function sessionMayRun(s: Scope, ccSessionId: string, o: { now?: number } = {}): Promise<boolean> {
   const now = o.now ?? Date.now();
@@ -129,5 +165,10 @@ export async function sessionMayRun(s: Scope, ccSessionId: string, o: { now?: nu
     if (rows.some(r => (sts.get(r._id)?.state ?? 'off') !== 'off')) return true;
   }
   const devs = await c.devices.find({ revokedAt: null, 'claudeSessions.items.sessionId': ccSessionId }, { projection: { claudeSessions: 1 } }).toArray();
-  return devs.some(d => d.claudeSessions?.items.some(i => i.sessionId === ccSessionId && i.running));
+  return devs.some(d => {
+    const list = d.claudeSessions;
+    if (!list || listDropped(list.at, now)) return false;
+    const it = list.items.find(i => i.sessionId === ccSessionId);
+    return !!it && listedStateOf(d._id, list, it, now).mayRun;
+  });
 }

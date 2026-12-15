@@ -12,7 +12,7 @@ import { placeOf } from './projects';
 import { currentRows } from './presence';
 import { identityOf } from '../session/resolve';
 import { placementOf } from '../session/placement';
-import { state } from '../session/state';
+import { state, listCurrentFor } from '../session/state';
 import { addJob, createStartJob, deviceMap, stopSession, type DeviceScope } from './launcher';
 import { createCloneJob, turboAvailable, turboPlanFor } from './turbo';
 
@@ -518,8 +518,9 @@ export async function stuckClaims(s: Scope, now: Date): Promise<{ t: TaskDoc; qu
     const m = t.claude!;
     if (!m.deviceId || !m.sessionId || !m.claimedAt || now.getTime() - m.claimedAt.getTime() < STUCK_MS) continue;
     const dev = await c.devices.findOne({ _id: m.deviceId }, { projection: { claudeSessions: 1 } });
-    const it = dev?.claudeSessions?.items.find(i => i.sessionId === m.sessionId);
-    if (!it || !it.running) continue; // no news: the reconciler decides, not a stuck alert
+    const list = dev?.claudeSessions;
+    const it = list?.items.find(i => i.sessionId === m.sessionId);
+    if (!list || !it || !it.running || !listCurrentFor(m.deviceId, list.at, now.getTime())) continue; // no news (or a list that says nothing now): the reconciler decides, not a stuck alert
     const quiet = now.getTime() - Math.max(it.lastActiveAt.getTime(), m.claimedAt.getTime());
     if (quiet >= STUCK_MS && it.subagentsActive === 0) out.push({ t, quietMins: Math.round(quiet / 60_000) });
   }
