@@ -9,6 +9,10 @@ import { actorUserId, agentActor, userActor, viaLabel, type Actor } from '../act
 import type { Status } from '../types';
 import { InputError, NotFoundError } from './errors';
 import { placeOf } from './projects';
+import { currentRows } from './presence';
+import { identityOf } from '../session/resolve';
+import { placementOf } from '../session/placement';
+import { state } from '../session/state';
 import { addJob, createStartJob, deviceMap, stopSession, type DeviceScope } from './launcher';
 import { createCloneJob, turboAvailable, turboPlanFor } from './turbo';
 
@@ -446,6 +450,17 @@ export async function applyDispatchAnswer(s: Scope, taskId: string, option: stri
 
 export type Reconciled = { requeued: number; stopped: number; failed: number };
 
+/** The state of the session record that holds this Claude Code session id, at its placement (its current rows, newest first): undefined when it has no record or no row. */
+async function sessionStateOf(c: Collections, s: Scope, ccSession: string, now: number) {
+  const rec = await identityOf(s, ccSession);
+  if (!rec) return undefined;
+  const all = await c.presence.find({ userId: s.userId, $or: [{ session: rec._id }, ...(rec.ccSessions.length ? [{ ccSession: { $in: rec.ccSessions } }] : [])] }).sort({ lastSeen: -1 }).limit(50).toArray();
+  const cur = currentRows(all);
+  const placed = await placementOf(s, rec);
+  const row = (placed ? cur.find(r => r.projectId === placed) : undefined) ?? cur[0];
+  return row ? (await state(s.orgId, [row], { now })).get(row._id) : undefined;
+}
+
 /** One person's running claims (the alerts cron calls it for everyone). */
 export async function reconcileDispatched(s: Scope, now: Date = new Date()): Promise<Reconciled> {
   const c = await scoped(s);
@@ -475,13 +490,14 @@ export async function reconcileDispatched(s: Scope, now: Date = new Date()): Pro
     if (session && (session.state === 'starting' || session.state === 'running')) {
       const dev = m.deviceId ? devices.get(m.deviceId) : undefined;
       const seen = dev?.lastSeenAt?.getTime() ?? 0;
-      // H15: the session's own hooks report through presence (the newest row with this Claude Code session id): a session that
-      // ended itself, or a computer and a session both silent for 15 minutes, is over; a quiet worker beside a session that still
-      // reports is not.
-      const pres = m.sessionId ? (await c.presence.find({ ccSession: m.sessionId, userId: s.userId }).sort({ lastSeen: -1 }).limit(1).toArray())[0] : undefined;
-      const ended = !!pres && (!!pres.endedAt || pres.activity?.state === 'off');
+      // H15: the session's own hooks report through presence. The session is its record (found by ccSessions: a /clear gives the same
+      // record a new Claude Code id, so the id the run started on is only one of them), its rows are the record's current rows on its
+      // placement, and state() says whether it is alive. A session that ended itself (offBy end), or a computer and a session both
+      // silent for 15 minutes, is over; a quiet worker beside a session that still reports is not.
+      const st = m.sessionId ? await sessionStateOf(c, s, m.sessionId, now.getTime()) : undefined;
+      const ended = !!st && st.state === 'off' && st.offBy === 'end';
       const silent = now.getTime() - seen > NO_REPORT_MS;
-      const reporting = !!pres && !ended && now.getTime() - pres.lastSeen.getTime() < NO_REPORT_MS;
+      const reporting = !!st && st.state !== 'off';
       if (ended || (silent && !reporting)) {
         const note = ended ? 'the session ended on its own before the task was done' : `no news from ${dev?.name ?? 'the computer'} for 15 minutes`;
         const r = await settleEnd(c, s, t, { to: 'stopped', note, revive: true });
