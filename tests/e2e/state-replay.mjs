@@ -51,6 +51,21 @@ try {
   await must(kA, 'send_message', { project: P, kind: 'request', body: 'wake up', to: W.sid, session: other.session });
   const woke = await open;
   check('...and the message wakes that wait', woke.status === 200 && woke.json?.wake === true, woke.text.slice(0, 160));
+
+  // S8 follow-up 9: a Work OS session closed without an end event. Its launcher record went dead after the row's last word: the row reads off now, stopped
+  // (the message to it says it ended, not that it was silent); a later hook event (the session was reopened) brings it back.
+  const Z = await sess('replay-z');
+  const cc = (await rawDb.collection('presence').findOne({ _id: rowId(Z.sid) })).ccSession;
+  await rawDb.collection('presence').updateOne({ _id: rowId(Z.sid) }, { $unset: { endedAt: '' }, $set: { hook: 4, lastSeen: ago(3), activity: { state: 'idle', at: ago(3) } } });
+  await rawDb.collection('workerSessions').insertOne({ _id: cc, orgId: ME.orgId, ownerId: ME.userId, deviceId: pc.id, folderId: 'fold1', projectId: ONE, state: 'running', startedAt: ago(60), updatedAt: ago(10) });
+  const zBefore = await listState(Z.sid);
+  await rawDb.collection('workerSessions').updateOne({ _id: cc }, { $set: { state: 'dead', updatedAt: ago(1), diedAt: ago(1) } });
+  const zOff = await listState(Z.sid);
+  const zMsg = await must(kA, 'send_message', { project: P, kind: 'request', body: 'are you there', to: Z.sid, session: other.session });
+  check('a record dead after the row\'s last word: the row reads off, and the message says it ended (offBy stopped, not silent)', zBefore && zBefore !== 'off' && zOff === 'off' && /it ended/.test(JSON.stringify(zMsg)), JSON.stringify([zBefore, zOff, zMsg]).slice(0, 300));
+  const ev = await call('/api/agent/event', Z.token, { event: 'prompt' });
+  const zBack = await listState(Z.sid);
+  check('...and a later hook event brings it back', ev.status === 200 && zBack !== 'off', JSON.stringify([ev.status, ev.text.slice(0, 100), zBack]));
 } catch (e) {
   check('state replay (error)', false, e?.stack || String(e));
 }

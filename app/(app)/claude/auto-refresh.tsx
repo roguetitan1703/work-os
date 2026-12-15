@@ -149,7 +149,7 @@ export function AutoRefresh({ every = 30_000, stamp, topics = ['claude'], poll =
       if (!later) later = setTimeout(() => ((later = undefined), go(true)), HINT_DELAY_MS);
     };
     wireActions();
-    const unsubscribe = subscribe(onHint);
+    const unsubscribe = subscribe(onHint, shown);
     const tick = () => { if (!isUp() && idleFor() < IDLE_MS) go(); };
     const onFocus = () => { if (!isUp()) go(); };
     const t = poll ? setInterval(tick, every) : undefined;

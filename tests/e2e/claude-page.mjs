@@ -1,12 +1,26 @@
 // UI checks for the Claude area (/claude: Now, Workers, Set up) and the Start Claude flow.
 // Seeds itself (device/folder/session docs inserted directly; no worker). Seed profile: none.
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { mcpH } from './flow-lib.mjs';
 import { check, db, rawDb, mcp, MCP, B, PW, SP, ME, launch, finish, fillLogin, pick, api, mkDevice } from './lib.mjs';
 
 const browser = await launch();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const wait = async (fn, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn().catch(() => false); if (v) return v; await sleep(150); } return false; };
+// A server action called directly (as a tab's own click would, without the page's buttons): the server's refusal, not the page's.
+const MANIFEST = JSON.parse(fs.readFileSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), '.next/server/server-reference-manifest.json'), 'utf8')).node;
+const actionOf = (name, file) => {
+  for (const [id, e] of Object.entries(MANIFEST)) {
+    const ws = e.exportedName ? [e] : Object.values(e.workers);
+    if (!ws.some(w => w.exportedName === name && file.test(w.filename))) continue;
+    const page = Object.keys(e.workers).find(x => !x.includes('[')) ?? Object.keys(e.workers)[0];
+    return { id, url: '/' + page.replace(/^app\//, '').replace(/\/page$/, '').split('/').filter(x => !/^\(.*\)$/.test(x)).join('/') };
+  }
+  return null;
+};
 const sha = s => createHash('sha256').update(s).digest('hex');
 const WHY = 'Fixture item for the Claude area check on the throwaway app, used by the Playwright run so rows exist.';
 const DONE = 'The Playwright check sees this row in the queue.';
@@ -193,10 +207,12 @@ async function suite(vp) {
     const n3id = randomUUID();
     const rep = ago => api(n3.key, 'POST', '/api/worker/status', { worker: { version: '0.5.0', os: 'win32' }, jobs: [], sessions: [], claudeSessions: [{ sessionId: n3id, folder: 'alpha', title: 'N3 session', lastActiveAt: Date.now() - ago, subagentsActive: 0, startedByWorkOs: false, running: true }] });
     const r1 = await rep(10_000);
+    const streamUp = p.waitForResponse(r => new URL(r.url()).pathname === '/api/stream' && r.status() === 200, { timeout: 10000 }).catch(() => null);
     await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
     const n3row = p.locator(`[data-session-row="${n3.id}:${n3id}"]`);
     await n3row.waitFor({ timeout: 6000 }).catch(() => {});
     const w0 = await n3row.getAttribute('data-state').catch(() => null);
+    await streamUp;
     const r2 = await rep(10 * 60_000);
     const w1 = await wait(async () => (await n3row.getAttribute('data-state')) === 'idle' && 'idle', 9000);
     check(T("N3: a report that changes only a session's word refreshes the open page"), r1.status === 200 && r2.status === 200 && w0 === 'working' && w1 === 'idle', JSON.stringify([r1.status, r2.status, w0, w1]));
@@ -220,6 +236,15 @@ async function suite(vp) {
   };
   await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: staleItem } } });
   await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  // A direct Resume click on the server action: { ok, text }.
+  const resumeDirect = async (projectId, sessionId) => {
+    const a = actionOf('resumeSessionAction', /launcher-actions\.ts$/);
+    if (!a) return { ok: false, text: 'resumeSessionAction not in the build' };
+    const cookie = (await ctx.cookies()).map(c => `${c.name}=${c.value}`).join('; ');
+    const r = await fetch(B + a.url, { method: 'POST', redirect: 'manual', headers: { cookie, origin: B, 'next-action': a.id, 'content-type': 'text/plain;charset=UTF-8', accept: 'text/x-component' }, body: JSON.stringify([projectId, sessionId]) });
+    const text = await r.text();
+    return { ok: /"ok":true/.test(text), text };
+  };
   const curRow = p.locator(`[data-session-row="${D1}:${sRun}"]`);
   check(T('current list says it does not run: Resume is offered'), (await curRow.locator('[data-session-action="resume"]').count()) === 1, await curRow.innerText().catch(() => 'no row'));
   await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem } } });
@@ -231,6 +256,13 @@ async function suite(vp) {
   await p.evaluate(() => document.documentElement.classList.remove('dark'));
   const ss = await stopSheet('', 'stale-sheet');
   check(T('stale list: its sheet keeps Stop and has no Remove'), ss.stop === 1 && ss.remove === 0, JSON.stringify(ss));
+  // S8 fix 5 (item 1): a stopped launcher record on a 10-minute-old list, no hook row, the list not running it: Stop stays (dev showed Resume and Remove; a row with no control is wrong).
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'stopped', updatedAt: new Date(Date.now() - 30 * 60_000) } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  const ss2 = await stopSheet();
+  check(T('stale list, stopped record, no hook row: its sheet has Stop (no row without a control)'), ss2.stop === 1 && ss2.remove === 0 && ss2.resume === 0, JSON.stringify(ss2));
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'running', updatedAt: new Date() } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
   check(T('stale list, no hook row, last word running:false: Off with its last active time, under Finished today (dev\'s rule), still Stop only'), (await curRow.getAttribute('data-state')) === 'off' && (await p.locator(`[data-section="finished"] [data-session-row="${D1}:${sRun}"]`).count()) === 1 && (await curRow.locator('[data-session-last-active]:visible').count()) >= 1 && (await curRow.locator('[data-session-action="resume"]').count()) === 0, (await curRow.getAttribute('data-state')) ?? 'no row');
   // The same row with the last word running:true on a stale list: No news (it may run), not under Finished today.
   await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem.map(i => ({ ...i, running: true })) } } });
@@ -264,7 +296,21 @@ async function suite(vp) {
   await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
   sh2 = await stopSheet(HOOK2);
   check(T('stale list, hook row ended, list says running: Stop, no Resume, no Remove'), sh2.resume === 0 && sh2.stop === 1 && sh2.remove === 0, JSON.stringify(sh2));
+  // S8 follow-up 1: the same hook row (off by silence, list stale), asked directly: the server refuses as the page does (one owner answer).
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'dead', updatedAt: new Date(Date.now() - 20 * 60_000) } });
+  await db.collection('presence').updateOne({ _id: HOOK2 }, { $set: { lastSeen: long, activity: { state: 'idle', at: long } }, $unset: { endedAt: '' } });
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem } } });
+  const dr1 = await resumeDirect(A, sRun);
+  check(T('stale list, hook row off by silence: a direct Resume is refused by the server too (no job)'), !dr1.ok && (await db.collection('workerJobs').countDocuments({ sessionId: sRun, kind: 'resume' })) === 0, dr1.text.slice(0, 200));
   await db.collection('presence').deleteOne({ _id: HOOK2 });
+  // S8 follow-up 1: a listed item the computer has no word on (unknown), transcript written a minute ago, current list: the page reads Working, and a direct Resume is refused.
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: [{ ...staleItem[0], lastActiveAt: new Date(Date.now() - 60_000), running: false, unknown: true }] } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  const unkRow = p.locator(`[data-session-row="${D1}:${sRun}"]`);
+  const dr2 = await resumeDirect(A, sRun);
+  check(T('an unknown item on a current list with a 1-minute-old transcript reads Working, has no Resume, and a direct Resume is refused'), (await unkRow.getAttribute('data-state')) === 'working' && (await unkRow.locator('[data-session-action="resume"]').count()) === 0 && !dr2.ok && (await db.collection('workerJobs').countDocuments({ sessionId: sRun, kind: 'resume' })) === 0, JSON.stringify([await unkRow.getAttribute('data-state'), dr2.text.slice(0, 160)]));
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'running', updatedAt: new Date() } });
+  await db.collection('workerJobs').deleteMany({ sessionId: sRun });
   // M1 (lead ruling): a listed item the computer has no word on (`unknown`), transcript written 30 seconds ago, current list: Working.
   const sUnk = 'unk-' + randomUUID();
   await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: [{ sessionId: sUnk, folder: 'alpha', title: 'Outside run', lastActiveAt: new Date(Date.now() - 30_000), subagentsActive: 0, startedByWorkOs: false, running: true, unknown: true }] } } });

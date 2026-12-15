@@ -389,8 +389,8 @@ async function requeue(c: Collections, t: TaskDoc, countAttempt: boolean, revive
 }
 
 /**
- * H15: a running claim's session ended on its own (dead, or its own SessionEnd, or its computer and the session both silent for 15
- * minutes) with the task not done. The first time the task goes back in the queue once (claude.revived = 1, a comment, no alert, the
+ * H15: a running claim's session ended on its own (dead, or its own SessionEnd, or its computer silent for 15 minutes while state() reads the
+ * session off: its 30 quiet minutes, its last event, activity.at included, counting) with the task not done. The first time the task goes back in the queue once (claude.revived = 1, a comment, no alert, the
  * old session stopped if it may still run); the second time the claim ends as stopped (the "Claude stopped" alert stays) and the giver
  * gets one app-only Need: give it to Claude again, or take it back (createDispatchNeed). A cause that is not revivable (the person
  * stopped it or took it back, Blocked, Dropped, archived) ends as before, with no Need. Returns what happened, or null.
@@ -491,8 +491,8 @@ export async function reconcileDispatched(s: Scope, now: Date = new Date()): Pro
       const seen = dev?.lastSeenAt?.getTime() ?? 0;
       // H15: the session's own hooks report through presence. The session is its record (found by ccSessions: a /clear gives the same
       // record a new Claude Code id, so the id the run started on is only one of them), its rows are the record's current rows on its
-      // placement, and state() says whether it is alive. A session that ended itself (offBy end), or a computer and a session both
-      // silent for 15 minutes, is over; a quiet worker beside a session that still reports is not.
+      // placement, and state() says whether it is alive. A session that ended itself (offBy end), or a computer silent for 15 minutes
+      // beside a session state() reads off (its 30 quiet minutes, activity.at counting), is over; a quiet worker beside a session that still reports is not.
       const st = m.sessionId ? await sessionStateOf(s, m.sessionId, now.getTime()) : undefined;
       const ended = !!st && st.state === 'off' && st.offBy === 'end';
       const silent = now.getTime() - seen > NO_REPORT_MS;

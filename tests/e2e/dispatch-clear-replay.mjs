@@ -69,6 +69,19 @@ try {
   await cron();
   const t2 = await task(901);
   check('when the record ended, the run is not left running (put back once or stopped)', t2.claude.state !== 'running', JSON.stringify(t2.claude));
+
+  // S8 follow-up 4: a Work OS session (its launcher record is cc4) ran /clear (the row is cc5) and then died: the row reads off at once, not 30 minutes from now.
+  const cc4 = randomUUID(), cc5 = randomUUID();
+  await start(cc4, 'startup');
+  const b5 = await start(cc5, 'clear');
+  const sid5 = b5.json?.brief?.session;
+  await rawDb.collection('presence').updateMany({ userId: ME.userId, ccSession: { $in: [cc4, cc5] } }, { $set: { lastSeen: new Date(Date.now() - 2 * 60_000), activity: { state: 'idle', at: new Date(Date.now() - 2 * 60_000) } }, $unset: { endedAt: '' } });
+  await rawDb.collection('workerSessions').insertOne({ _id: cc4, orgId: ME.orgId, ownerId: ME.userId, deviceId: pc.id, folderId: 'fold1', projectId: ONE, state: 'running', startedAt: new Date(Date.now() - 600_000), updatedAt: new Date(Date.now() - 3 * 60_000) });
+  const stateOf5 = async () => (await must(MCP, 'list_sessions', { project: P, include_off: true })).sessions.find(x => x.session === sid5)?.state;
+  const before5 = await stateOf5();
+  await rawDb.collection('workerSessions').updateOne({ _id: cc4 }, { $set: { state: 'dead', updatedAt: new Date(Date.now() - 60_000), diedAt: new Date(Date.now() - 60_000) } });
+  const after5 = await stateOf5();
+  check('S8 follow-up 4: after /clear the row (cc5) reads off once its Work OS record (cc4) is dead, and not before', before5 && before5 !== 'off' && after5 === 'off', JSON.stringify([before5, after5, sid5]));
 } catch (e) {
   check('dispatch clear replay (error)', false, e?.stack || String(e));
 }

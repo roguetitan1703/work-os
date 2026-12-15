@@ -282,7 +282,7 @@ export async function reportStatus(s: Scope, deviceId: string, body: unknown): P
       if (job && !ok && job.sessionId && (job.kind === 'start' || job.kind === 'resume')) await c.workerSessions.updateOne({ _id: job.sessionId, deviceId }, { $set: { state: 'failed', error, updatedAt: now } });
       // Stop on a session the worker doesn't know or that isn't running: nothing is left to stop, so don't leave it "running" forever.
       if (job && !ok && job.sessionId && job.kind === 'stop' && (error === 'unknown session' || error === 'session not running'))
-        await c.workerSessions.updateOne({ _id: job.sessionId, deviceId, state: { $in: ['starting', 'running'] } }, { $set: { state: 'stopped', updatedAt: now }, $unset: { error: '' } });
+        await c.workerSessions.updateOne({ _id: job.sessionId, deviceId, state: { $in: ['starting', 'running'] } }, { $set: { state: 'stopped', updatedAt: now, diedAt: now }, $unset: { error: '' } });
     }
     if (b.sessions !== undefined && !Array.isArray(b.sessions)) throw new InputError('sessions must be an array');
     for (const x of ((b.sessions as unknown[]) ?? []).slice(0, 100)) {
@@ -300,7 +300,12 @@ export async function reportStatus(s: Scope, deviceId: string, body: unknown): P
       // Only live sessions move on a report, so a late or repeated report never revives a stopped, closed
       // or failed session ("running" after "closed"). Resume sets "starting" first, which allows running again.
       const from = state === 'stopped' ? ['starting', 'running', 'dead'] : ['starting', 'running'];
-      const was = await c.workerSessions.findOneAndUpdate({ _id: o.sessionId, deviceId, state: { $in: from as WorkerSessionDoc['state'][] } }, { $set: { state, updatedAt: now }, $unset: { error: '' } }, { returnDocument: 'before', projection: { state: 1 } });
+      const was = await c.workerSessions.findOneAndUpdate({ _id: o.sessionId, deviceId, state: { $in: from as WorkerSessionDoc['state'][] } }, { $set: { state, updatedAt: now }, $unset: { error: '' } }, { returnDocument: 'before', projection: { state: 1, diedAt: 1, updatedAt: 1 } });
+      // diedAt: the first time the record goes dead or stopped (a live record: now; a dead to stopped bump keeps the time it had, its updatedAt for a record made before diedAt).
+      if (was && state !== 'running') {
+        const died = was.state === 'dead' || was.state === 'stopped' ? (was.diedAt ?? was.updatedAt) : now;
+        if (!was.diedAt || was.diedAt.getTime() !== died.getTime()) await c.workerSessions.updateOne({ _id: o.sessionId, deviceId, state }, { $set: { diedAt: died } }); // only while the record still has the state just written (a resume in between keeps its starting row clean)
+      } else if (was?.diedAt) await c.workerSessions.updateOne({ _id: o.sessionId, deviceId, state: 'running' }, { $unset: { diedAt: '' } });
       if (was && was.state !== state) shown = true;
     }
   });
@@ -327,7 +332,9 @@ function deviceView(deviceId: string, d: { activity?: unknown; claudeSessions?: 
 /** Did a report change what the page shows? Parts the report did not send count as unchanged. */
 function deviceViewChanged(deviceId: string, before: { activity?: unknown; claudeSessions?: unknown; worker?: unknown; reopen?: unknown }, set: Record<string, unknown>, nowMs: number): boolean {
   const after = { activity: set.activity ?? before.activity, claudeSessions: set.claudeSessions ?? before.claudeSessions, worker: set.worker ?? before.worker, reopen: 'reopen' in set ? set.reopen : before.reopen };
-  return deviceView(deviceId, before, nowMs) !== deviceView(deviceId, after, nowMs);
+  // The old list is judged at its own time (a word that changes with time alone, working to idle, is a change the page should show), the new one now.
+  const beforeAt = (before.claudeSessions as { at?: Date } | undefined)?.at?.getTime() ?? nowMs;
+  return deviceView(deviceId, before, beforeAt) !== deviceView(deviceId, after, nowMs);
 }
 
 // ── The person's side ───────────────────────────────────────────────────────────────
@@ -602,19 +609,23 @@ export async function resumeSession(scope: DeviceScope, projectId: string, sessi
   if (!(await c.workerFolders.findOne({ deviceId: s.deviceId, folderId: s.folderId, projectId }, { projection: { _id: 1 } }))) throw new InputError('That folder is no longer linked to this project; link it again first');
   // A second click, or a second tab: the record is already starting or running (as the person sees it), so a job is queued already.
   const nowState = derivedState(s);
-  if (nowState === 'starting' || nowState === 'running') throw new InputError('That session is already starting; give it a moment');
+  if (nowState === 'running') throw new InputError('That session is already running');
+  if (nowState === 'starting') throw new InputError('That session is already starting; give it a moment');
+  // A start or resume job still waiting for the worker (the record can read dead after 3 minutes without news, while its job is still open): a second job would start a second process.
+  const openJob = await c.workerJobs.findOne({ sessionId, kind: { $in: ['start', 'resume'] }, doneAt: null }, { projection: { kind: 1 } });
+  if (openJob) throw new InputError(openJob.kind === 'resume' ? 'A resume for that session is still waiting for its computer' : 'That session is already starting; give it a moment');
   // The owner says whether it may still run (a live hook row, or the computer's list says it runs): a second process would fight the first.
-  if (await sessionMayRun(scope, sessionId)) throw new InputError('That session may still be running; stop it first, then resume it');
+  if (await sessionMayRun(scope, sessionId, { deviceId: s.deviceId })) throw new InputError('That session may still be running; stop it first, then resume it');
   // H15: a session the dispatcher started stays marked when the person resumes it (Reopen all included), so its hooks keep the refusals.
   const task = s.dispatched && s.taskId ? await c.tasks.findOne({ _id: s.taskId }, { projection: { ref: 1 } }) : null;
   // A dispatched session whose task is gone (trashed or deleted) has no ref and could get no run key: it is never resumed as an ordinary one.
   if (s.dispatched && !(task && Number.isInteger(task.ref))) throw new InputError("This session was started for a task that is gone, so it can't be resumed");
   // The row is starting before the job exists: a worker woken at once asks for its run key while the row is no longer failed or dead.
-  await c.workerSessions.updateOne({ _id: sessionId }, { $set: { state: 'starting', updatedAt: new Date() }, $unset: { error: '' } });
+  await c.workerSessions.updateOne({ _id: sessionId }, { $set: { state: 'starting', updatedAt: new Date() }, $unset: { error: '', diedAt: '' } });
   try {
     await addJob(scope, s.deviceId, { kind: 'resume', sessionId, folderId: s.folderId, projectId, ...(task && Number.isInteger(task.ref) ? { dispatched: task.ref } : {}) });
   } catch (e) {
-    await c.workerSessions.updateOne({ _id: sessionId, state: 'starting' }, { $set: { state: s.state, updatedAt: new Date(), ...(s.error ? { error: s.error } : {}) } });
+    await c.workerSessions.updateOne({ _id: sessionId, state: 'starting' }, { $set: { state: s.state, updatedAt: s.updatedAt, ...(s.diedAt ? { diedAt: s.diedAt } : {}), ...(s.error ? { error: s.error } : {}) } });
     throw e;
   }
 }
