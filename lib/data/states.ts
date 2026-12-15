@@ -202,7 +202,7 @@ const WHERE_IGNORED = "set_where's machine is ignored: Where is kept under this 
 const WHERE_SKIPPED = "set_where was not written: Work OS does not know this session's computer.";
 
 /** The Work OS name of the computer this call's session runs on (its record's device, else the hook's facts), or null when Work OS does not know it. A typed value is never read. */
-async function sessionDeviceName(s: Scope): Promise<string | null> {
+export async function sessionDeviceName(s: Scope): Promise<string | null> {
   const { machine } = await factsOf(s, { userId: s.userId, agent: 'claude-code', session: requestContext().sid }, {}, { want: ['machine'] });
   return machine ? ((await resolveMachine(s, machine)).machineName ?? null) : null;
 }

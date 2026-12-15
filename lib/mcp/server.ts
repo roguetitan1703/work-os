@@ -35,6 +35,7 @@ import { whatOf } from '../activity-text';
 import { otherChangeOut } from '../data/summary';
 import { ACTIVITY_WHAT } from '../types';
 import * as stateData from '../data/states';
+import { machineKey as whereKey } from '../data/machine-match';
 import * as messageData from '../data/messages';
 import * as ordersData from '../data/orders';
 import { ordersChangesFor, ordersFor, ordersServed, ordersWrittenBy, shortFormForSubagent } from '../data/orders';
@@ -1723,7 +1724,8 @@ export function createMcpServer(ctx: Ctx): McpServer {
         const whom = (id: string) => (id === s.userId ? 'me' : names[id] || 'a member');
         for (const n of open) leftovers.push(`Need #${n.ref} to ${whom(n.to)} (${n.kind}) is open: ${n.ask.slice(0, 160)}`);
         auto.waiting = open.map(n => `Need #${n.ref} (${n.kind}) to ${whom(n.to)}`);
-        const w = machine ? r.state.where?.[machine.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40)] : undefined;
+        const whereName = await stateData.sessionDeviceName(s).catch(() => null);
+        const w = whereName ? r.state.where?.[whereKey(whereName)] : undefined;
         const where = [machine, row.branch ? `branch ${row.branch}` : ''].filter(Boolean).join(', ');
         auto.where = [...(where ? [where] : []), ...(w ? [`State Where: ${[w.branch ? `branch ${w.branch}` : '', w.head ? `head ${w.head}` : '', w.dirty === undefined ? '' : w.dirty ? 'dirty' : 'clean'].filter(Boolean).join(', ')}`] : [])];
         if (row.doing) {
