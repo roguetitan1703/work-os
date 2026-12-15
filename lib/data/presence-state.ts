@@ -213,8 +213,8 @@ export function listedState(it: { daemon: DaemonSays; lastActiveAt: Date; subage
   if (st === 'off') return 'off';
   const fresh = o.now - it.lastActiveAt.getTime() < LISTED_WORKING_MS;
   if (daemon === 'running' && (it.subagents > 0 || fresh)) return 'working';
-  // Lead ruling, S8 review 2: an unknown listed item (no process evidence: an Agent SDK or outside `claude -p` run) with a fresh transcript on a current list reads Working. A stale list never does.
-  if (current && daemon === 'unknown' && fresh) return 'working';
+  // Lead ruling, S8 review 2: an unknown listed item (no process evidence: an Agent SDK or outside `claude -p` run) with a fresh transcript (or running subagents) on a current list reads Working. A stale list never does.
+  if (current && daemon === 'unknown' && (fresh || it.subagents > 0)) return 'working';
   return isQuiet(st, row, o.now) ? 'quiet' : 'idle';
 }
 

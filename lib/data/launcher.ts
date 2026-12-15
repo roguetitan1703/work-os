@@ -8,6 +8,7 @@ import { quietly, wake, hint, connectedDevice } from '../live';
 import { InputError, NotFoundError } from './errors';
 import { normalizeRemote } from './code-locations';
 import { cleanUsage, saveUsage } from './claude-usage';
+import { listedStateOf, sessionMayRun } from '../session/state';
 
 // Session launcher, Work OS side (docs/ops/launcher.md). Workers report folders (names + ids, never
 // paths), poll for jobs, and report sessions. The person links folders to projects and starts, resumes
@@ -263,7 +264,7 @@ export async function reportStatus(s: Scope, deviceId: string, body: unknown): P
     if (Object.keys(set).length || (reopen && !reopen.length)) {
       const unset = reopen && !reopen.length ? { reopen: '' as const } : null; // the worker says nothing is pending any more
       const before = await c.devices.findOneAndUpdate({ _id: deviceId }, { ...(Object.keys(set).length ? { $set: set } : {}), ...(unset ? { $unset: unset } : {}) }, { returnDocument: 'before', projection: { activity: 1, claudeSessions: 1, worker: 1, reopen: 1 } });
-      shown = !before || deviceViewChanged(before, { ...set, ...(unset ? { reopen: undefined } : {}) }, now.getTime());
+      shown = !before || deviceViewChanged(deviceId, before, { ...set, ...(unset ? { reopen: undefined } : {}) }, now.getTime());
     }
     if (b.jobs !== undefined && !Array.isArray(b.jobs)) throw new InputError('jobs must be an array');
     for (const r of ((b.jobs as unknown[]) ?? []).slice(0, 50)) {
@@ -309,13 +310,12 @@ export async function reportStatus(s: Scope, deviceId: string, body: unknown): P
 }
 
 /** What the Claude page shows of a computer's report: counts, and each session's name, flags and working/open/idle. */
-function deviceView(d: { activity?: unknown; claudeSessions?: unknown; worker?: unknown; reopen?: unknown }, nowMs: number): string {
+function deviceView(deviceId: string, d: { activity?: unknown; claudeSessions?: unknown; worker?: unknown; reopen?: unknown }, nowMs: number): string {
   const a = d.activity as DeviceActivity | undefined;
   const items = (d.claudeSessions as { items?: ReportedClaudeSession[] } | undefined)?.items ?? [];
-  const bucket = (it: ReportedClaudeSession) => {
-    const quiet = nowMs - new Date(it.lastActiveAt).getTime();
-    return !it.running ? 'closed' : it.subagentsActive > 0 || quiet <= 2 * 60_000 ? 'working' : quiet > 15 * 60_000 ? 'idle' : 'open';
-  };
+  const list = (d.claudeSessions as { at?: Date } | undefined)?.at;
+  // The owner's word for a listed session (lib/session/state.ts), so the page refreshes when the word it shows changes.
+  const bucket = (it: ReportedClaudeSession) => (list ? listedStateOf(deviceId, { at: new Date(list) }, { ...it, lastActiveAt: new Date(it.lastActiveAt) }, nowMs) : 'off');
   return JSON.stringify([
     a ? [a.sessions, a.sessionsWorkOs, a.sessionsOther, a.sessionsActive, a.subagents] : null,
     items.map(it => [it.sessionId, it.folder, it.title, it.startedByWorkOs, it.subagentsActive > 0, bucket(it), it.origin ?? null]),
@@ -325,9 +325,9 @@ function deviceView(d: { activity?: unknown; claudeSessions?: unknown; worker?: 
 }
 
 /** Did a report change what the page shows? Parts the report did not send count as unchanged. */
-function deviceViewChanged(before: { activity?: unknown; claudeSessions?: unknown; worker?: unknown; reopen?: unknown }, set: Record<string, unknown>, nowMs: number): boolean {
+function deviceViewChanged(deviceId: string, before: { activity?: unknown; claudeSessions?: unknown; worker?: unknown; reopen?: unknown }, set: Record<string, unknown>, nowMs: number): boolean {
   const after = { activity: set.activity ?? before.activity, claudeSessions: set.claudeSessions ?? before.claudeSessions, worker: set.worker ?? before.worker, reopen: 'reopen' in set ? set.reopen : before.reopen };
-  return deviceView(before, nowMs) !== deviceView(after, nowMs);
+  return deviceView(deviceId, before, nowMs) !== deviceView(deviceId, after, nowMs);
 }
 
 // ── The person's side ───────────────────────────────────────────────────────────────
@@ -600,6 +600,8 @@ export async function resumeSession(scope: DeviceScope, projectId: string, sessi
   const c = await scoped(scope);
   const s = await sessionDoc(scope, projectId, sessionId);
   if (!(await c.workerFolders.findOne({ deviceId: s.deviceId, folderId: s.folderId, projectId }, { projection: { _id: 1 } }))) throw new InputError('That folder is no longer linked to this project; link it again first');
+  // The owner says whether it may still run (a live hook row, or the computer's list says it runs): a second process would fight the first.
+  if (await sessionMayRun(scope, sessionId)) throw new InputError('That session may still be running; stop it first, then resume it');
   // H15: a session the dispatcher started stays marked when the person resumes it (Reopen all included), so its hooks keep the refusals.
   const task = s.dispatched && s.taskId ? await c.tasks.findOne({ _id: s.taskId }, { projection: { ref: 1 } }) : null;
   // A dispatched session whose task is gone (trashed or deleted) has no ref and could get no run key: it is never resumed as an ordinary one.

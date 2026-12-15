@@ -41,6 +41,8 @@ test('no word from the computer: idle within 30 minutes, then off', () => {
   assert.equal(listedState(it(1, { daemon: 'unknown' }), cur), 'working');
   assert.equal(listedState(it(3, { daemon: 'unknown' }), cur), 'idle');
   assert.equal(listedState(it(1, { daemon: 'unknown' }), { now, listAt: ago(10) }), 'idle');
+  // subagents run: working even when the transcript is 5 minutes old (an unknown item, current list); a stale list never
+  assert.equal(listedState(it(5, { daemon: 'unknown', subagents: 2 }), cur), 'working');
 });
 
 test('wordOf: the quiet rule for a computer-only row, subagents, waiting, off', () => {

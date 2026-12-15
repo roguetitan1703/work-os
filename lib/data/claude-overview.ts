@@ -117,8 +117,8 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
   const reportedIds = reporting.flatMap(d => (d.claudeSessions?.items ?? []).map(i => i.sessionId));
   const known = reportedIds.length ? await c.workerSessions.find({ _id: { $in: reportedIds }, deviceId: { $in: mine } }).toArray() : [];
   const wsById = new Map([...known, ...live, ...ended].map(s => [s._id, s]));
-  // What each session's own Claude Code hook last reported (the owner's rows only, keyed by Claude Code's session id): it beats guessing from transcript timing.
-  const hookRows = reportedIds.length ? await c.presence.find({ userId: scope.userId, ccSession: { $in: reportedIds } }, { projection: { userId: 1, machine: 1, machineName: 1, session: 1, ccSession: 1, projectId: 1, activity: 1, endedAt: 1, lastSeen: 1, activeAt: 1, promptAt: 1, createdAt: 1, hook: 1, unlinked: 1, doing: 1, lastResult: 1 } }).toArray() : [];
+  // What each session's own Claude Code hook last reported (the owner's rows only, whole rows: `state()` reads the row key and agent too; keyed by Claude Code's session id): it beats guessing from transcript timing.
+  const hookRows = reportedIds.length ? await c.presence.find({ userId: scope.userId, ccSession: { $in: reportedIds } }).toArray() : [];
   const hookOf = new Map<string, (typeof hookRows)[number]>();
   for (const r of hookRows) {
     const prev = r.ccSession ? hookOf.get(r.ccSession) : undefined;
@@ -189,7 +189,7 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
       const st = hook ? judged.get(hook._id) : undefined;
       let state: SessionState = hook
         ? st ? wordOf(hook, st, nowMs) : 'off'
-        : stale ? 'unknown' : listedStateOf(d._id, list, it, nowMs); // a stale list says nothing about a session with no hook row: "No news"
+        : stale ? (it.running ? 'unknown' : 'off') : listedStateOf(d._id, list, it, nowMs); // a stale list: the last word that it may run says "No news", the last word that it does not says Off (dev's rule)
       // Off while the computer's list is stale (quiet time only), or off while the list's last word is that the item may run (it.running, also for stored unknown items): the process may still run, so Stop stays and Resume and Remove do not (a second process).
       const mayRun = it.running;
       let unsure = (stale && state === 'off' && (hook ? st?.offBy === 'silent' : true)) || (mayRun && state === 'off');

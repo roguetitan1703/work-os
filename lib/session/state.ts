@@ -115,3 +115,19 @@ export async function liveRows(s: Scope, filter: Filter<PresenceDoc>, o: { now?:
     return st && st.state !== 'off' ? [{ row, st }] : [];
   });
 }
+
+/**
+ * Whether a Claude Code session may still run, for the actions that start a second process (Resume): its own hook rows say a state other than
+ * off, or a computer's list says its process runs. Asked of the owner, so a server guard and the page's buttons agree.
+ */
+export async function sessionMayRun(s: Scope, ccSessionId: string, o: { now?: number } = {}): Promise<boolean> {
+  const now = o.now ?? Date.now();
+  const c = await scoped(s);
+  const rows = await c.presence.find({ userId: s.userId, ccSession: ccSessionId, lastSeen: { $gt: new Date(now - LOAD_HOURS * 3_600_000) } }).limit(20).toArray();
+  if (rows.length) {
+    const sts = await state(s.orgId, rows, { now });
+    if (rows.some(r => (sts.get(r._id)?.state ?? 'off') !== 'off')) return true;
+  }
+  const devs = await c.devices.find({ revokedAt: null, 'claudeSessions.items.sessionId': ccSessionId }, { projection: { claudeSessions: 1 } }).toArray();
+  return devs.some(d => d.claudeSessions?.items.some(i => i.sessionId === ccSessionId && i.running));
+}
