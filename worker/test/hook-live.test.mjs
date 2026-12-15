@@ -202,6 +202,7 @@ test('the prompt refresh applies an answer only for the marker\'s own project id
 });
 
 const deny = (o) => (o?.permissionDecision === 'deny' ? o.permissionDecisionReason : null);
+const passes = (o) => !o || o.permissionDecision === undefined; // a pass may still carry a note (the save_state reminder on a push to master)
 
 test('productionBlock: the header, elsewhere, another id, not live for this project, a rename, and an answer with no id', async () => {
   assert.ok(await startSid('p1'));
@@ -221,11 +222,11 @@ test('productionBlock: the header, elsewhere, another id, not live for this proj
   assert.equal(JSON.stringify(marker('p1')), before, 'the marker is unchanged');
   releaseAnswer = { allowed: false, live: false, project: 'A2', projectId: 'X' };
   libMod.run.prod = null;
-  assert.equal(await raw('p1', 'git push origin master'), null, 'not live for this project (renamed): passes');
+  assert.ok(passes(await raw('p1', 'git push origin master')), 'not live for this project (renamed): passes');
   assert.equal(libMod.run.prod, null, 'run.prod is cleared, so a timeout after the pass cannot refuse');
   assert.equal(preMod.timeoutAnswer(JSON.stringify({ session_id: 'p1', cwd: repo, tool_name: 'Bash', tool_input: { command: 'ls' } })), null);
   releaseAnswer = { allowed: true, project: 'A', projectId: 'X' };
-  assert.equal(await raw('p1', 'git push origin master'), null, 'allowed for this project passes');
+  assert.ok(passes(await raw('p1', 'git push origin master')), 'allowed for this project passes');
   releaseAnswer = { allowed: false, owner: 'Om' };
   const r2 = deny(await raw('p1', 'git push origin master'));
   assert.match(r2, /Call ask \{project: "X", kind: "approve", release: true/, 'an answer with no projectId refuses as today, naming the id');
@@ -242,7 +243,7 @@ test('productionBlock: a marker with no projectId sends no header and acts as to
   assert.match(r, /Call ask \{project: "A"/, 'the name, as today');
   assert.equal(releases()[0].project, undefined, 'no header');
   releaseAnswer = { allowed: true, project: 'B', projectId: 'Y' };
-  assert.equal(await raw('p2', 'git push origin master'), null, 'allowed passes as today');
+  assert.ok(passes(await raw('p2', 'git push origin master')), 'allowed passes as today');
   releaseAnswer = { allowed: false, owner: 'Om' };
 });
 
