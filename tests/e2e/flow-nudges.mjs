@@ -155,6 +155,8 @@ try {
   const need = (await must(kA, 'ask', { project: NAME, to: 'E2E Owner', kind: 'decide', ask: 'NG which?', options: [{ label: 'One' }, { label: 'Two' }], session: S.sid }, { 'X-Work-OS-Session': S.sid })).need;
   if (need?.id) {
     // an open Need it asked, idle 40 minutes: still nudged (waiting on a Need is not a reason to skip the idle nudge)
+    const ls = (await must(kA, 'list_sessions', { project: NAME, include_off: true })).sessions.find(x => x.session === S.sid);
+    check('b: list_sessions says waiting, why need, for the session with an open Need', ls?.state === 'waiting' && ls?.why === 'need', JSON.stringify(ls));
     const wo = await wait(S.token);
     check('b: an open Need it asked, idle 40 min: still idle-nudged', wo.json?.wake === true && /^Work OS: idle 4\d min\./.test(wo.json.text ?? '') && (await row(S.sid)).nudgeCount === 1, wo.text.slice(0, 300));
     await reset({ activity: { state: 'idle', at: ago(40) }, promptAt: ago(40), lastSeen: new Date() });

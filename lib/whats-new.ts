@@ -39,8 +39,8 @@ export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
     id: 'same-session-word',
     date: '2026-12-15',
-    title: 'Needs and search say the same session word',
-    line: 'A session shows the same word (working, waiting, idle or off) on a Need row, in search and in Sessions, so a session waiting on a Need you asked reads Waiting everywhere.',
+    title: 'Waiting on a Need reads Waiting',
+    line: 'A session waiting for the answer to a Need it asked reads Waiting in search, on its Need row and in Claude › Sessions.',
     where: 'Needs, search, Claude › Sessions',
     href: '/needs',
   },

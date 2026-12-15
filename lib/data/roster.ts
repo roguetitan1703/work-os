@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { PresenceDoc, PresenceState, StateLine } from '../db';
 import { orgWide, scoped, type Scope } from '../scope';
 import { memberNames } from '../people';
-import { presenceState, isQuiet, lastActive, WORKING_MIN, GONE_MIN, type Reachable } from './presence-state';
+import { isQuiet, lastActive, WORKING_MIN, GONE_MIN, type Reachable } from './presence-state';
 import { state as sessionStates, type SessionState } from '../session/state';
 import { holders } from '../session/holdings';
 import { shortAddress } from './presence';

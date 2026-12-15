@@ -8,8 +8,8 @@ import type { Need } from './needs';
 // A Need row names the session that asked it ("Payout export: waiting on you"), so answering and checking on the
 // session is one screen (docs/HANDOVER.md section 8, "Sessions"). A Need records its asker's session id when the call
 // passed one (needs.ts `from.session`); the session is the presence row of that person on that project with that id,
-// read through the scoped door. Its state is computed now (presence-state.ts): an open Need makes it wait; once answered
-// it reads what the session does (Working when it picked the answer up). The link opens it on the Claude page
+// read through the scoped door. Its state is asked of state() (lib/session/state.ts): an open Need makes it wait; once answered
+// it reads what the session does (Working for 5 minutes after the answer). The link opens it on the Claude page
 // (`/claude?s=<id>`, the same id the roster gives the row: another person's row gets the one-way id).
 
 const JUST_ANSWERED_MS = 5 * 60_000;
