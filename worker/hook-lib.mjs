@@ -303,11 +303,10 @@ export async function postEvent(sid, event, extra = {}, timeoutMs = 1500, opts =
     let noAccount = false;
     if (r?.status === 400 && ident?.send.account) {
       // A new hook against an older server: once more without the account, and remember not to send it.
-      noAccount = true;
       const { account: _a, ...rest } = ident.send;
       ident = { key: identityKey(rest), send: rest };
       const ms2 = withinDeadline(timeoutMs);
-      if (ms2 >= 150) { try { r = await postAgent('/api/agent/event', token, body(rest), ms2); } catch { r = null; } }
+      if (ms2 >= 150) { noAccount = true; try { r = await postAgent('/api/agent/event', token, body(rest), ms2); } catch { r = null; } }
     }
     const ok = r?.status === 200;
     if (ok) extendToken(sid, r.b?.expiresAt);
@@ -583,9 +582,17 @@ export async function postStart(cred, body, timeoutMs = TIMEOUT_MS, skipNew = fa
   const first = skipNew ? withoutNew(body) : withProc(body);
   const r = await postAgent('/api/agent/start', cred, first, timeoutMs);
   if (skipNew) return r && { ...r, oldServer: true };
-  if (r?.status === 400 && first.proc && !first.renew) {
-    const ms = withinDeadline(timeoutMs);
+  if (r?.status === 400 && (first.proc || first.titleOurs) && !first.renew) {
+    let ms = withinDeadline(timeoutMs);
     if (ms < 150) return r;
+    // A server rolled back below the title release refuses only `titleOurs`: try without it first (keeping `proc`, so the session is not marked old and renew still works).
+    if (first.titleOurs) {
+      const { titleOurs: _t, ...noTitle } = first;
+      const r1 = await postAgent('/api/agent/start', cred, noTitle, ms);
+      if (r1?.status !== 400 || !first.proc) return r1;
+      ms = withinDeadline(timeoutMs);
+      if (ms < 150) return r1;
+    }
     const r2 = await postAgent('/api/agent/start', cred, withoutNew(first), ms);
     return r2 && { ...r2, oldServer: true };
   }

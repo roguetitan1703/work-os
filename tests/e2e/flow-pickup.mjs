@@ -347,7 +347,7 @@ try {
   const r4b = await pt_rowCc(pt_CC4);
   check('/rename back to X (seen before, not the hook\'s own) wins', ti4b.status === 200 && r4b?.label === pt_X && r4b?.labelSource === 'title', JSON.stringify([ti4b.status, r4b?.label, r4b?.labelSource, r4b?.titleSeen]));
   await rawDb.collection('presence').updateOne({ ccSession: pt_CC4 }, { $set: { titleSeen: 'some other title' } });
-  await must(cc, 'start_work', { project: P, session: pt_CC4, label: 'ignored typed label' }, hdr(pt_CC4));
+  await must(cc, 'start_work', { project: P, session: pt_CC4, label: 'ignored typed label' }, { ...hdr(pt_CC4), 'x-work-os-hook': '7' });
   const r4m = await pt_rowCc(pt_CC4);
   check('MCP start_work: titleSeen is not written from the row\'s own title', r4m?.titleSeen === 'some other title' && r4m?.label === pt_X, JSON.stringify([r4m?.titleSeen, r4m?.label]));
 } catch (e) {
