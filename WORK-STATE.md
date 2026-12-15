@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 435. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 436. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -7,7 +7,7 @@ Copy of the Work OS state, version 435. WORK-STATE.md is a copy of the State, wr
 
 ## Next
 1. Use steps 1-3 for a week on cutroom and Work OS, then step 4 (Assign to anyone, Continue, lid-open resume; design in docs/flows/step-4.md, four questions wait on Om). — waits on a week of use (H16, about 3 Dec)
-2. After R10: Om pastes the signing key backup (D:/Work/Delpat/to-bitwarden/work-os-worker-signing-key.pem, written 20 Nov at his ask) into a Bitwarden secure note, then the file is deleted; Akash ran the Mac install command (20 Nov); his worker now updates itself. — waits on Om, Akash
+2. After R10: Signing key is in Bitwarden (Om, 15 Dec); the local file D:/Work/Delpat/to-bitwarden/work-os-worker-signing-key.pem is deleted on Om's yes; Akash ran the Mac install command (20 Nov); his worker now updates itself. — waits on Om, Akash
 3. Redesign (c475deb871): steps 1-3, 5 live in R10; step 4 Needs and Today merged to dev 30d3d4b (13 suites pass; looked at 390/1280 light/dark); next step 6 tasks; then 6 tasks. Held: weekly usage 93% on 20 Nov; Om asked whether to start now on Sonnet or wait. — waits on weekly usage reset 24 Nov 16:30 IST, or Om says start
 4. Redesign steps 7 (every other page on the library, until check:ui counts zero) and 8 (second independent review of every page for the same UX), after steps 4 and 6. — waits on redesign steps 4 and 6
 5. Usage recording, Fable's 7 steps plus the weekly improve loop (design a289ffec58). Build plan 1 (account tag, limit hits, compactions, 5-minute buckets, note e6036c777f) merged to dev 4922e5b after independent review and re-check, 20 Nov; server ships before the worker. Plan 2 (steps 3, 5-7, weekly report) after it. (design in note a289ffec58): Opus plan, then Sonnet build — waits on Om's account switch
@@ -154,4 +154,4 @@ Copy of the Work OS state, version 435. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:37bb272c7ebe54b75e65822e819ff168c8e407f3 -->
+<!-- work-os-copy sha1:7f4ad7eae8ac8bb619835cdc23a6ebf0c27cec14 -->
