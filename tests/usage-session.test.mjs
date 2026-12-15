@@ -1,6 +1,6 @@
 // case: groundwork-s10
 // Groundwork S10 (docs/plans/groundwork.md R5c): the usage of one session record that ran /clear (cc1, then cc2) is one group, not two. The pure parts (lib/data/usage-ident.ts) are tested here, with no
-// database; saveUsage and usageReport (lib/data/claude-usage.ts) call them and are covered by tests/e2e/claude-usage.mjs.
+// database; saveUsage and usageReport (lib/data/claude-usage.ts) call them and are covered by tests/e2e/claude-usage.mjs and tests/e2e/usage-clear-replay.mjs.
 // Run: node --test --experimental-strip-types --no-warnings --conditions=react-server tests/usage-session.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';

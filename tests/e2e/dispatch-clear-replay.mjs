@@ -51,6 +51,10 @@ try {
   await rawDb.collection('devices').updateOne({ _id: pc.id }, { $set: { claudeSessions: { at: new Date(), items: [item(cc1, 25), item(cc2, 0)] } } });
   await cron();
   check('after /clear the stuck alert looks at cc2 too: no "may be stuck" for #902', (await db.collection('notifications').countDocuments({ kind: 'claude_stuck', title: /#902/ })) === 0, JSON.stringify((await db.collection('notifications').find({ kind: 'claude_stuck' }).toArray()).map(n => n.title)));
+  // The guard: when cc2 is quiet 25 minutes too, with a current list, the alert comes, once.
+  await rawDb.collection('devices').updateOne({ _id: pc.id }, { $set: { claudeSessions: { at: new Date(), items: [item(cc1, 25), item(cc2, 25)] } } });
+  await cron();
+  check('both ids quiet 25 minutes on a current list: exactly one "may be stuck" for #902', (await db.collection('notifications').countDocuments({ kind: 'claude_stuck', title: /#902/ })) === 1, JSON.stringify((await db.collection('notifications').find({ kind: 'claude_stuck' }).toArray()).map(n => n.title)));
   const cc3 = randomUUID();
   await mkTask(903, cc3);
   await db.collection('tasks').updateOne({ ref: 903 }, { $set: { 'claude.claimedAt': new Date(Date.now() - 40 * 60_000) } });
