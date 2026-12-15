@@ -79,7 +79,7 @@ function verify({ version, sha256, signature }, keys) {
 /** The keys listed in a release-keys.mjs text (the quoted base64 strings inside RELEASE_KEYS), read as data. */
 export function keysIn(text) {
   const m = /RELEASE_KEYS\s*=\s*\[([\s\S]*?)\]/.exec(text);
-  return m ? [...m[1].replace(/\/\/.*$/gm, '').matchAll(/'([A-Za-z0-9+/=]+)'/g)].map((x) => x[1]) : [];
+  return m ? [...m[1].replace(/(^|\s)\/\/.*$/gm, '$1').matchAll(/'([A-Za-z0-9+/=]+)'/g)].map((x) => x[1]) : [];
 }
 
 // ---- The worker of a commit, or of a folder: plain text, nothing run.

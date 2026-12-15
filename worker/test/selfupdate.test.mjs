@@ -394,6 +394,9 @@ test('the signing script imports no repo code and builds the same bundle, versio
   assert.deepEqual(s.releaseMessage(V1, CURRENT.sha256), releaseMessage(V1, CURRENT.sha256));
   assert.equal(s.compareVersions('20261121.000000', '20261120.235959'), 1);
   assert.deepEqual(s.keysIn(`export const RELEASE_KEYS = [\n  '${KEYS[0]}', // a\n  // 'commented', \n];\n`), KEYS);
+  // A key may hold "//" itself (base64): only a comment that starts after a space or a line start is dropped.
+  const slashes = 'MCowBQYDK2VwAyEA28mTvc8KJR4ZqshlmL5Xf41MIj8//I67pvlgdJNs19w=';
+  assert.deepEqual(s.keysIn(`export const RELEASE_KEYS = [\n  '${slashes}', // a\n  // 'commented', \n];\n`), [slashes]);
   const build = fs.readFileSync(path.join(WORKER, '..', 'scripts', 'build-artifact.sh'), 'utf8');
   assert.doesNotMatch(build, /WORKER_SIGNING_KEY|worker-signing\.key|APPDATA/, 'the WSL build never looks for the key');
   const commands = build.split('\n').filter((l) => !/^\s*(#|echo )/.test(l)).join('\n');
