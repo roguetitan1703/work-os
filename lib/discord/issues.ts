@@ -7,7 +7,7 @@ import { discordUser } from '../profile';
 import { orgWide, type Scope } from '../scope';
 import type { ProjectDoc, TaskDoc } from '../db';
 import type { Actor } from '../actors';
-import { authorName, fetchMessages, snowflakeAt, type RawMessage } from './client';
+import { authorName, fetchMessages, jumpLink, snowflakeAt, type RawMessage } from './client';
 import { plainText, taskFromMessage } from './to-task';
 import { addReaction, clipText, mdLink, plainName, postReply, recordedComponents } from './recorded';
 
@@ -79,6 +79,8 @@ async function recordPost(orgId: string, guildId: string, project: ProjectDoc, m
   const text = plainText(m);
   if (!text && !m.attachments.length) return null; // a sticker or an empty post: nothing to record
   if (await liveTaskOfMessage(orgId, m.id)) return null;
+  // A post already merged into a report as a comment (seen live and again by the catch-up) is not a new report.
+  if (await (await orgWide(orgId)).tasks.findOne({ projectId: project._id, 'source.tracked': 'issue', 'source.seenIds': m.id })) return null;
   const who = await whoWrote(orgId, guildId, m);
   const s = ownerScope(project);
   const actor: Actor = { kind: 'discord', ...(who.userId ? { userId: who.userId } : { name: who.name.slice(0, 80) }) };
@@ -99,12 +101,14 @@ async function recordPost(orgId: string, guildId: string, project: ProjectDoc, m
       { sort: { 'source.postedAt': -1 } },
     );
     if (open) {
-      if (await addDiscordComment(orgId, guildId, project, open, m, text || `(${m.attachments.length} attachment${m.attachments.length === 1 ? '' : 's'})`)) if (batch) batch.comments++;
+      // A post with a file carries its link, so the file is not lost.
+      const said = m.attachments.length ? `${lineOf(m, text)} ${jumpLink(guildId, m.channel_id, m.id)}` : text;
+      if (await addDiscordComment(orgId, guildId, project, open, m, said)) if (batch) batch.comments++;
       return null;
     }
   }
   // 2. Chat ("Lol", "Okay"): fewer than 4 words and no file makes no report.
-  if (!m.attachments.length && text.split(/\s+/).filter(Boolean).length < MIN_WORDS) return null;
+  if (!m.attachments.length && !m.content.includes('```') && text.split(/\s+/).filter(Boolean).length < MIN_WORDS) return null;
   const { task, existing } = await taskFromMessage(
     s,
     m,
@@ -142,7 +146,7 @@ async function recordPost(orgId: string, guildId: string, project: ProjectDoc, m
 async function recordReply(orgId: string, guildId: string, project: ProjectDoc, m: RawMessage, batch?: Batch): Promise<boolean> {
   const to = m.message_reference?.message_id;
   if (!to) return false;
-  const task = await (await orgWide(orgId)).tasks.findOne({ 'source.tracked': 'issue', projectId: project._id, $or: [{ 'source.messageId': to }, { 'source.replyId': to }] });
+  const task = await (await orgWide(orgId)).tasks.findOne({ 'source.tracked': 'issue', projectId: project._id, $or: [{ 'source.messageId': to }, { 'source.replyId': to }, { 'source.seenIds': to }] });
   if (!task) return false;
   const text = plainText(m) || (m.attachments.length ? `(${m.attachments.length} attachment${m.attachments.length === 1 ? '' : 's'})` : '');
   if (!text) return false;

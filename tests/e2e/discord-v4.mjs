@@ -33,6 +33,7 @@ const waitFor = async (fn, ms = 10000) => {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const snow = (ms, n = 0) => String(((BigInt(ms) - 1420070400000n) << 22n) + BigInt(n));
 let seq = 0;
+let keep = {}; // tasks and authors one part of the run hands to a later part
 /** A raw message as the gateway and the REST API give it. */
 function raw({ channel = BUG, author = { id: DX, username: 'akash', global_name: 'Akash' }, content = '', ago = 0, attachments = [], ref = null, mentions = [], type }) {
   const ms = Date.now() - ago;
@@ -284,6 +285,8 @@ try {
   await live(shot);
   const kShot = await waitFor(() => taskOf(shot.id));
   check('title: a screenshot alone is "Report: screenshot from <name>" and a report', kShot?.title === 'Report: screenshot from Yo-yo' && (await tasks2()) === countBefore + 1, kShot?.title);
+  const shotLead = (await leadMsgs(PID)).find(m => m.body.includes(`#${kShot?.ref} `));
+  check('lead line: a screenshot post says "(+1 screenshot)"', /\(\+1 screenshot\)$/.test(shotLead?.body ?? ''), shotLead?.body);
   check('title: a title from outside keeps its marking (written by a Discord author)', kShot?.titleBy?.kind === 'discord-author', JSON.stringify(kShot?.titleBy));
   // three quick posts from one author: one report, two comments, one reaction, one lead message
   const d1 = put(raw({ author: Dw, content: 'Settings page will not save my changes. Tried twice.' }));
@@ -324,8 +327,31 @@ try {
   const kS = await waitFor(() => taskOf(sc1.id));
   check('reaction: the emoji is the one the bot uses, put on the post itself, with no source reply', reactsOf(sc1).length === 1 && reactsOf(sc1)[0].emoji === '\u{1F4DD}' && reactsOf(sc1)[0].channel === BUG && !kS?.source?.replyId && botPostsTo(sc1.id).length === 0, JSON.stringify({ r: reactsOf(sc1), s: kS?.source }));
   // a report with a line on Discord is answered: the next post from its author is a new report (merge is for open, unanswered ones)
-  const dwTask = kD;
-  globalThis.__dw = dwTask;
+  keep = { dw: kD, dwAuthor: Dw, sc: kS, u: kU };
+  // a report with a line on Discord is answered: the next post from its author is a new report
+  await rawDb.collection('tasks').updateOne({ _id: kD._id }, { $set: { 'source.noted': true } }); // as the first discord_reply does, later
+  const dw2 = put(raw({ author: Dw, content: 'Now the sidebar will not open either' }));
+  await live(dw2);
+  check('merge: the author of an answered report makes a new report', !!(await waitFor(() => taskOf(dw2.id))));
+  await rawDb.collection('tasks').updateOne({ _id: kD._id }, { $unset: { 'source.noted': '' } });
+  // M2: a file-only post merged into a report keeps its link in the comment
+  const Zed = au(56, 'Zed'), Ray = au(57, 'Ray');
+  const z1 = put(raw({ author: Zed, content: 'The export button does nothing at all' }));
+  await live(z1);
+  const kZ = await waitFor(() => taskOf(z1.id));
+  const z2 = put(raw({ author: Zed, content: '', attachments: [{ filename: 'export.png', url: `http://127.0.0.1:${process.env.E2E_DISCORD_PORT}/cdn/export.png`, size: 100 }] }));
+  await live(z2);
+  await waitFor(async () => (await rawDb.collection('activity').countDocuments({ taskId: kZ?._id, type: 'comment' })) >= 1);
+  const zc = await rawDb.collection('activity').find({ taskId: kZ?._id, type: 'comment' }).toArray();
+  check('merge: a file-only post is a comment that holds the post link', zc.length === 1 && (zc[0].note ?? '').includes(`/channels/${G1}/${BUG}/${z2.id}`), JSON.stringify(zc.map(c => c.note)));
+  // M3: a short line with a code block is a report, not chat
+  const rCode = put(raw({ author: Ray, content: 'Crash on save: ```TypeError: x is undefined at save.js:42```' }));
+  await live(rCode);
+  check('chat: a short post with a code block is a report', !!(await waitFor(() => taskOf(rCode.id))));
+  // L2: the merged post seen again (after its report is answered) is not a new report
+  await live(z2);
+  await sleep(600);
+  check('merge: a merged post seen again is not a new report', !(await taskOf(z2.id)));
 
 
   // ---- the switch off: tracked messages only ----
@@ -686,10 +712,17 @@ try {
   const rp1Post = st.posts.slice(posts6).find(p => p.body.message_reference?.message_id === p1.id);
   const k6r = await taskOf(p1.id);
   check('reply: the first line on a post that only got the emoji posts "Recorded #N: <text>" with Undo, Done and For, and saves it', !rp1.isError && /^Recorded \[#\d+\]\(<[^>]*>\): Fixed in the next build$/.test(rp1Post?.body.content ?? '') && rp1Post.body.components?.[0]?.components?.map(c => c.custom_id).join() === `wo:undo:${k6.ref},wo:done:${k6.ref}` && rp1Post.body.components?.[1]?.components?.[0]?.custom_id === `wo:for:${k6.ref}` && k6r?.source?.replyId === rp1Post?.id && k6r.source.noted === true && st.edits.length === edits6, JSON.stringify({ rp1: rp1.text.slice(0, 120), post: rp1Post?.body.content, src: k6r?.source }));
+  check('reply: the For select lists the 5 members', rp1Post?.body.components?.[1]?.components?.[0]?.options?.length === 5, rp1Post?.body.components?.[1]?.components?.[0]?.options?.length);
+  // M4: the first line on a report that has a Recorded reply (reaction refused) edits it
+  const postsU = st.posts.length;
+  const rpU = await mcpAs(rk, 'discord_reply', { task: keep.u.ref, text: 'Checking the link' });
+  const kU2 = await rawDb.collection('tasks').findOne({ _id: keep.u._id });
+  const ruEdit = st.edits.find(e => e.id === keep.u.source.replyId);
+  check('reply: the first line on a report with a Recorded reply edits it, no new post', !rpU.isError && /^Recorded \[#\d+\]\(<[^>]*>\): Checking the link$/.test(ruEdit?.body.content ?? '') && st.posts.length === postsU && kU2?.source?.noted === true, JSON.stringify({ t: rpU.text.slice(0, 120), e: ruEdit?.body.content }));
   const rp2 = await mcpAs(rk, 'discord_reply', { task: k6.ref, text: 'Shipped, please check [the build](https://evil.example.com/x) https://evil.example.com/y' });
   check('reply: a later line is a new reply under the message', !rp2.isError && st.posts.length === posts6 + 2 && st.posts.at(-1).body.message_reference?.message_id === p1.id && st.posts.at(-1).body.content === 'Shipped, please check the build', JSON.stringify(st.posts.at(-1)?.body));
   // a report with only the emoji: the first discord_reply posts the Recorded reply, and Done from the button works
-  const kDw = globalThis.__dw;
+  const kDw = keep.dw;
   const postsDw = st.posts.length;
   const rpDw = await mcpAs(rk, 'discord_reply', { task: kDw.ref, text: 'Looking into it' });
   const dwPost = st.posts.slice(postsDw).find(p => p.body.message_reference?.message_id === (kDw.source.messageId));
@@ -698,6 +731,12 @@ try {
   const dwBtns = await press(DA, `wo:done:${kDw.ref}`);
   check('reply: "Done #N" on that reply still works', dwBtns.body?.type === 7 && /^Done \[#\d+\]/.test(dwBtns.body.data?.content ?? '') && (await rawDb.collection('tasks').findOne({ _id: kDw._id })).status === 'Done', JSON.stringify(dwBtns.body).slice(0, 200));
 
+  // M1: a report already Done gets the first line with no buttons
+  await mcpAs(rk, 'complete_task', { task: keep.sc.ref, note: 'done' });
+  const postsS = st.posts.length;
+  const rpS = await mcpAs(rk, 'discord_reply', { task: keep.sc.ref, text: 'Fixed already' });
+  const sPost = st.posts.slice(postsS).find(p => p.body.message_reference?.message_id === keep.sc.source.messageId);
+  check('reply: the first line on a Done report is "Done #N: <line>" with no buttons', !rpS.isError && /^Done \[#\d+\].*: Fixed already$/.test(sPost?.body.content ?? '') && (sPost?.body.components ?? []).length === 0, JSON.stringify({ t: rpS.text.slice(0, 120), p: sPost?.body }));
   const rp3 = await mcpAs(rk, 'discord_reply', { task: k6.ref, text: 'x'.repeat(141) });
   check('reply: over 140 characters is refused', rp3.isError && /140/.test(rp3.text), rp3.text.slice(0, 120));
   // 6. after the first line on a report, a new start no longer lists it but still lists the second

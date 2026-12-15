@@ -88,3 +88,14 @@ discord_reply. The hook section appears in fresh sessions after the next signed 
 Production tasks #327-#350 (still open?); Om's and Akash's Discord links; whether Akash's scoped listTasks sees the
 owner's bug-channel tasks; the app UI's reply path for discord-issue messages; docs/flows wording about the no-lead
 notice; Add Reactions on the live bot (build 2).
+
+## Build 2
+
+### Replay (tests/e2e/discord-v4.mjs, "bug channel build 2")
+Chat is skipped (a short post with a code block is not chat); a quick post from the same author is a comment (a file
+keeps its post link); a merged post seen again is no new report; the reaction, or the Recorded reply when it is refused;
+the first `discord_reply` edits, posts or (on a Done report) posts "Done #N: line" with no buttons.
+
+### Seen on production
+After the deploy, probe Add Reactions on the live bot: post in the bug channel and look for the emoji. If it is missing,
+re-invite the bot from Settings (the invite link carries the permission); until then the Recorded reply fallback runs.

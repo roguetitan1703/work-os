@@ -583,7 +583,7 @@ Full details: **`docs/ops/auth.md`** (sign-in, roles, invitations, keys, the one
   (`docs/ops/usage-log.md`).
 - **Admin endpoints** (`/api/admin/*`): a signed-in owner or admin, or their Claude chat key.
 - **The repo is public.** Secrets live only in `/etc/work-os/env` on the box and in the gitignored `.env.local`. Before each push, a scan checks that no secret is being committed.
-- **Discord:** only Om's user ID, only in the Delpat server, sensitive channels blocked. The bot's permissions are View Channels and Read Message History only. Discord commands are not tied to a Work OS user yet (no `actorUserId`).
+- **Discord:** only Om's user ID, only in the Delpat server, sensitive channels blocked. The bot's permissions are the `PERMISSIONS` number in `app/(app)/settings/discord-section.tsx` (the invite link), which includes Add Reactions. Discord commands are not tied to a Work OS user yet (no `actorUserId`).
 
 ---
 

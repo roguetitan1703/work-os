@@ -3,6 +3,7 @@ import { InputError, NotFoundError } from '../data/errors';
 import { orgWide, scoped, type Scope } from '../scope';
 import { assertNotBlocked, BlockedChannelError, guildContext, NotVisibleError } from './client';
 import type { DiscordLink } from './client';
+import { doneText } from './buttons';
 import { editReply, mdLink, postReply, recordedComponents } from './recorded';
 
 // discord_reply (plan v4 section 6): the one line an agent says back on Discord about a task that came from there. The first line on
@@ -38,11 +39,21 @@ export async function replyOnDiscord(s: Scope, link: DiscordLink, ref: number, t
   }
   // A report the bot marked with an emoji has no reply yet: the first line posts "Recorded #N: <text>" with the buttons, and keeps it so Done and Undo work.
   if (src.tracked === 'issue' && !src.noted && !src.replyId) {
+    const finished = t.status === 'Done' || t.status === 'Dropped';
     const label = baseUrl ? mdLink(`#${ref}`, `${baseUrl}/tasks/${ref}`) : `#${ref}`;
-    const rid = await postReply(src.channelId, src.messageId, `Recorded ${label}: ${line}`, await recordedComponents(s.orgId, ref));
-    if (!rid) throw new InputError('Discord did not take the reply (the message may be gone, or the bot may not be allowed to post there).');
-    await (await orgWide(s.orgId)).tasks.updateOne({ _id: t._id }, { $set: { 'source.replyId': rid, 'source.replyChannelId': src.channelId, 'source.noted': true } });
-    return { task: ref, did: 'posted the Recorded reply' };
+    // Claim first, so two calls at once post one reply.
+    const col = (await orgWide(s.orgId)).tasks;
+    const claim = await col.updateOne({ _id: t._id, 'source.replyId': { $exists: false }, 'source.noted': { $ne: true } }, { $set: { 'source.noted': true } });
+    if (claim.modifiedCount) {
+      // A report already Done or Dropped gets no buttons: Undo would trash a finished task.
+      const rid = await postReply(src.channelId, src.messageId, finished ? `${doneText(ref, baseUrl)}: ${line}` : `Recorded ${label}: ${line}`, finished ? [] : await recordedComponents(s.orgId, ref));
+      if (!rid) {
+        await col.updateOne({ _id: t._id }, { $unset: { 'source.noted': '' } });
+        throw new InputError('Discord did not take the reply (the message may be gone, or the bot may not be allowed to post there).');
+      }
+      await col.updateOne({ _id: t._id }, { $set: { 'source.replyId': rid, 'source.replyChannelId': src.channelId } });
+      return { task: ref, did: 'posted the Recorded reply' };
+    }
   }
   const first = src.tracked === 'issue' && !src.noted && !!src.replyId && !!src.replyChannelId;
   if (first) {
