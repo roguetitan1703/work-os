@@ -3,10 +3,10 @@ import { InputError, NotFoundError } from '../data/errors';
 import { orgWide, scoped, type Scope } from '../scope';
 import { assertNotBlocked, BlockedChannelError, guildContext, NotVisibleError } from './client';
 import type { DiscordLink } from './client';
-import { editReply, mdLink, postReply } from './recorded';
+import { editReply, mdLink, postReply, recordedComponents } from './recorded';
 
 // discord_reply (plan v4 section 6): the one line an agent says back on Discord about a task that came from there. The first line on
-// a bug-channel issue replaces the bot's "Recorded #N" reply (its buttons stay): "Recorded #N: <text>"; every later line is a new reply
+// a bug-channel issue replaces the bot's "Recorded #N" reply (its buttons stay), or, when the post only got an emoji, posts it: "Recorded #N: <text>"; every later line is a new reply
 // under the original message. A message the agent did not get from Discord is never answered, and nothing is ever posted to a channel
 // at large: only under the message the task was made from. Mentions are off (the bot cannot ping anyone).
 
@@ -21,7 +21,7 @@ export function plainLine(text: string): string {
     .trim();
 }
 
-export async function replyOnDiscord(s: Scope, link: DiscordLink, ref: number, text: string, baseUrl = (process.env.APP_URL ?? '').replace(/\/+$/, '')): Promise<{ task: number; did: 'edited the Recorded reply' | 'posted a new reply' }> {
+export async function replyOnDiscord(s: Scope, link: DiscordLink, ref: number, text: string, baseUrl = (process.env.APP_URL ?? '').replace(/\/+$/, '')): Promise<{ task: number; did: 'edited the Recorded reply' | 'posted the Recorded reply' | 'posted a new reply' }> {
   const line = plainLine(text);
   if (!line) throw new InputError('Say what to post: one short line.');
   if (line.length > REPLY_MAX) throw new InputError(`One short line, ${REPLY_MAX} characters at most (this is ${line.length}).`);
@@ -35,6 +35,14 @@ export async function replyOnDiscord(s: Scope, link: DiscordLink, ref: number, t
   } catch (e) {
     if (e instanceof BlockedChannelError || e instanceof NotVisibleError) throw new InputError(`#${ref}'s Discord channel is not readable for your account, so it is not answered.`);
     throw e;
+  }
+  // A report the bot marked with an emoji has no reply yet: the first line posts "Recorded #N: <text>" with the buttons, and keeps it so Done and Undo work.
+  if (src.tracked === 'issue' && !src.noted && !src.replyId) {
+    const label = baseUrl ? mdLink(`#${ref}`, `${baseUrl}/tasks/${ref}`) : `#${ref}`;
+    const rid = await postReply(src.channelId, src.messageId, `Recorded ${label}: ${line}`, await recordedComponents(s.orgId, ref));
+    if (!rid) throw new InputError('Discord did not take the reply (the message may be gone, or the bot may not be allowed to post there).');
+    await (await orgWide(s.orgId)).tasks.updateOne({ _id: t._id }, { $set: { 'source.replyId': rid, 'source.replyChannelId': src.channelId, 'source.noted': true } });
+    return { task: ref, did: 'posted the Recorded reply' };
   }
   const first = src.tracked === 'issue' && !src.noted && !!src.replyId && !!src.replyChannelId;
   if (first) {

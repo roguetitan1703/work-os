@@ -239,8 +239,8 @@ try {
   await live(rb);
   const cms = await waitFor(async () => { const l = await rawDb.collection('activity').find({ taskId: k2._id, type: 'comment' }).toArray(); return l.length >= 2 ? l : null; });
   check('live: a reply to the bot\'s reply is a comment too, as the linked person', !!cms && cms.some(c => /repro steps/.test(c.note ?? '') && c.actor?.userId === Bu.userId), JSON.stringify(cms?.map(c => [c.note, c.actor])));
-  const leadReplies = await waitFor(async () => { const l = (await leadMsgs(PID)).filter(m => /^Reply on #/.test(m.body)); return l.length >= 3 ? l : null; });
-  check('live: each reply is a message to the lead', !!leadReplies, '');
+  const leadReplies = await waitFor(async () => { const l = (await leadMsgs(PID)).filter(m => /^Reply on #/.test(m.body)); return l.length >= 2 ? l : null; });
+  check('live: each reply is a message to the lead (the first set one is in its summary)', !!leadReplies, '');
   // a trashed task is recorded again
   const del = await mcp('delete_task', { task: k2.ref, title: k2.title });
   check('trash: the task is deleted', !!del?.deleted, JSON.stringify(del));
@@ -290,7 +290,9 @@ try {
   const d2 = put(raw({ author: Dw, content: 'it fails on Firefox too' }));
   const d3 = put(raw({ author: Dw, content: 'Lol' }));
   const leadsMid = (await leadMsgs(PID)).length;
-  for (const m of [d1, d2, d3]) await live(m);
+  await live(d1);
+  await sleep(300);
+  await Promise.all([live(d2), live(d3)]);
   const kD = await waitFor(() => taskOf(d1.id));
   await waitFor(async () => (await rawDb.collection('activity').countDocuments({ taskId: kD?._id, type: 'comment' })) >= 2);
   await sleep(600);

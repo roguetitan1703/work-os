@@ -7,9 +7,9 @@ import { Card, Disclosure, Section, StatusLine } from './ui';
 import { BlockedChannels } from './blocked-channels';
 import { DiscordServerForm } from './discord-link';
 
-// View Channel (1<<10), Send Messages (1<<11), Read Message History (1<<16), Manage Expressions (1<<30: it uploads the :wos: emoji once) and Send Messages in Threads (1<<38).
+// View Channel (1<<10), Send Messages (1<<11), Read Message History (1<<16), Manage Expressions (1<<30: it uploads the :wos: emoji once) Send Messages in Threads (1<<38) and Add Reactions (1<<6: the bot marks a recorded report with one emoji).
 // The bot answers under posts in the bug channels and under messages marked with the track emoji; it posts nowhere else.
-const PERMISSIONS = String((1n << 10n) | (1n << 11n) | (1n << 16n) | (1n << 30n) | (1n << 38n));
+const PERMISSIONS = String((1n << 10n) | (1n << 11n) | (1n << 16n) | (1n << 30n) | (1n << 38n) | (1n << 6n));
 
 // One bot for the whole deployment; each organization's server and each person's account are set in the app.
 const ENV = ['DISCORD_APPLICATION_ID', 'DISCORD_PUBLIC_KEY', 'DISCORD_BOT_TOKEN', 'DISCORD_CLIENT_SECRET'] as const;
