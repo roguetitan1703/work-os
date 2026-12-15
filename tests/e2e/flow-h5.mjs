@@ -20,14 +20,14 @@ try {
   const chat = await mkKey({ agent: 'claude', name: 'H5 chat' });
   const kT = await mkKey({ agent: 'claude-code', userId: T.userId, name: 'Tess cc' });
   const kX = await mkKey({ agent: 'claude-code', userId: X.userId, orgId: X.orgId, name: 'Xavier cc' });
-  await mkDevice('h5box'); // the test person's computer: end_work's set_where is keyed by the session's own computer (Groundwork S6)
+  const h5dev = await mkDevice('h5box'); // the test person's computer: end_work's set_where is keyed by the session's own computer (Groundwork S6)
   await must(cc, 'add_project', { name: P, visibility: 'org' });
   await must(cc, 'add_project', { name: Q, visibility: 'private' });
   // Groundwork S5: a start_work with no hook header ignores the machine it types, so the row of a session that names a computer gets it written directly, as a hook's start would have written it
   // (end_work's automatic Where reads the row). The session sends no hook header, so no hook protocol lands on the row (the rows stay judged by their calls).
   const start = async (key, sess, extra = {}) => {
     const r = await must(key, 'start_work', { project: P, session: sess, ...extra }, hdr(sess));
-    if (extra.machine) await rawDb.collection('presence').updateMany({ session: sess }, { $set: { machine: extra.machine } });
+    if (extra.machine) await rawDb.collection('presence').updateMany({ session: sess }, { $set: { machine: extra.machine === 'h5box' ? h5dev.id : extra.machine, ...(extra.machine === 'h5box' ? { machineName: 'h5box' } : {}) } });
     return r;
   };
   const state = () => must(cc, 'get_state', { project: P });
