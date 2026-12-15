@@ -27,8 +27,9 @@ runbook note. Each is done by existing tools plus one Orders section, or has no 
    Build 1 review: every non-slot session's brief says to post one line, so two sessions may both post on one report.
    The Orders say who answers: the session that holds Now; other sessions tell their person. Change build 1's say text
    to match.
-4. Screenshot route: `/api/discord/file/<ref>/<n>` fetches the message again and redirects to a fresh link.
-5. Stale close: a daily job closes bug-channel tasks that are Blocked with no new comment for 7 days.
+4. Screenshot route: `/api/discord/file/<message>/<n>` fetches the message again and redirects to a fresh link.
+5. Stale close: the 15-minute alerts run drops bug-channel reports that are Blocked after a line on Discord, wait on no
+   Need or other task, and have had no new comment for 7 days (at most 5 a run), with one "no news" line on Discord.
 
 ## Build 1
 
@@ -109,27 +110,28 @@ written by the lead in Work OS.
 
 ## Build 4
 
-Plan by a thinker, 16 Dec. Plan review: pending.
+Plan v2 by a thinker, 16 Dec, from plan review 1. Plan review: pending.
 
 Summary: today a bug-channel report keeps Discord's raw CDN link for each file (`attachmentLinks: true` at
-lib/discord/issues.ts:126 → `a.url` at lib/discord/to-task.ts:152). Plan: store `<APP_URL>/api/discord/file/<messageId>/<n>`
-instead. A new GET route looks the task up through the caller's scope with the existing `findTaskBySourceMessage(s, id)`
-(lib/data/tasks.ts:566, `scoped`), so a task in another org returns 404. It then fetches the message again with the bot
+lib/discord/issues.ts:126 → `a.url` at lib/discord/to-task.ts:152), and Discord signs that link for 24 hours. Plan:
+store `<APP_URL>/api/discord/file/<messageId>/<n>` instead. A new GET route looks the task up through the caller's scope
+with the existing `findTaskBySourceMessage(s, id)` (lib/data/tasks.ts:566, `scoped`), so a task in another org returns
+404, and serves bug-channel reports only (`source.tracked === 'issue'`). It then fetches the message again with the bot
 (`fetchMessage`) and sends a 302 to the fresh link, after the host check `cdnAllowed` (read.ts:292). The key is the
 **message id**, not the task ref: the ref does not exist yet when taskFromMessage writes the links, and keying by message
-id needs no second write and reuses an existing scoped lookup (item 4 in Builds said `<ref>`). Who may call the route:
-whoever proxy.ts plus `callerFromRequest` let in (a signed-in person, or a Claude chat key); Claude Code keys are already
-refused by proxy.ts. What the caller may see is decided by the task's scope. discord_attachment already covers agents (a
-fresh fetch, base64, the caller's own Discord link: lib/mcp/server.ts:779-784, read.ts:306-347), so the route is for
-people in the app.
+id needs no second write and reuses an existing scoped lookup (item 4 in Builds now says `<message>`). Who may call the
+route: whoever proxy.ts plus `callerFromRequest` let in (a signed-in person, or a Claude chat key); Claude Code keys are
+already refused by proxy.ts. What the caller may see is decided by the task's scope. discord_attachment already covers
+agents (a fresh fetch, base64, the caller's own Discord link: lib/mcp/server.ts:779-784, read.ts:306-347), so the route
+is for people in the app.
 
 ### Case
 New work, no incident. Om (15 Dec): "a fresh screenshot link each time". On dev, a bug-channel report stores Discord's
 CDN link for each file as a task link: issues.ts:126 passes `attachmentLinks: true`, and to-task.ts:152 writes
 `{ url: a.url, label: filename }`. The task page shows it as a plain `<a href>`: desktop at
 app/(app)/tasks/[id]/task-detail-client.tsx:327, phone at components/mobile/m-task-detail.tsx:423. The e2e pins this
-today: tests/e2e/discord-v4.mjs:145 "first set: attachments are stored as links" expects the stub CDN url. No production
-task or incident id was read (#327-#350 not checked).
+today: tests/e2e/discord-v4.mjs:145 "first set: attachments are stored as links" expects the stub CDN url. On
+production, report #346's stored link expired on 23 Nov and returns 404 today (assumption 1).
 
 ### Questions touched
 Questions touched: none. "May this person see this task?" is not a row in docs/ARCHITECTURE.md. It is answered by
@@ -151,7 +153,8 @@ server from Discord's message id and APP_URL.
   route URLs, so one sentence in the docs.ts text points agents to discord_attachment.
 - Files in a merged post (issues.ts:105, the comment carries the jump link): left out. The jump link never expires and
   opens the files in Discord.
-- Track-emoji tasks: left out. They store file names only (to-task.ts:137). Only issues.ts passes attachmentLinks.
+- Track-emoji tasks: left out. They store file names only (to-task.ts:137), and the route answers 404 for them (step c):
+  `findTaskBySourceMessage` matches any `source.messageId` (tasks.ts:566-569).
 - Reports recorded before the deploy: left out, no migration. Their first link, the Discord jump link, still works.
 
 ### Facts
@@ -164,12 +167,11 @@ server from Discord's message id and APP_URL.
   (to-task.ts:140). Nothing comes from model text.
 
 ### Outside assumptions
-1. Discord CDN attachment links expire (signed `ex`/`is`/`hm` query). Probe before build, read-only: get_task on a
-   production bug-channel report with a file, and read its link's `ex=` value (hex unix time). Opening the link after
-   that time should fail. Not verified.
-2. The bot's message fetch returns freshly signed links. Probe before build: `discord_attachment {message_link: <jump
-   link of a report post older than its ex time>, index: 1}` returns base64. That tool does exactly fetchMessage then
-   fetch(a.url) (read.ts:322-335). It needs Om's Discord link.
+1. Discord CDN attachment links expire. Verified by the lead, 16 Dec (read-only): production report #346's stored link
+   has `ex=6b03d651` (2026-11-23 05:59 UTC) and `is=6b0284d1` (2026-11-22 05:59 UTC), so a link lives 24 hours; a HEAD
+   request on it on 16 Dec returns 404.
+2. The bot's message fetch returns freshly signed links: Discord's documented behaviour for signed attachment URLs. Not
+   probed (discord_attachment would pull the whole file); checked by Seen on production.
 3. The bot can still read history in the bug channel: the catch-up already relies on it (`fetchMessages`,
    issues.ts:220). Not checked on production.
 4. Next 16 route params are a Promise: verified in app/api/calendar/[file]/route.ts:16. The builder reads
@@ -182,7 +184,8 @@ a. lib/discord/to-task.ts:28-29, 152. `attachmentLinks?: boolean` becomes `attac
 b. lib/discord/issues.ts:126: `attachmentLinks: baseUrl`, which recordPost already has.
 c. lib/discord/read.ts, beside `attachment` (line 306). Export `cdnAllowed` (line 292). New
    `freshFileUrl(s: Scope, messageId: string, n: number): Promise<string | null>`:
-   - `findTaskBySourceMessage(s, messageId)` (tasks.ts:566). Null unless `source.kind === 'discord'`.
+   - `findTaskBySourceMessage(s, messageId)` (tasks.ts:566). Null unless `source.kind === 'discord' &&
+     source.tracked === 'issue'`.
    - `fetchMessage(source.channelId, messageId, budget(10_000))`. A DiscordError 403 or 404 gives null.
    - `a = attachments[n-1]`; return `cdnAllowed(a.url) ? a.url : null`.
    This reuses the lookup, the fetch and the host check; it copies nothing from `attachment`. No type or size limit: it
@@ -194,17 +197,26 @@ d. New app/api/discord/file/[message]/[n]/route.ts, shaped like app/api/notes/fi
    - `freshFileUrl({userId, orgId}, …)` null → 404
    - Discord timeout or 5xx → 502 "Discord did not answer; try again"
    - else `NextResponse.redirect(url, 302)` with `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`
-e. tests/e2e/leak-audit.mjs, near line 1743: an entry `route GET /api/discord/file/[message]/[n]` (ok and control both
-   404 on a made-up id; also a chat-key variant). The coverage check at leak-audit.mjs:373 fails without it.
+e. tests/e2e/leak-audit.mjs. The coverage check at leak-audit.mjs:373 fails without an entry, and the entry must test
+   access:
+   - In the buttons block (:471-479), keep `P.btnReply`'s message id as `P.btnMsg` (A's private project).
+   - Add to `msgs[GEN1]` (:571) a message with that id, content `''` (T reads #general, so no canary) and one attachment
+     shaped like `msgs[SEC1]`'s (the stub CDN url).
+   - Near line 1743, an entry `route GET /api/discord/file/[message]/[n]` with two probes on
+     `/api/discord/file/${P.btnMsg}/1`, both `aim: true, aimKeys: []`, `ok` and `controlOk` `r.status === 302`: one
+     signed in (`route('GET', …)`), one with the chat key alone (`call: ({ p }) => req('GET', url, { bearer: p.chat })`,
+     as the `/api/search` "chat key alone" probe). A's control gets 302; T, X, R and N get 404 (or 401 with no
+     credential).
 f. lib/mcp/docs.ts discord_attachment text (line 471): one sentence: "A report's files: give its Discord link
    (get_task) and the file's number; the task's file links open in the app only." Then `npm run check:words`.
-g. Docs:
+g. Docs and lists:
    - docs/HANDOVER.md section 6 "Bug channels" (line 329): "attachments as links" becomes links to
      `/api/discord/file/<message>/<n>`, which fetches the post again and redirects to a fresh Discord link (scope as the
-     task).
-   - docs/plans/bug-channel.md line 30: `<message>` instead of `<ref>`.
+     task, bug-channel reports only).
    - One What's new entry in lib/whats-new.ts ("Screenshot links on Discord reports open every time").
-   - No proxy.ts change. No lib/usage.ts pattern: counts go to `/api/(other)`.
+   - lib/usage.ts ROUTE_LIST (:15-16, "Add new routes here"): add
+     ``[`/api/discord/file/${S}/${S}`, '/api/discord/file/[message]/[n]']`` after the other `/api/discord` routes.
+   - No proxy.ts change.
    No unit test: nothing pure is added. The e2e covers it.
 
 Cut: proxying the bytes; file links in merged-post comments; migrating old reports' links; links for track-emoji tasks;
@@ -213,7 +225,9 @@ a sensitive-channel check (the intake has none either); refusing chat keys.
 ### Replay (tests/e2e/discord-v4.mjs: line 145 changes, and a "bug channel build 4" block right after it)
 1. Fails on dev, line 145 rewritten: `k1.links` has label `shot.png` with url matching
    `/\/api\/discord\/file\/${p1.id}\/1$/`.
-2. Make it "fresh": set `st.messages[BUG]` p1's `attachments[0].url` to `cdn('shot.png?ex=fresh')`.
+2. Make it "fresh": `p1.attachments[0].url = \`http://127.0.0.1:${process.env.E2E_DISCORD_PORT}/cdn/shot.png?ex=fresh\``.
+   p1 is the object in `st.messages[BUG]` (`put`, line 55; p1, line 104). `cdn` is declared later (line 672), so it is
+   not used here.
 3. Fails on dev (no route, 404): with the owner's Claude chat key (`mkKey({agent:'claude'})`),
    `fetch(route, {redirect:'manual'})` returns 302 with `location` equal to the fresh url. The same request from the
    signed-in `page.request` (maxRedirects 0) also returns 302.
@@ -224,25 +238,27 @@ a sensitive-channel check (the intake has none either); refusing chat keys.
 
 ### Seen on production
 After the deploy, post a screenshot in the bug channel and wait a day. Om opens the report in the app and clicks the
-file link: the image opens, and the address shows the Discord CDN with a new `ex=`. Read-only check with a Claude chat
-key: `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H "Authorization: Bearer <chat key>"
-<APP_URL>/api/discord/file/<messageId>/1` prints `302 https://cdn.discordapp.com/...`. Om can look.
+file link: the image opens, and the address shows the Discord CDN with a new `ex=` (this also checks assumption 2).
+Read-only check with a Claude chat key: `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H "Authorization:
+Bearer <chat key>" <APP_URL>/api/discord/file/<messageId>/1` prints `302 https://cdn.discordapp.com/...`. Om can look.
 
 ### Not checked
-Production APP_URL; reports #327-#350 and their links; whether Akash's scope sees the owner's bug-channel tasks (if
-not, he gets 404, the same as his task page); the CDN expiry and re-signing (assumptions 1-2); Next 16 route handler
-docs.
+Production APP_URL; reports #327-#350 and their links (only #346 was read); whether Akash's scope sees the owner's
+bug-channel tasks (if not, he gets 404, the same as his task page); re-signing on a fresh fetch (assumption 2); Next 16
+route handler docs.
 
 ## Build 5
 
-Plan by a thinker, 16 Dec. Plan review: pending.
+Plan v2 by a thinker, 16 Dec, from plan review 1. Plan review: pending.
 
 Summary: no new schedule. It runs inside the existing alerts cron (app/api/cron/alerts/route.ts, every 15 minutes,
 CRON_SECRET), in the "once for all organizations" block, next to `spawnDueOccurrences`. Rule: Blocked, a line already
-posted on Discord (`source.noted`), no open Need, and untouched for 7 days, using the existing `isUntouched` in
-lib/untouched.ts. `updatedAt` is moved by every comment path (people, agents, Discord); discord_reply is made to move it
-too. "Closed" means Dropped, not Done: nothing was fixed. One line under the post: "Closed #N: no answer for 7 days.
-Post again if it still happens."
+posted on Discord (`source.noted`), no open Need, waiting on no other task (`dependsOn` empty), and untouched for 7
+days, using the existing `isUntouched` in lib/untouched.ts. `updatedAt` is moved by every comment path (people, agents,
+Discord); discord_reply is made to move it too. "Closed" means Dropped, not Done: nothing was fixed. At most 5 close per
+run. The line, "Closed <#N link>: no news for 7 days. Post again if it still happens.", replaces the bot's Recorded
+reply (its buttons go) or, when there is none, is posted under the post. It says "no news", not "no answer": the
+reporter may have answered with a new post (see Entrances).
 
 ### Case
 New work, no incident. Om (15 Dec): "close a report after 7 days with no answer". Rule from the Orders: "Unclear: ask one
@@ -267,58 +283,77 @@ and no session, placement, alive, holdings, delivery or production answer is inv
   - an update with a note: tasks.ts:845-846
   - any edit of the task
   - discord_reply: not today (reply.ts sets `noted` with a raw updateOne and no `updatedAt`); step d adds it.
+- The reporter answers with a plain new post, not a Discord reply (the commonest answer): not a comment on the report.
+  The 10-minute merge skips a report that has a line (`'source.noted': { $ne: true }`, issues.ts:97) and works only
+  within 10 minutes (issues.ts:26, 99); a short answer is chat (issues.ts:111); a longer one becomes a new report.
+  Covered only when the session that holds Now applies the Orders' duplicate rule (a comment on the older task, which
+  restarts its clock). Otherwise the old report closes; the line says "no news", not "no answer", so it does not tell
+  the reporter they were silent.
 - How a report becomes eligible: set Blocked by an agent (update_task or apply_changes), or a person in the app. There
   is no Blocked button on Discord. Covered: the rule reads the status, not who set it.
 - Left out on purpose:
   - Blocked with no line on Discord (`noted` unset): nobody asked the reporter, so their silence is not "no answer".
   - Blocked with an open Need (`task.need`, kept by `syncTaskNeed`, needs.ts:184-190): it waits on a person ("P1 or a
     bug above Now needs Om").
+  - Blocked on another task (`dependsOn` not empty, lib/types.ts:87, lib/db.ts:44): any line sets `noted` ("Recorded
+    #N: looking into it"), so without this a report waiting on a fix would be dropped.
   - Archived tasks.
 - After the close:
   - A later Discord reply still becomes a comment and a lead message (issues.ts:149 has no status filter). No reopen,
     which the plan intro already cut.
   - `discordReports` drops it (unanswered.ts:8).
+  - The Recorded reply has no buttons any more, so no Undo (trash, buttons.ts:63-66) or Done (Dropped to Done,
+    buttons.ts:67-71) press can follow.
 
 ### Facts
-`status`, `archived`, `need` and `updatedAt` are written by the server: the `updatedAt` clock is the server's own time
-in addComment and updateTask. `source.kind`, `tracked` and `noted` are set by the server (to-task.ts:140,
-reply.ts:46/62/68). `now` is the server clock, or the cron's `at` in an e2e database only (lib/cron-at.ts). The Discord
-line is a fixed server string with the ref. `source.channelId` and `messageId` come from the task. `blockedReason` (model
-text) is not read.
+`status`, `archived`, `need`, `dependsOn` and `updatedAt` are written by the server: the `updatedAt` clock is the
+server's own time in addComment and updateTask; `dependsOn` holds task ids the server resolved (tasks.ts:619, 734).
+`source.kind`, `tracked`, `noted`, `replyId` and `replyChannelId` are set by the server (to-task.ts:140, reply.ts). `now`
+is the server clock, or the cron's `at` in an e2e database only (lib/cron-at.ts). The Discord line is a fixed server
+string with the ref. `source.channelId` and `messageId` come from the task. `blockedReason` (model text) is not read.
 
 ### Outside assumptions
 1. The alerts timer runs every 15 minutes on production. Docs only (hosting.md:14, HANDOVER.md:379). Verify read-only:
    `systemctl list-timers 'work-os*'` on the server.
-2. The bot may still reply under an old post. discord_reply already relies on this. If the post is gone, `postReply`
-   returns null: the task still closes, with no line.
-3. The route's 30 s `maxDuration` is not enforced on the self-hosted server (not checked). Runs are 15 minutes apart,
-   and each run closes at most 20.
+2. The bot may still edit its own Recorded reply, and reply under an old post. discord_reply and `settleDone` already
+   rely on this. If the edit fails, the task still closes, with no line. If the post is gone and the report has no
+   Recorded reply, `postReply` sends `fail_if_not_exists: false` (recorded.ts:53), so the line goes to the channel as a
+   plain message.
+3. The route's 30 s `maxDuration` (route.ts:20) is not enforced on the self-hosted server (not checked). Each run closes
+   at most 5 (about 5 s of Discord calls at the per-channel limit), inside 30 s and curl's `--max-time 60`
+   (deploy/cron-alerts.sh:8).
 
 ### Steps
-a. lib/discord/unanswered.ts (pure). Add `staleReports(list, now)`, which returns the refs where all hold:
+a. lib/discord/unanswered.ts (pure). Add `staleReports(list, now: Date)`, which returns the refs where all hold:
    - `status === 'Blocked'`
    - `source.kind === 'discord' && source.tracked === 'issue' && source.noted`
    - `!need`
-   - `isUntouched(updatedAt, now)`, imported from lib/untouched.ts (pure)
-   Widen `ReportTask` with `updatedAt` and `need`. This is the one rule; the query in step b only narrows.
-b. New lib/discord/stale.ts (server-only): `closeStaleReports(orgIds, { now, limit = 20 })` returns
-   `{ closed, errors }`. Per org in `new Set(orgIds)`:
+   - `!(dependsOn?.length)`
+   - `isUntouched(updatedAt, now.getTime())`, imported from lib/untouched.ts (pure; its `now` is a number,
+     untouched.ts:11)
+   Widen `ReportTask` with `updatedAt`, `need` and `dependsOn`. This is the one rule; the query in step b only narrows.
+b. lib/discord/buttons.ts, beside `doneText` (line 27): `closedText(ref, baseUrl)`, reusing `taskUrl`:
+   `Closed <#N link>: no news for 7 days. Post again if it still happens.` (`Closed #N: …` when baseUrl is empty). No
+   third copy of the `#N` link label.
+c. New lib/discord/stale.ts (server-only): `closeStaleReports(orgIds, { now = new Date(), baseUrl, limit = 5 })` returns
+   `{ closed, errors }`. A globalThis busy flag, as issues.ts:31-33: a run that finds it set returns
+   `{ closed: 0, errors: [] }`; cleared in `finally`. `limit` counts all organizations together. Per org in `new Set(orgIds)`, until `limit`:
    1. `orgWide(orgId).tasks.find({ 'source.tracked': 'issue', status: 'Blocked', archived: false })`, the way issues.ts
       reads with orgWide.
    2. Apply `staleReports`.
    3. For each ref, in the task owner's scope `{ userId: t.ownerId, orgId }`: re-read with `getTask` and skip unless
-      still Blocked. Then `updateTask(s, ref, { status: 'Dropped' }, { kind: 'system' }, { note: 'Closed: no answer on
-      Discord for 7 days.' })`. The Dropped path also closes any Needs (tasks.ts:686).
-   4. Then `postReply(source.channelId, source.messageId, "Closed <#N link>: no answer for 7 days. Post again if it still
-      happens.")`. Reuse recorded.ts:47 and the `mdLink` label as reply.ts:43 builds it; mentions are off there
-      already.
-c. app/api/cron/alerts/route.ts:49-53. In the same `if (!dry)` block, after `spawnDueOccurrences`:
-   `closeStaleReports(memberships.map(m => m.orgId), { now: at })`, push its errors, and add `closed` to the JSON answer
-   next to `copies` (line 72).
-d. lib/discord/reply.ts:68. Every posted line sets `updatedAt: new Date()` along with `source.noted` (one `$set`, run
+      `staleReports([fresh], now)` still lists it. Then `updateTask(s, ref, { status: 'Dropped' }, { kind: 'system' },
+      { note: 'Closed: no answer on Discord for 7 days.' })`. The Dropped path also closes any Needs (tasks.ts:686).
+   4. Then the line `closedText(ref, baseUrl)`: when `source.replyId` and `replyChannelId` exist,
+      `editReply(replyChannelId, replyId, text, [])`, as `settleDone` does (buttons.ts:92-100); only when there is none,
+      `postReply(source.channelId, source.messageId, text)` (recorded.ts:47). Mentions are off in both.
+d. app/api/cron/alerts/route.ts:49-53. In the same `if (!dry)` block, after `spawnDueOccurrences`:
+   `closeStaleReports(memberships.map(m => m.orgId), { now: at, baseUrl })`, push its errors, and add `closed` to the
+   JSON answer next to `copies` (line 72).
+e. lib/discord/reply.ts:68. Every posted line sets `updatedAt: new Date()` along with `source.noted` (one `$set`, run
    unconditionally). Also add it at lines 54 and 62. A question asked on a report that was already Blocked then
    restarts the clock.
-e. Texts and docs:
+f. Texts and docs:
    - lib/mcp/docs.ts discord_reply text: one sentence: "A Blocked report with no new comment for 7 days after your line
      is closed (Dropped) by Work OS." Then `npm run check:words`.
    - docs/HANDOVER.md section 6 "Bug channels" (line 329): one sentence on the close and its line.
@@ -329,7 +364,7 @@ e. Texts and docs:
      OS, not code).
 
 Unit tests, tests/discord-unanswered.test.mjs: `staleReports` cases. Listed: Blocked + noted + untouched 8 days. Not
-listed: 6 days; `noted` unset; `need` set; In Progress; tracked `emoji`; not Discord; Dropped.
+listed: 6 days; `noted` unset; `need` set; `dependsOn` not empty; In Progress; tracked `emoji`; not Discord; Dropped.
 
 Recommendation, closed = Dropped, not Done. Done would say it was fixed, and `settleDone` would edit the reply to
 "Done #N" (tasks.ts:915). Dropped also matches the Orders' duplicate rule. Recommendation, post one line rather than
@@ -337,8 +372,7 @@ none. The reporter was asked a question on Discord. Silence leaves it hanging, a
 report.
 
 Cut: a separate daily schedule (the 15-minute run is precise enough and testable); any new field (askedAt or
-closedAt); editing the Recorded reply's buttons on close (a Done or Undo press stays harmless); reopen on reply; a lead
-message on close; a dry-run preview; excluding reports that wait on another task (`dependencies`).
+closedAt); reopen on reply; a lead message on close; a dry-run preview.
 
 ### Replay (tests/e2e/discord-v4.mjs, a "bug channel build 5" block at the end of section 6, after line 767, so no other count moves)
 1. Set Blocked through `rk`:
@@ -350,25 +384,27 @@ message on close; a dry-run preview; excluding reports that wait on another task
 3. Relay a Discord reply on keep.u's post (`live(raw({ref: keep.u.source.messageId, content: 'still broken on
    iOS'}))`), then `cron()`. keep.u stays Blocked: a Discord comment counts.
 4. Back-date again, `rk` calls `comment` on keep.u, then `cron()`. Still Blocked: a comment from people or agents counts.
-5. Back-date again, `rk` calls `discord_reply` on keep.u, then `cron()`. Still Blocked: step d.
+5. Back-date again, `rk` calls `discord_reply` on keep.u, then `cron()`. Still Blocked: step e.
 6. Back-date again, then `cron()`. **Fails on dev:**
    - keep.u's status is `Dropped`.
    - Its last history row is by System with the note "Closed: no answer on Discord for 7 days."
-   - Exactly one new bot post under its post matches `/^Closed \[#\d+\]\(<[^>]*>\): no answer for 7 days/`.
+   - The last `st.edits` entry for `keep.u.source.replyId` matches
+     `/^Closed \[#\d+\]\(<[^>]*>\): no news for 7 days/` with `components` `[]`, and no new bot post under its post.
    - The answer has `closed >= 1`.
 7. Controls A, B and C are still Blocked.
-8. `cron()` again: no new bot post under keep.u's post, and `closed === 0`.
+8. `cron()` again: no new edit of keep.u's reply, no new bot post under its post, and `closed === 0`.
 
 ### Seen on production
-After the deploy, on the server (Om, SSH, read-only): `journalctl -u work-os-alerts --since "-1 day" | grep -o
-'"closed":[0-9]*'`. In the app, a closed report's history shows "System: Closed: no answer on Discord for 7 days" and the
-status Dropped. On Discord, the line sits under the post. Before merging: reports that are already Blocked, noted and
-untouched for 7+ days all close on the first run, each with a line. Om can check first with list_tasks {project: Work
-OS, status: Blocked} and get_task on each (read-only).
+After the deploy, in the app, a closed report's history shows "System: Closed: no answer on Discord for 7 days" and the
+status Dropped; this is the main thing to look at. On Discord, the bot's reply under the post reads "Closed #N: no news
+for 7 days…" with no buttons. On the server (Om, SSH, read-only): `journalctl -u work-os-alerts --since "-1 day" | grep
+-o '"closed":[0-9]*'`; it shows nothing for a run that answered 502 (`curl -fsS` prints no body then). Before merging:
+the lead's check, 16 Dec, `list_tasks {project: Work OS, status: Blocked}` on production returns 0, so the first run
+closes none in Work OS.
 
 ### Not checked
-The Orders' exact "Unclear" text in Work OS; which production reports are Blocked and noted today (a burst of closes at
-the first run); whether maxDuration applies on the self-hosted server; any production timer log.
+The Orders' exact "Unclear" text in Work OS; Blocked reports in other projects with a bug channel; whether maxDuration
+applies on the self-hosted server; any production timer log.
 
 ## Builds 4-5: plan review 1 (16 Dec)
 
