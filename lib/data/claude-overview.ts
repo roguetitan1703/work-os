@@ -116,7 +116,9 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
   const known = reportedIds.length ? await c.workerSessions.find({ _id: { $in: reportedIds }, deviceId: { $in: mine } }).toArray() : [];
   const wsById = new Map([...known, ...live, ...ended].map(s => [s._id, s]));
   // What each session's own Claude Code hook last reported (the owner's rows only, whole rows: `state()` reads the row key and agent too; keyed by Claude Code's session id): it beats guessing from transcript timing.
-  const hookRows = reportedIds.length ? await c.presence.find({ userId: scope.userId, ccSession: { $in: reportedIds } }).toArray() : [];
+  // Also those of the launcher's own live and ended records: a record the computer's list does not show is still asked of its hook row (section 2).
+  const hookIds = [...new Set([...reportedIds, ...live.map(s => s._id), ...ended.map(s => s._id)])];
+  const hookRows = hookIds.length ? await c.presence.find({ userId: scope.userId, ccSession: { $in: hookIds } }).toArray() : [];
   const hookOf = new Map<string, (typeof hookRows)[number]>();
   for (const r of hookRows) {
     const prev = r.ccSession ? hookOf.get(r.ccSession) : undefined;
@@ -228,7 +230,7 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
         // A dispatched run opens with its own key only (Resume), never with the person's in VS Code. A Claude desktop app session
         // lives in the app: opening it in VS Code as well would run one conversation in two places.
         canVscode: dev.online && !doc?.dispatched && it.origin !== 'desktop',
-        canStop: !!own?.projectId && (isLive || state === 'unknown' || unsure || listed.mayRun),
+        canStop: !!own?.projectId && (isLive || state === 'unknown' || unsure || mayRun),
         canResume: !!own?.projectId && linked && !isLive && state !== 'unknown' && !mayRun,
         canRemove: !!own?.projectId && !isLive && state !== 'unknown' && !mayRun,
       });
@@ -246,6 +248,10 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
     const folder = f ? lastSeg(f.name) : s.folderId || (s.repo ? lastSeg(s.repo) : 'new folder');
     const isLive = st === 'running' || st === 'starting';
     const linked = !!f && f.projectId === s.projectId;
+    // The session's own hook row says it may still run (a record that reads dead or stopped, a row still open): the owner's word (state(), as sessionMayRun asks it), so Resume and Remove wait and Stop stays.
+    const sHook = hookOf.get(s._id);
+    const sSt = sHook ? judged.get(sHook._id) : undefined;
+    const hookLive = !!sSt && sSt.state !== 'off';
     rows.push({
       key: `${s.deviceId}:${s._id}`,
       title: s.cloning && st === 'starting' ? `${folder} (cloning…)` : folder,
@@ -268,9 +274,9 @@ export async function claudeOverview(scope: DeviceScope, opts: { card?: boolean 
       ...(s.error ? { error: friendlyError(s.error) } : {}),
       ...(s.dispatched ? { dispatched: true as const } : {}),
       canVscode: false, // not in the computer's own list: it has no transcript to open
-      canStop: isLive || st === 'unknown',
-      canResume: linked && !isLive && st !== 'unknown',
-      canRemove: !isLive && st !== 'unknown',
+      canStop: isLive || st === 'unknown' || hookLive,
+      canResume: linked && !isLive && st !== 'unknown' && !hookLive,
+      canRemove: !isLive && st !== 'unknown' && !hookLive,
     });
   }
   rows.sort((a, b) => (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''));

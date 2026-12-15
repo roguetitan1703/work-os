@@ -10,6 +10,8 @@
 //   hidden tab needs none); hints that arrive while it is hidden wait until it is back in view.
 // - After a gap (stream lost or closed while hidden) listeners get one hint for everything ('*'): something may have
 //   changed meanwhile.
+// - The first hello of a page load does the same when the page on screen was rendered more than a second before: a hint sent
+//   while the stream was still opening is not lost.
 
 export type Hint = { t: string; s?: 1 };
 type Listener = (h: Hint) => void;
@@ -18,6 +20,7 @@ const HIDDEN_CLOSE_MS = 60_000;
 const MAX_BACKOFF_MS = 60_000;
 const GAP_MS = 3_000;
 const STOP_MS = 5_000;
+const RENDER_LAG_MS = 1_000;
 
 const listeners = new Set<Listener>();
 let es: EventSource | null = null;
@@ -29,6 +32,8 @@ let hiddenClose: ReturnType<typeof setTimeout> | undefined;
 let stopTimer: ReturnType<typeof setTimeout> | undefined;
 let held: Map<string, Hint> | null = null;
 let wired = false;
+let helloed = false;
+let renderedAt = 0; // when the server rendered the page on screen (the stamp the page carries)
 
 const visible = () => document.visibilityState === 'visible';
 
@@ -51,7 +56,9 @@ function open() {
     up = true;
     const missed = lostAt > 0 && Date.now() - lostAt > GAP_MS;
     lostAt = 0;
-    if (missed) emit({ t: '*' });
+    const first = !helloed;
+    helloed = true;
+    if (missed || (first && renderedAt > 0 && Date.now() - renderedAt > RENDER_LAG_MS)) emit({ t: '*' });
   });
   s.addEventListener('hint', e => {
     try {
@@ -105,8 +112,9 @@ function onVisibility() {
 }
 
 /** Listen for hints; opens the stream on first use and closes it a few seconds after the last listener leaves. */
-export function subscribe(f: Listener): () => void {
+export function subscribe(f: Listener, stamp?: number): () => void {
   listeners.add(f);
+  if (stamp && !helloed) renderedAt = stamp;
   clearTimeout(stopTimer);
   if (!wired) {
     wired = true;

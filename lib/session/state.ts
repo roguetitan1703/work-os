@@ -82,16 +82,22 @@ export async function state(org: string | Scope, rows: PresenceDoc[], o: { now?:
   // The record is named by the Claude Code id the session started on; after a /clear the row's id is a newer one, so each row's ids are all those its session record
   // (agentIdentities, lib/session/resolve.ts) holds. The death time is the record's diedAt (the first time it went dead or stopped; a later dead to stopped bump does
   // not move it), else its updatedAt (a record made before diedAt).
+  // Only a row the rule can apply to is looked up: not off already, no open poll, and the computer's list not saying the process runs.
+  const judgedRows = claimDaemon(all, rows, says, subs).map(({ row, daemon, subagents }) => {
+    const polling = pollOpen(orgId, rowKey(row), row.projectId, now);
+    return { row, daemon, subagents, polling, st: presenceState(row, { now, daemon, needs: needs.has(row._id), polling }) };
+  });
+  const maybeDead = judgedRows.filter(j => ccOf(j.row) && j.st.state !== 'off' && !j.polling && j.daemon !== 'running');
   const idsOf = new Map<string, string[]>(); // "user:machine:ccId" -> every Claude Code id of that session's record
   const wanted = new Map<string, { userId: string; machine: string; ids: Set<string> }>();
-  for (const r of rows) if (ccOf(r)) {
+  for (const { row: r } of maybeDead) {
     const g = wanted.get(`${r.userId}:${r.machine}`) ?? { userId: r.userId, machine: r.machine, ids: new Set<string>() };
     g.ids.add(ccOf(r)!);
     wanted.set(`${r.userId}:${r.machine}`, g);
   }
-  for (const g of wanted.values())
-    for (const rec of await identitiesOf({ orgId, userId: g.userId }, [...g.ids], g.machine)) for (const id of rec.ccSessions) if (g.ids.has(id)) idsOf.set(`${g.userId}:${g.machine}:${id}`, rec.ccSessions);
-  const ccs = [...new Set([...rows.flatMap(r => (ccOf(r) ? [ccOf(r)!] : [])), ...[...idsOf.values()].flat()])];
+  const found = await Promise.all([...wanted.values()].map(async g => ({ g, recs: await identitiesOf({ orgId, userId: g.userId }, [...g.ids], g.machine) })));
+  for (const { g, recs } of found) for (const rec of recs) for (const id of rec.ccSessions) if (g.ids.has(id)) idsOf.set(`${g.userId}:${g.machine}:${id}`, rec.ccSessions);
+  const ccs = [...new Set([...maybeDead.map(j => ccOf(j.row)!), ...[...idsOf.values()].flat()])];
   const recs = ccs.length ? await (await orgWide(orgId)).workerSessions.find({ _id: { $in: ccs }, state: { $in: ['dead', 'stopped'] } }, { projection: { ownerId: 1, deviceId: 1, updatedAt: 1, diedAt: 1 } }).toArray() : [];
   const ended = new Map(recs.map(r => [`${r.ownerId}:${r.deviceId}:${r._id}`, r.diedAt ?? r.updatedAt]));
   const endedOf = (row: PresenceDoc): Date | undefined => {
@@ -100,9 +106,8 @@ export async function state(org: string | Scope, rows: PresenceDoc[], o: { now?:
     const times = (idsOf.get(`${row.userId}:${row.machine}:${own}`) ?? [own]).flatMap(id => { const t = ended.get(`${row.userId}:${row.machine}:${id}`); return t ? [t] : []; });
     return times.length ? new Date(Math.max(...times.map(t => t.getTime()))) : undefined;
   };
-  for (const { row, daemon, subagents } of claimDaemon(all, rows, says, subs)) {
-    const polling = pollOpen(orgId, rowKey(row), row.projectId, now);
-    let st = presenceState(row, { now, daemon, needs: needs.has(row._id), polling });
+  for (const { row, daemon, subagents, polling, st: judgedSt } of judgedRows) {
+    let st = judgedSt;
     const endedAt = st.state !== 'off' && !polling && daemon !== 'running' ? endedOf(row) : undefined;
     if (endedAt && endedAt.getTime() > row.lastSeen.getTime()) {
       const newest = Math.max(row.lastSeen.getTime(), row.activity?.at.getTime() ?? 0, endedAt.getTime());
@@ -185,21 +190,24 @@ export async function liveRows(s: Scope, filter: Filter<PresenceDoc>, o: { now?:
  * off (a launcher record that went dead or stopped after the row's last word counts as off), or a computer's list (not older than LIST_DROP_MS) says its
  * process may run (listedMayRun, the same answer the Claude page's buttons use). Asked of the owner, so a server guard and the page's buttons agree.
  */
-export async function sessionMayRun(s: Scope, ccSessionId: string, o: { now?: number } = {}): Promise<boolean> {
+export async function sessionMayRun(s: Scope, ccSessionId: string, o: { now?: number; deviceId?: string } = {}): Promise<boolean> {
   const now = o.now ?? Date.now();
   const c = await scoped(s);
-  const rows = await c.presence.find({ userId: s.userId, ccSession: ccSessionId, lastSeen: { $gt: new Date(now - LOAD_HOURS * 3_600_000) } }).sort({ lastSeen: -1 }).limit(20).toArray();
+  // Every Claude Code id of the session's record (agentIdentities), as state() maps them: the hook rows after a /clear carry a newer id.
+  const ids = new Set([ccSessionId]);
+  if (o.deviceId) for (const rec of await identitiesOf(s, [ccSessionId], o.deviceId)) for (const id of rec.ccSessions) ids.add(id);
+  const rows = await c.presence.find({ userId: s.userId, ccSession: { $in: [...ids] }, lastSeen: { $gt: new Date(now - LOAD_HOURS * 3_600_000) } }).sort({ lastSeen: -1 }).limit(20).toArray();
   let hook: { offBy?: OffBy } | undefined; // the newest row's off, as the page reads it (one hook row)
   if (rows.length) {
     const sts = await state(s.orgId, rows, { now });
     if (rows.some(r => (sts.get(r._id)?.state ?? 'off') !== 'off')) return true;
     hook = { offBy: sts.get(rows[0]._id)?.offBy };
   }
-  const devs = await c.devices.find({ revokedAt: null, 'claudeSessions.items.sessionId': ccSessionId }, { projection: { claudeSessions: 1 } }).toArray();
+  const devs = await c.devices.find({ revokedAt: null, 'claudeSessions.items.sessionId': { $in: [...ids] } }, { projection: { claudeSessions: 1 } }).toArray();
   return devs.some(d => {
     const list = d.claudeSessions;
     if (!list || listDropped(list.at, now)) return false;
-    const it = list.items.find(i => i.sessionId === ccSessionId);
+    const it = list.items.find(i => ids.has(i.sessionId));
     return !!it && listedMayRun(listedStateOf(d._id, list, it, now), hook);
   });
 }

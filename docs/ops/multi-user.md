@@ -274,7 +274,7 @@ The cost: writes that bypass the door (raw `// scope-ok` lines, Better Auth's co
 **Pages.**
 - `components/live.ts` opens one stream per tab, and only while something on the page listens (today only the Claude page's `AutoRefresh`).
 - It closes the stream when the tab has been out of view for a minute. Hints that come while the tab is hidden wait until it is visible again.
-- It reconnects with backoff (1 s, doubling to 60 s, with jitter). After a gap it sends listeners one `*` hint, since something may have changed meanwhile.
+- It reconnects with backoff (1 s, doubling to 60 s, with jitter). After a gap it sends listeners one `*` hint, since something may have changed meanwhile. The first hello of a page load does the same when the page was rendered more than a second before (a hint sent while the stream was still opening is not lost).
 - `AutoRefresh` refreshes on a `claude` or `tasks` hint through the existing path (`router.refresh()`, skipped or delayed while a `write()` lands). It re-renders until the new page is on screen, the same workaround `write()` uses.
 - It polls every 30 s, and refreshes on focus, only while the stream is down (the old behaviour).
 - Other pages never polled and are unchanged; they could listen with one line (WORK-STATE Later).

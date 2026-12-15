@@ -304,8 +304,8 @@ export async function reportStatus(s: Scope, deviceId: string, body: unknown): P
       // diedAt: the first time the record goes dead or stopped (a live record: now; a dead to stopped bump keeps the time it had, its updatedAt for a record made before diedAt).
       if (was && state !== 'running') {
         const died = was.state === 'dead' || was.state === 'stopped' ? (was.diedAt ?? was.updatedAt) : now;
-        if (!was.diedAt || was.diedAt.getTime() !== died.getTime()) await c.workerSessions.updateOne({ _id: o.sessionId, deviceId }, { $set: { diedAt: died } });
-      } else if (was?.diedAt) await c.workerSessions.updateOne({ _id: o.sessionId, deviceId }, { $unset: { diedAt: '' } });
+        if (!was.diedAt || was.diedAt.getTime() !== died.getTime()) await c.workerSessions.updateOne({ _id: o.sessionId, deviceId, state }, { $set: { diedAt: died } }); // only while the record still has the state just written (a resume in between keeps its starting row clean)
+      } else if (was?.diedAt) await c.workerSessions.updateOne({ _id: o.sessionId, deviceId, state: 'running' }, { $unset: { diedAt: '' } });
       if (was && was.state !== state) shown = true;
     }
   });
@@ -332,7 +332,9 @@ function deviceView(deviceId: string, d: { activity?: unknown; claudeSessions?: 
 /** Did a report change what the page shows? Parts the report did not send count as unchanged. */
 function deviceViewChanged(deviceId: string, before: { activity?: unknown; claudeSessions?: unknown; worker?: unknown; reopen?: unknown }, set: Record<string, unknown>, nowMs: number): boolean {
   const after = { activity: set.activity ?? before.activity, claudeSessions: set.claudeSessions ?? before.claudeSessions, worker: set.worker ?? before.worker, reopen: 'reopen' in set ? set.reopen : before.reopen };
-  return deviceView(deviceId, before, nowMs) !== deviceView(deviceId, after, nowMs);
+  // The old list is judged at its own time (a word that changes with time alone, working to idle, is a change the page should show), the new one now.
+  const beforeAt = (before.claudeSessions as { at?: Date } | undefined)?.at?.getTime() ?? nowMs;
+  return deviceView(deviceId, before, beforeAt) !== deviceView(deviceId, after, nowMs);
 }
 
 // ── The person's side ───────────────────────────────────────────────────────────────
@@ -610,9 +612,10 @@ export async function resumeSession(scope: DeviceScope, projectId: string, sessi
   if (nowState === 'running') throw new InputError('That session is already running');
   if (nowState === 'starting') throw new InputError('That session is already starting; give it a moment');
   // A start or resume job still waiting for the worker (the record can read dead after 3 minutes without news, while its job is still open): a second job would start a second process.
-  if (await c.workerJobs.findOne({ sessionId, kind: { $in: ['start', 'resume'] }, doneAt: null }, { projection: { _id: 1 } })) throw new InputError('That session is already starting; give it a moment');
+  const openJob = await c.workerJobs.findOne({ sessionId, kind: { $in: ['start', 'resume'] }, doneAt: null }, { projection: { kind: 1 } });
+  if (openJob) throw new InputError(openJob.kind === 'resume' ? 'A resume for that session is still waiting for its computer' : 'That session is already starting; give it a moment');
   // The owner says whether it may still run (a live hook row, or the computer's list says it runs): a second process would fight the first.
-  if (await sessionMayRun(scope, sessionId)) throw new InputError('That session may still be running; stop it first, then resume it');
+  if (await sessionMayRun(scope, sessionId, { deviceId: s.deviceId })) throw new InputError('That session may still be running; stop it first, then resume it');
   // H15: a session the dispatcher started stays marked when the person resumes it (Reopen all included), so its hooks keep the refusals.
   const task = s.dispatched && s.taskId ? await c.tasks.findOne({ _id: s.taskId }, { projection: { ref: 1 } }) : null;
   // A dispatched session whose task is gone (trashed or deleted) has no ref and could get no run key: it is never resumed as an ordinary one.
