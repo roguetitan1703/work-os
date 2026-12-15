@@ -369,3 +369,51 @@ OS, status: Blocked} and get_task on each (read-only).
 ### Not checked
 The Orders' exact "Unclear" text in Work OS; which production reports are Blocked and noted today (a burst of closes at
 the first run); whether maxDuration applies on the self-hosted server; any production timer log.
+
+## Builds 4-5: plan review 1 (16 Dec)
+
+Plan review: change. No owned question answered outside its owner; the Replays fail on dev where they should.
+
+High
+1. Build 4 rests on unverified assumptions 1-2. Lead's probe, 16 Dec (read-only): production report #346's stored link
+   has `ex=6b03d651` (2026-11-23 05:59 UTC) and `is=6b0284d1` (2026-11-22 05:59 UTC), so a link lives 24 hours; a HEAD
+   request on it today returns 404. Assumption 1 holds. Assumption 2 (a fresh message fetch returns a newly signed link)
+   is Discord's documented behaviour for signed attachment URLs; not probed, because discord_attachment would pull the
+   whole file. It is checked by Seen on production.
+2. Build 5 misses the commonest answer: a plain new post, not a Discord reply. The merge skips a report with a line
+   (`'source.noted': { $ne: true }`, issues.ts:97) and only within 10 minutes (issues.ts:26, 99); a short answer is chat
+   (issues.ts:111); a longer one becomes a new report. Then the bot says "no answer" under a question that was answered.
+   Add this entrance (covered only when the Now holder applies the duplicate rule) and change the line to
+   "Closed <#N link>: no news for 7 days. Post again if it still happens." (step b.4, Summary, replay regex).
+
+Medium
+3. Any line sets `noted` ("Recorded #N: looking into it"), so a report Blocked on another task would be dropped. The
+   field is `dependsOn` (lib/types.ts:87, lib/db.ts:44), not `dependencies`. Take it out of Cut; add
+   `!(dependsOn?.length)` to `staleReports`, with a unit case.
+4. Reports already Blocked at ship time: lead's check, 16 Dec: `list_tasks {project: Work OS, status: Blocked}` on
+   production returns 0, so the first run closes none in Work OS. Limit: `limit = 5` in total per run (20 posts take
+   about 20 s under Discord's per-channel limit, inside `maxDuration = 30` and curl `--max-time 60`,
+   deploy/cron-alerts.sh:8). In Seen on production, the app's history row is the main thing to look at (`curl -fsS`
+   prints no body on a 502).
+5. Build 4's leak-audit entry tests nothing about access. Aim it at `P.btnReply`'s message id
+   (tests/e2e/leak-audit.mjs:471-479), add that message with one attachment to `msgs[GEN1]` (:571), expect A's control
+   302 and T, X, R and N 404, with and without a chat key.
+
+Low
+6. Two overlapping runs can close and post twice. On the re-read apply the full `staleReports([fresh], now)`; guard
+   `closeStaleReports` with a globalThis busy flag as issues.ts:31-33 does.
+7. `findTaskBySourceMessage` matches any `source.messageId` (tasks.ts:566-569), so the route would serve track-emoji
+   tasks' files too. Step c: null unless `source.kind === 'discord' && source.tracked === 'issue'`.
+8. lib/usage.ts:15-16 says "Add new routes here" and lists every /api route. Add
+   ``[`/api/discord/file/${S}/${S}`, '/api/discord/file/[message]/[n]']``; drop "No lib/usage.ts pattern".
+9. Build 5 assumption 2 is wrong: `postReply` sends `fail_if_not_exists: false` (recorded.ts); a gone post gets a plain
+   channel message, not null.
+10. "A Done or Undo press stays harmless" is false (reply.ts:48; buttons.ts:63-66: Undo trashes, Done turns Dropped into
+    Done). When `source.replyId` exists, edit the Recorded reply to the Closed line with no buttons
+    (`editReply(replyChannelId, replyId, text, [])`, as `settleDone` does); `postReply` only when there is none.
+11. Step b.4 makes a third copy of the `#N` link label (reply.ts:43, :60, buttons.ts:26-27). Add `closedText(ref,
+    baseUrl)` beside `doneText` in lib/discord/buttons.ts, reusing `taskUrl`.
+12. Build 4 Replay step 2 calls `cdn(...)`, a const declared later (discord-v4.mjs:672): ReferenceError. Set
+    `p1.attachments[0].url` to `` `http://127.0.0.1:${process.env.E2E_DISCORD_PORT}/cdn/shot.png?ex=fresh` `` (p1 is the
+    object in `st.messages`, :55, :104).
+13. `isUntouched(updatedAt, now: number)` (lib/untouched.ts:11): `staleReports` passes `now.getTime()`.
