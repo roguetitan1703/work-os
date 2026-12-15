@@ -453,3 +453,45 @@ Low
     `p1.attachments[0].url` to `` `http://127.0.0.1:${process.env.E2E_DISCORD_PORT}/cdn/shot.png?ex=fresh` `` (p1 is the
     object in `st.messages`, :55, :104).
 13. `isUntouched(updatedAt, now: number)` (lib/untouched.ts:11): `staleReports` passes `now.getTime()`.
+
+## Builds 4-5: plan review 2 (16 Dec)
+
+Plan review: change. Review-1 findings 3-13 resolved (checked at the cited lines); 1 and 2 half done. No owned question
+answered outside its owner. Second "change", so by the Working plan the case, both plans and both reviews go to Fable.
+
+High
+1. (build-time) Build 5's Replay cannot run where placed: by the end of section 6 the "Every post is an issue" switch is
+   off (discord-v4.mjs:357-361) and the browser closed (:365-366); `onChannelMessage` returns early (issues.ts:189), so
+   step 3's reply is dropped and Control C never recorded. Step 1 starts with
+   `rawDb.collection('projects').updateOne({_id: PID}, {$set: {'discordChannel.everyPost': true}})` (`projectOfChannel`
+   reads it per event, issues.ts:40-41). The relay answers 202 before the work (discord-v4.mjs:70; gateway work in
+   `after()`): steps 1 and 3 `waitFor` the new task / the comment count before `cron()`.
+2. Build 4 assumption 2 (a fresh fetch returns a working, newly signed link) can be probed read-only with
+   `discord_attachment {message_link: <#346's link>, index: 1}` (read.ts:322, 334); a base64 answer proves it and
+   assumption 3. Lead's call.
+
+Medium
+3. (build-time) Pure `lib/discord/unanswered.ts` importing `isUntouched` from `lib/untouched.ts` breaks the unit test
+   (node --test --experimental-strip-types, package.json:13, cannot resolve the extensionless import; `.ts` fails tsc).
+   Step a: `staleReports(list, isOld: (updatedAt) => boolean)`; stale.ts passes `u => isUntouched(u, now.getTime())`; the
+   unit test imports `isUntouched` from `../lib/untouched.ts` itself; step c.3 re-reads with `staleReports([fresh],
+   isOld)`.
+4. Missing entrance: a report Blocked on something other than the reporter (a vendor, a deploy, Om) with no Need and no
+   `dependsOn` is dropped with "no news" posted. No code: add it to Entrances as covered by the Orders; step f's Orders
+   line: "Blocked on anything but the reporter: link the task it waits on, or ask a Need; Work OS drops a Blocked report
+   after 7 days with no new comment."
+
+Low
+5. (build-time) History note still says "no answer": use "Closed: no news on Discord for 7 days." in step c.3, Replay
+   step 6 and Seen on production.
+6. (build-time) "When baseUrl is empty, the code keeps today's `a.url`" contradicts step a (`''` is falsy at
+   to-task.ts:152, so no links); the gateway always has an origin (route.ts:44). Delete the sentence. A host-less path is
+   no option (`normalizeUrl`, tasks.ts:260-265). Replace "Production APP_URL" in Not checked with a look at any
+   "Recorded #N" link the bot posted (same base URL, issues.ts:134-137).
+7. (build-time) Build 4 Replay step 7 must not move the shared `page` (`row` reused at discord-v4.mjs:197-198,
+   :358-361): put the check in the `pgT` block (:161-166).
+8. (build-time) Route: a DiscordError 429 (client.ts:153, 164), a network failure or `requireConfig` would answer 500.
+   Step d: "any other error → 502".
+9. Closing edits the Recorded reply, which in the Unclear path holds the question (reply.ts:49, :61), so the question
+   disappears; `settleDone` does the same for Done (buttons.ts:96). Accept; say so in "After the close".
+10. Cut Build 4 Replay step 6 (401s): passes on dev, proxy.ts:108-114 and leak-audit's N persona cover it.
