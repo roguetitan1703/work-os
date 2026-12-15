@@ -826,6 +826,12 @@ try {
   await waitFor(async () => (await nComments(keepU._id)) > cm1);
   await cron();
   check('stale close: a Discord reply to a later bot line is a comment and counts as news', (await nComments(keepU._id)) > cm1 && (await statusOf(keepU._id)) === 'Blocked', `comments ${cm1} -> ${await nComments(keepU._id)}`);
+  // 3c. "Every post is an issue" off: a reply is never recorded, so nothing is closed
+  await backdate([keepU._id]);
+  await rawDb.collection('projects').updateOne({ _id: PID }, { $set: { 'discordChannel.everyPost': false } });
+  const runOff = await cron();
+  await rawDb.collection('projects').updateOne({ _id: PID }, { $set: { 'discordChannel.everyPost': true } });
+  check('stale close: with the switch off a quiet report is not closed', (await statusOf(keepU._id)) === 'Blocked' && runOff.closed === 0, JSON.stringify(runOff));
   // 4. quiet for 7 days: closed
   await backdate([keepU._id]);
   const posts4 = st.posts.length;

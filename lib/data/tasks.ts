@@ -563,9 +563,9 @@ export async function createTask(
 export type TextAuthors = { title?: TextAuthor; description?: TextAuthor; blockedReason?: TextAuthor; tags?: TextAuthor; checklist?: (TextAuthor | undefined)[]; links?: (TextAuthor | undefined)[] };
 
 /** The task already created from this external message, if any. */
-export async function findTaskBySourceMessage(s: Scope, messageId: string): Promise<Task | null> {
+export async function findTaskBySourceMessage(s: Scope, messageId: string, tracked?: 'issue' | 'emoji'): Promise<Task | null> {
   const c = await scoped(s);
-  const d = await c.tasks.findOne({ 'source.messageId': messageId });
+  const d = await c.tasks.findOne({ 'source.messageId': messageId, ...(tracked ? { 'source.tracked': tracked } : {}) });
   return d ? toTask(d) : null;
 }
 
