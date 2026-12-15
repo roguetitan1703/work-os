@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 446. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 447. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -22,7 +22,7 @@ Copy of the Work OS state, version 446. WORK-STATE.md is a copy of the State, wr
 14. Fable's coding process, what is left after Groundwork: builder.md:21 says a fresh builder at 150K but the Working plan says 100K; no process index page; M6 (lib/rules.ts, check:rules) not built. Proposed: fix the line, one index page, then M6. Asked Om in chat 15 Dec. — waits on Om's answer (asked in chat 15 Dec)
 15. Prod is NOT on release 1 or 2: the box runs db193b7 (22 Nov). GitHub Actions has been locked over billing since 22 Nov (Server build runs fail in 7 s: account locked), so f80615a, 46f028b and c0e693c have no build; the 03:00 update said 'no build'. PC build of c0e693c (worker 20261215.085805 signed) uploaded to manual-builds 15 Dec, sha256 c93169f3; the box fetches it (200), 4.7 GB free; deploy/ diff is doc paths only. 03:00 IST 16 Dec deploys it. Om to fix GitHub billing for later releases. — waits on PC build and upload; Om fixes GitHub billing
 16. Bug (Om 15 Dec): continuing sessions don't rename themselves. Plan v2 docs/plans/session-title.md (reviewed). Slot B fast-forwarded to dev 66bf278 (the first builder's reset was refused by auto mode, nothing built); builder B building from plan v2, replays first. Then fresh diff review, merge, push dev; server ships before the signed worker. — waits on builder B, then diff review
-17. Production per project (Om 14-15 Dec, build yes): plan docs/plans/production-per-project.md written (live yes/no field, migration keeps every guard, mark_live from the person's typed words via hook hash, only a person sets Not live). Fresh plan review running; then builder A, diff review, merge. 4 choices asked of Om (owner-only Not live, migration all live, one branch, ARCHITECTURE row); built with the recommended answers unless he says otherwise.
+17. Production per project (Om 14-15 Dec, build yes): plan docs/plans/production-per-project.md written (live yes/no field, migration keeps every guard, mark_live from the person's typed words via hook hash, only a person sets Not live). Review 1: change; v2 being written; then review, builder A, diff review, merge. 4 choices asked of Om (owner-only Not live, migration all live, one branch, ARCHITECTURE row); built with the recommended answers unless he says otherwise. — waits on plan review
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -154,4 +154,4 @@ Copy of the Work OS state, version 446. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:45c7645eb92c36ed6fa7b45f3abcc641c96b8fb3 -->
+<!-- work-os-copy sha1:83a6d2f8e03437430b4a653b5bbcb1e2f15adce7 -->
