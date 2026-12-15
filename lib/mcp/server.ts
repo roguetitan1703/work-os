@@ -693,7 +693,7 @@ export async function startWorkBrief(ctx: BriefCtx, key: string, sid: string | u
     ...(await declutterData.briefField(s, project, state, ctx.caller.agent === 'claude-code')),
     inbox: inb.messages.length ? { unread: inb.unread, markedRead: !held, messages: inb.messages.map(m => messageData.messageOut(m, s.userId, names, { cut: 500, unread: inb.unreadIds.has(m._id) })) } : 'no messages',
     // Posts in the project's Discord channel that no session has answered there yet (source.noted): a notice reaches only sessions already open, so a later session reads them here. Not for a dispatched run, a subagent or a slot (as productionAsk).
-    ...(!(row.dispatched ?? dispatched) && !row.parent && !row.slot ? (() => { const u = unansweredReports(open); return u ? { discordReports: { ...u, say: 'Posts in the project\u2019s Discord channel that no session has answered there yet. Read each (get_task), then post one line with discord_reply {task, text}.' } } : {}; })() : {}),
+    ...(!(row.dispatched ?? dispatched) && !row.parent && !row.slot ? (() => { const u = unansweredReports(open); return u ? { discordReports: { ...u, say: 'Posts in the project\u2019s Discord channel with no line there yet. The session that holds Now answers: get_task, then one line with discord_reply {task, text}. Any other session tells its person.' } } : {}; })() : {}),
     openTasks: { total: open.length, tasks: open.slice(0, 25).map(t => briefTask(t, pn, { baseUrl: ctx.baseUrl, who })), ...(open.length > 25 ? { more: `${open.length - 25} more: list_tasks project:"${project.name}"` } : {}) },
     alsoHere: others.length ? others : 'nobody else in the last 30 minutes',
     stateVersion: state?.version ?? 0,
