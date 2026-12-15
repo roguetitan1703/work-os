@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 485. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 486. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -14,7 +14,7 @@ Copy of the Work OS state, version 485. WORK-STATE.md is a copy of the State, wr
 6. Method trial (Om, 21 Nov): lead plan + Sonnet build vs Opus builder. Tag each piece of work with its method; on 23 Nov compare usage (usage page) and review findings/rework, report to Om.
 7. Session identity: one Claude session got three Work OS identities (Grant Leads, 20-21 Nov): an unfiled start (subfolder/parent cwd) then refile minted new ids; old rows never end and show Working. No-sid fix: plan v2 d9f2c3aef8 got 'change' (review 198eaed5c2: replay checks 2-4 need fixing, injection hits foreign tools); P1 passed on desktop; thinker writing v3; replay 89f040c fails on dev; then slot B build, review, release, prod cleanup. M0-M6 migration after it. — waits on Fable review + slot A build
 8. Old personal inbox removed, merged to dev (builder B 84f0ea9 + review fixes 9e05306; leak-audit 283/0, flow-ms1/4/5/6, messages-to-sessions, flow-pickup pass). After the next deploy the lead runs scripts/close-inbox-leftovers.mjs on prod (2 rows, Akash)., toUser read paths, 2 leftover messages for Akash): bug, the 20 Nov no-inbox change left them. Plan c347dde4a0, building in slot B; leftover script runs on prod after deploy. — waits on builder B, then review
-9. Bug channel process (Om 22 Nov): design v1 note b6c6455ea7, page https://claude.ai/artifact/1Abk9enmNHPpSrGriD3imd. Review 16 Dec: simplified to 5 builds (docs/plans/bug-channel.md); builds 1-2 merged and pushed (dev 00d918d; discord-v4 170/0, leak-audit 283). Build 3: Orders v14 written, texts merged and pushed (dev 561d5be). Builds 4-5 plan review 1: change (13 findings, dev 2fe0150; links expire in 24 h, 0 Blocked on prod); plan v2 committed (dev d04438f); plan review 2 running. — waits on Om: the 6 choices on the page
+9. Bug channel process (Om 22 Nov): design v1 note b6c6455ea7, page https://claude.ai/artifact/1Abk9enmNHPpSrGriD3imd. Review 16 Dec: simplified to 5 builds (docs/plans/bug-channel.md); builds 1-2 merged and pushed (dev 00d918d; discord-v4 170/0, leak-audit 283). Build 3: Orders v14 written, texts merged and pushed (dev 561d5be). Builds 4-5 plan review 1: change (13 findings, dev 2fe0150; links expire in 24 h, 0 Blocked on prod); review 2: change (00f8ff4); Fable writes v3. — waits on Om: the 6 choices on the page
 10. Fable's migration (audit 5e073d193f), step 1 = M0 three fixes + M1 (builder-b no-sid work rebased) with the 7 projectOnDevice checks routed through the Placement owner, not a new helper; resolveTo ignores ended rows. Thinker writing the plan; then fresh review, replay, build, diff review, merge. — waits on thinker writing migration step 1 plan
 11. Discord settings fix (Om 22 Nov), build 1: plan v2 a27b406dc5, review f61e77b4eb (change: 2 Medium replay steps, 7 Low, all plan text). Held: Om put the migration first; then a fresh thinker writes v3 from the review. — waits on migration + enforcement first (Om 22 Nov)
 12. Check about a week after Groundwork is released: did each fix hold on production (the cases: /clear, idle over 1 h, typed names, dead holders, lost messages, notes cut at <), and did every session follow the new rules (proof records on every dev commit, no stash, no edits to .claude.json, reports as pages). Lead writes the result as an artifact for Om. — waits on Groundwork release (paused by Om, 22 Nov)
@@ -157,7 +157,8 @@ Copy of the Work OS state, version 485. WORK-STATE.md is a copy of the State, wr
 - The Lanes check in worker/hook-post-tool.mjs:49-54 compares projects by name, not id; a rename or two same-named projects (private + org) can confuse it (found 15 Dec by the production plan).
 - Bug channel, from build 1 review: the hook start route passes no slot/parent, so a builder whose SessionStart fires before its MCP start_work {slot} may see discordReports and productionAsk; fix both in one place if it shows up.
 - Bug channel build 2 review L5 not done (not in the fix brief); the reply claim race (two discord_reply at once) has no test.
+- A subagent's discord_attachment call is refused in auto mode: a hook blanks its session argument after the review (16 Dec probe). Check the Work OS hook's session rewrite for subagent MCP calls.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:bd9a1344121d2fe8df174ca5d076b2742bc711a4 -->
+<!-- work-os-copy sha1:7724c350e49be75152aff3bdf2788d0ab1dd6c02 -->
