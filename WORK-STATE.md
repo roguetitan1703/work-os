@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 463. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 464. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -21,7 +21,7 @@ Copy of the Work OS state, version 463. WORK-STATE.md is a copy of the State, wr
 13. Groundwork release 2 pushed (master c0e693c on origin and delpat, npm run check passed; deploys 03:00 IST 16 Dec). After deploy: confirm it is live, then the one prod backfill run (scripts/backfill-device-names.mjs, docs/ops/hosting.md S6) on Om's yes; PCs without a worker git pull + hooks install; check on prod /clear, idle over 1 h, sender notes, Resume guard. — waits on 03:00 IST deploy, then Om's yes for the backfill run
 14. Fable's coding process, what is left after Groundwork: builder.md:21 says a fresh builder at 150K but the Working plan says 100K; no process index page; M6 (lib/rules.ts, check:rules) not built. Proposed: fix the line, one index page, then M6. Asked Om in chat 15 Dec. — waits on Om's answer (asked in chat 15 Dec)
 15. Prod is NOT on release 1 or 2: the box runs db193b7 (22 Nov). GitHub Actions has been locked over billing since 22 Nov (Server build runs fail in 7 s: account locked), so f80615a, 46f028b and c0e693c have no build; the 03:00 update said 'no build'. PC build of c0e693c (worker 20261215.085805 signed) uploaded to manual-builds 15 Dec, sha256 c93169f3; the box fetches it (200), 4.7 GB free; deploy/ diff is doc paths only. 03:00 IST 16 Dec deploys it. Om to fix GitHub billing for later releases. — waits on PC build and upload; Om fixes GitHub billing
-16. Production per project (Om 14-15 Dec, build yes): plan docs/plans/production-per-project.md written (live yes/no field, migration keeps every guard, mark_live from the person's typed words via hook hash, only a person sets Not live). v5 written (part 1 server+app 21 files, part 2 sessions 28); review 5 running, diff review, merge. 4 choices asked of Om (owner-only Not live, migration all live, one branch, ARCHITECTURE row); built with the recommended answers unless he says otherwise. — waits on plan review
+16. Production per project (Om 14-15 Dec, build yes): plan docs/plans/production-per-project.md written (live yes/no field, migration keeps every guard, mark_live from the person's typed words via hook hash, only a person sets Not live). v5 written (part 1 server+app 21 files, part 2 sessions 28); v6 (text fixes) next, diff review, merge. 4 choices asked of Om (owner-only Not live, migration all live, one branch, ARCHITECTURE row); built with the recommended answers unless he says otherwise. — waits on plan review
 17. Session-title fix (Om 15 Dec, continuing sessions don't rename themselves) merged to dev 4bee5ee and pushed (dev a2d5700, pre-push check passed, check:owners ok) after 4 review rounds (npm run check ok; flow-pickup 70, hook-identity 22, flow-hooks 28, sessions-state 37, leak-audit 283; worker 586). Ships in release 3: server first, then the signed worker. After it is live: check one desktop session's title; /clear retry assumption not verified. — waits on release 3 (Om's yes)
 
 ## Later
@@ -158,4 +158,4 @@ Copy of the Work OS state, version 463. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:49fbf2a0be20bd27e6360ee3b8ce0149fbc1a340 -->
+<!-- work-os-copy sha1:2d7c7eed25e514aac9b573b29e1c2b62ad36ce5b -->
