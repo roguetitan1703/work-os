@@ -154,6 +154,7 @@ transaction), B1 (a hook deny list), C (no cloud work: #267 and #268 are their o
   request that is still pending (a `stop` job exists for the session) counts the same, even when presence shows the end first.
 - **A dispatched session's label and mark cannot be overwritten:** its own `start_work` keeps `<Project> · worker · #ref` (the session
   token row says it is dispatched). The reconciler reads presence for the giver's own rows only.
+- **A /clear does not end the run (Groundwork S10).** The run's session id is the Claude Code id it started on (cc1); after a /clear the same session record holds a new one (cc2) in `ccSessions`. `reconcileDispatched` finds the record by `ccSessions` (`identityOf`), takes its current rows (`currentRows`) on its placement (`placementOf`) and asks `state()` (`sessionStateOf`); the run is over only when that state is off by `end` (the session ended itself), or when the computer is silent for 15 minutes and the session is off too. It never reads one old row's `endedAt` any more: a /clear closes the cc1 row, which used to put the run back in the queue while the session lived on.
 - **The cap is airtight (A1).** `claimFor` makes the cap count and the claim one transaction that first writes the person's lock document
   (`counters` {_id: `dispatch:<org>:<user>`}, the Needs counter pattern): concurrent polls conflict, one retries, counts the running claims again
   and sees the first claim. The `claimedAt` rank is gone. There is no stored count, so nothing drifts when a claim ends by any of its eight
