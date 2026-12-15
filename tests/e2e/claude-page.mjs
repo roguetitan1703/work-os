@@ -181,6 +181,28 @@ async function suite(vp) {
   await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
   check(T('hook says off while the worker list still shows it running: off, under Finished today'), (await p.locator(`[data-session-row="${D1}:${CC}"]`).getAttribute('data-state')) === 'off' && (await p.locator(`[data-section="finished"] [data-session-row="${D1}:${CC}"]`).count()) === 1);
   await db.collection('presence').deleteOne({ _id: HOOKROW });
+  // S8 review: a quiet linked session Work OS started, not running per the list. Current list: off, Resume offered. List 10 minutes old (no stream): the
+  // process may still run, so the row keeps Stop and offers no Resume or Remove (a second process).
+  const staleItem = [{ sessionId: sRun, folder: 'alpha', title: 'Quiet one', lastActiveAt: new Date(Date.now() - 40 * 60_000), subagentsActive: 0, startedByWorkOs: true, running: false }];
+  const stopSheet = async () => {
+    await click(p.locator(`[data-session-row="${D1}:${sRun}"] button`).first());
+    const sheet = p.locator(`[data-session-sheet="${D1}:${sRun}"]`);
+    await sheet.waitFor({ timeout: 6000 });
+    const r = { stop: await sheet.locator('[data-sheet-action="stop"]').count(), remove: await sheet.locator('[data-sheet-action="remove"]').count() };
+    if (phone) await click(p.getByRole('dialog').locator('button[aria-label="Close"]').first());
+    else await p.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {});
+    return r;
+  };
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(), items: staleItem } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  const curRow = p.locator(`[data-session-row="${D1}:${sRun}"]`);
+  check(T('current list says it does not run: Resume is offered'), (await curRow.locator('[data-session-action="resume"]').count()) === 1, await curRow.innerText().catch(() => 'no row'));
+  await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem } } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  check(T('stale list: no Resume on the quiet linked session'), (await curRow.count()) === 1 && (await curRow.locator('[data-session-action="resume"]').count()) === 0, await curRow.innerText().catch(() => 'no row'));
+  const ss = await stopSheet();
+  check(T('stale list: its sheet keeps Stop and has no Remove'), ss.stop === 1 && ss.remove === 0, JSON.stringify(ss));
   await db.collection('devices').updateOne({ _id: D1 }, { $unset: { claudeSessions: '' } });
 
   // ── Set up (step 1 must be done for the PC step to open: Claude was used through MCP above; make it certain) ──

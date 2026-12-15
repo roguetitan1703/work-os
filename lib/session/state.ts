@@ -81,6 +81,9 @@ export async function state(org: string | Scope, rows: PresenceDoc[], o: { now?:
   return out;
 }
 
+// A session a computer lists with no hook row is judged by listedState (the pure rule lives with the others in lib/data/presence-state.ts, so tests can load it).
+export { listedState, LISTED_WORKING_MS, type ListedWord } from '../data/presence-state';
+
 /** A row last seen before this may be gone (the 30 minute window lives here only): a query prefilter for the sweep; state() says who is gone. */
 export const goneCutoff = (now: number): Date => new Date(now - GONE_MIN * 60_000);
 

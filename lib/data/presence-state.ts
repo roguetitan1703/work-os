@@ -191,3 +191,33 @@ export function lastActive(row: ActiveRow): Date {
 export function isQuiet(state: PresenceState, row: ActiveRow, now: number): boolean {
   return (state === 'idle' || state === 'on') && now - lastActive(row).getTime() > QUIET_MIN * 60_000;
 }
+
+/** A session a computer lists but no hook row reports on (a `claude -p` run, an Agent SDK run, a PC whose worker runs without hooks) reads Working while its process runs and it was active under this long ago. */
+export const LISTED_WORKING_MS = 2 * 60_000;
+
+/** The word for a listed session with no hook row. */
+export type ListedWord = 'working' | 'idle' | 'quiet' | 'off';
+
+/**
+ * The state of a session that a computer's list shows and no hook row reports on (re-exported by lib/session/state.ts, the owner). `it` is the list
+ * item: `daemon` (running, stopped, or unknown when the computer has no word), `lastActiveAt` (the transcript's last write) and `subagents`.
+ * The list's own age decides whether its word counts (listCurrent). Working only while the list is current, the process runs, and it was active under
+ * LISTED_WORKING_MS ago (or its subagents run); otherwise the rules of presenceState apply to a row with no events: off when stopped, idle while
+ * alive, quiet after 2 hours, off after 30 silent minutes.
+ */
+export function listedState(it: { daemon: DaemonSays; lastActiveAt: Date; subagents: number }, o: { now: number; listAt: Date; connected?: boolean }): ListedWord {
+  const daemon: DaemonSays = listCurrent(o.listAt, !!o.connected, o.now) ? it.daemon : 'unknown';
+  const row = { lastSeen: it.lastActiveAt, unlinked: true };
+  const st = presenceState(row, { now: o.now, daemon }).state;
+  if (st === 'off') return 'off';
+  if (daemon === 'running' && (it.subagents > 0 || o.now - it.lastActiveAt.getTime() < LISTED_WORKING_MS)) return 'working';
+  return isQuiet(st, row, o.now) ? 'quiet' : 'idle';
+}
+
+/** The word of a judged session on the pages (Claude page, Sessions, Today): state()'s word, with quiet for an idle one nothing happened in for 2 hours; a session whose subagents run reads as working, as on the roster. */
+export function wordOf(row: ActiveRow, st: { state: PresenceState; subagents: number }, now: number): 'working' | 'waiting' | 'idle' | 'quiet' | 'off' {
+  if (st.state === 'off') return 'off';
+  if (st.state === 'waiting') return 'waiting';
+  if (st.state === 'working' || st.subagents > 0) return 'working';
+  return isQuiet(st.state, row, now) ? 'quiet' : 'idle';
+}

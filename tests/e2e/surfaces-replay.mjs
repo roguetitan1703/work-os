@@ -3,9 +3,11 @@
 // page, Today's "Projects now" and its Claude card, and the Now line of the project header.
 //   R5a  One session: its last wait poll 57 minutes ago (lastSeen), its last event idle 90 minutes ago, its process running. The roster says
 //        idle (it carries the worker's evidence); Today's "Projects now" passed none and said off. A check at 20 minutes would pass on dev.
-//   R5b  The header: a session that holds Now and is gone says "gone" in the project header while its Sessions row says "Off · last active
+//   R5a-header  The header: a session that holds Now and is gone says "off · Now is free to take" in the project header while its Sessions row says "Off · last active
 //        14 seconds ago". After S8 both say the same word. The row's last-active time comes from the computer's own list (the process
 //        stopped 14 seconds ago), which is why the two disagreed.
+//   Review (15 Dec): a session the computer lists with no hook row (a `claude -p` run) and a transcript written seconds ago reads Working on the
+//        Claude page and counts in "N working"; on 1d5a0aa it read idle.
 // Seed profile: none. Browser: 1280 wide.
 import { randomUUID } from 'node:crypto';
 import { B, ME, MCP, check, finish, launch, fillLogin, rawDb } from './lib.mjs';
@@ -44,9 +46,12 @@ const mk = (P, sid, label, o) => {
 await rawDb.collection('presence').insertMany([
   // R5a: last wait poll 57 minutes ago, idle 90 minutes ago (under the 2 hours of Quiet), its process running.
   mk(P1, 'surf-idle', 'SF idle', { lastSeen: ago(57), activity: { state: 'idle', at: ago(90) }, running: true, listActive: ago(90) }),
-  // R5b: holds Now; quiet for 3 hours; the computer lists its process as stopped 15 seconds ago.
+  // R5a-header: holds Now; quiet for 3 hours; the computer lists its process as stopped 15 seconds ago.
   mk(P2, 'surf-holder', 'SF holder', { lastSeen: ago(180), activity: { state: 'idle', at: ago(180) }, running: false, listActive: ago(0.25) }),
 ]);
+// Review: listed by the computer, no hook row, process running, transcript written 20 seconds ago.
+const listedId = randomUUID();
+items.push({ sessionId: listedId, folder: 'surf-p', title: 'SF listed', lastActiveAt: ago(0.33), subagentsActive: 0, startedByWorkOs: false, running: true });
 await rawDb.collection('devices').updateOne({ _id: devId }, { $set: { claudeSessions: { at: new Date(), items } } });
 await rawDb.collection('states').updateOne({ _id: P2.pid }, { $set: { 'now.hold': { key: `${ME.userId}:surf-holder`, label: 'SF holder', at: ago(200) } } });
 
@@ -83,7 +88,7 @@ try {
   check('R5a: Sessions, Claude and Today say one word (Sessions, Claude, the Claude card, Projects now)', new Set(words).size === 1, JSON.stringify(words));
   check('R5a: Projects now counts the session ("1 session")', counted && /1 session/.test(await projectRow.locator('[data-project-sessions]').innerText()), String(counted));
 
-  // ── R5b: the project header and the Sessions row of the Now holder.
+  // ── R5a-header: the project header and the Sessions row of the Now holder.
   const holderId = rid('surf-holder', P2);
   await p.goto(B + `/projects/${P2.pid}`);
   await p.locator('[data-now-holder]').first().waitFor();
@@ -93,13 +98,19 @@ try {
   const rowText = await row.innerText();
   // "SF holder, off" (hold lapsed) or "held by SF holder (idle)" (in force): the word is after the comma, or in the parentheses.
   const headerWord = (/,\s*([a-z ]+)$/i.exec(header)?.[1] ?? /\(([a-z ]+)\)$/i.exec(header)?.[1] ?? '').trim().toLowerCase();
-  check('R5b: setup: the header names the holder and its row says last active seconds ago', /SF holder/.test(header) && /last active \d+ seconds? ago/.test(rowText), `${header} | ${rowText.replace(/\s+/g, ' ').slice(0, 160)}`);
-  check('R5b: the Sessions row says off', rowBadge === 'off', rowBadge);
-  check('R5b: the project header and the Sessions row say the same word', headerWord === rowBadge, `header "${header}" (word "${headerWord}") vs row "${rowBadge}"`);
+  check('R5a-header: setup: the header names the holder and its row says last active seconds ago', /SF holder/.test(header) && /last active \d+ seconds? ago/.test(rowText), `${header} | ${rowText.replace(/\s+/g, ' ').slice(0, 160)}`);
+  check('R5a-header: the header says "Now is free to take" in its own span', (await p.locator('[data-now-free]').count()) === 1 && /Now is free to take/.test(await p.locator('[data-now-free]').first().innerText()), header);
+  check('R5a-header: the Sessions row says off', rowBadge === 'off', rowBadge);
+  check('R5a-header: the project header and the Sessions row say the same word', headerWord === rowBadge, `header "${header}" (word "${headerWord}") vs row "${rowBadge}"`);
   await p.goto(B + '/claude');
   await p.waitForSelector('[data-section="sessions"]');
   const claudeHolder = await p.locator(`[data-worker="${holderId}"]`).first().getAttribute('data-state');
-  check('R5b: the Claude page says off for it too', claudeHolder === 'off', String(claudeHolder));
+  check('R5a-header: the Claude page says off for it too', claudeHolder === 'off', String(claudeHolder));
+  // Review: a listed session with no hook row and a fresh transcript is Working, and counts in "N working".
+  const listedWord = await p.locator(`[data-section="sessions"] [data-session-row="${devId}:${listedId}"]`).first().getAttribute('data-state');
+  const label = await p.locator('[data-section="sessions"]').first().innerText();
+  check('listed no-hook session with a fresh transcript reads Working on the Claude page', listedWord === 'working', String(listedWord));
+  check('the Sessions count says "1 working"', /Sessions\s*·\s*1 working/.test(label.replace(/\s+/g, ' ')), label.replace(/\s+/g, ' ').slice(0, 80));
   check('no script errors', errs.length === 0, errs.join(' | '));
   await ctx.close();
 } finally {
