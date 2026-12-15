@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 452. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 453. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -21,7 +21,7 @@ Copy of the Work OS state, version 452. WORK-STATE.md is a copy of the State, wr
 13. Groundwork release 2 pushed (master c0e693c on origin and delpat, npm run check passed; deploys 03:00 IST 16 Dec). After deploy: confirm it is live, then the one prod backfill run (scripts/backfill-device-names.mjs, docs/ops/hosting.md S6) on Om's yes; PCs without a worker git pull + hooks install; check on prod /clear, idle over 1 h, sender notes, Resume guard. — waits on 03:00 IST deploy, then Om's yes for the backfill run
 14. Fable's coding process, what is left after Groundwork: builder.md:21 says a fresh builder at 150K but the Working plan says 100K; no process index page; M6 (lib/rules.ts, check:rules) not built. Proposed: fix the line, one index page, then M6. Asked Om in chat 15 Dec. — waits on Om's answer (asked in chat 15 Dec)
 15. Prod is NOT on release 1 or 2: the box runs db193b7 (22 Nov). GitHub Actions has been locked over billing since 22 Nov (Server build runs fail in 7 s: account locked), so f80615a, 46f028b and c0e693c have no build; the 03:00 update said 'no build'. PC build of c0e693c (worker 20261215.085805 signed) uploaded to manual-builds 15 Dec, sha256 c93169f3; the box fetches it (200), 4.7 GB free; deploy/ diff is doc paths only. 03:00 IST 16 Dec deploys it. Om to fix GitHub billing for later releases. — waits on PC build and upload; Om fixes GitHub billing
-16. Bug (Om 15 Dec): continuing sessions don't rename themselves. Plan v2 docs/plans/session-title.md (reviewed). Slot B fast-forwarded to dev 66bf278 (the first builder's reset was refused by auto mode, nothing built); built d756cc4 on builder-b (npm run check ok; flow-pickup 65, hook-identity 22, sessions-state 37, flow-hooks 28, leak-audit 283). Review 1: change; fixed in 2c105b4 (check ok, flow-pickup 70); re-review running; then, merge, push dev; server ships before the signed worker. — waits on builder B, then diff review
+16. Bug (Om 15 Dec): continuing sessions don't rename themselves. Plan v2 docs/plans/session-title.md (reviewed). Slot B fast-forwarded to dev 66bf278 (the first builder's reset was refused by auto mode, nothing built); built d756cc4 on builder-b (npm run check ok; flow-pickup 65, hook-identity 22, sessions-state 37, flow-hooks 28, leak-audit 283). Review 1: change; fixed in 2c105b4 (check ok, flow-pickup 70); review 2: change, fixing; then, merge, push dev; server ships before the signed worker. — waits on builder B, then diff review
 17. Production per project (Om 14-15 Dec, build yes): plan docs/plans/production-per-project.md written (live yes/no field, migration keeps every guard, mark_live from the person's typed words via hook hash, only a person sets Not live). v2 review: change (rollback/roll-forward, members, leak-audit); v3 being written, diff review, merge. 4 choices asked of Om (owner-only Not live, migration all live, one branch, ARCHITECTURE row); built with the recommended answers unless he says otherwise. — waits on plan review
 
 ## Later
@@ -154,4 +154,4 @@ Copy of the Work OS state, version 452. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:e33f9adbdebdae7d0fa7f1fb63602886cc7998c3 -->
+<!-- work-os-copy sha1:c2aa80faa4c6aeec3343bc69bb9fbb9b650b2969 -->
