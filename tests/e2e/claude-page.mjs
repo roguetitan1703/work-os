@@ -331,7 +331,7 @@ async function suite(vp) {
     let sg = null;
     if ((await goneRow.count()) === 1) {
       await click(goneRow.locator('button').first());
-      const gsh = p.locator(`[data-session-sheet="${D1}:${sGone}"]`);
+      const gsh = p.locator('[data-session-sheet]'); // the one open sheet (its id is the row's own)
       await gsh.waitFor({ timeout: 6000 }).catch(() => {});
       await p.waitForTimeout(600);
       sg = { stop: await gsh.locator('[data-sheet-action="stop"]').count(), remove: await gsh.locator('[data-sheet-action="remove"]').count(), resume: await gsh.locator('[data-sheet-action="resume"]').count() };
@@ -340,7 +340,7 @@ async function suite(vp) {
       else await p.keyboard.press('Escape');
       await gsh.waitFor({ state: 'detached', timeout: 6000 }).catch(() => {});
     }
-    check(T('a dead record no list shows, with a live hook row: its sheet has Stop and no Resume or Remove'), !!sg && sg.stop === 1 && sg.resume === 0 && sg.remove === 0, JSON.stringify([sg, await p.locator('[data-session-row]').evaluateAll(es => es.map(e => e.getAttribute('data-session-row') + ':' + e.getAttribute('data-state')))]));
+    check(T('a dead record no list shows, with a live hook row: its sheet has Stop and no Resume or Remove'), !!sg && sg.stop === 1 && sg.resume === 0 && sg.remove === 0, JSON.stringify([sg, await goneRow.innerText().catch(() => 'no row'), await goneRow.locator('button').evaluateAll(es => es.map(e => e.textContent + '|' + e.getAttribute('data-session-action'))).catch(() => null), await p.locator('[data-session-row]').evaluateAll(es => es.map(e => e.getAttribute('data-session-row') + ':' + e.getAttribute('data-state')))]));
     await db.collection('presence').deleteOne({ _id: `${ME.userId}:s:cp-hook4:${A}` });
     await db.collection('workerSessions').deleteOne({ _id: sGone });
   }

@@ -47,7 +47,8 @@ try {
     await login(p, { phone, next: '/tasks' });
     // S8 round 5 (item 1): a page loaded with no hint since its render does not fetch itself again when its stream says hello.
     let loadFetches = 0;
-    const onReq = r => { if (r.headers()['rsc'] && !r.headers()['next-router-prefetch'] && new URL(r.url()).origin === B) loadFetches++; };
+    // Only this page's own fetch counts (a refresh); the nav preloads fetch other pages.
+    const onReq = r => { if (r.headers()['rsc'] && !r.headers()['next-router-prefetch'] && new URL(r.url()).origin === B && new URL(r.url()).pathname === '/tasks') loadFetches++; };
     p.on('request', onReq);
     await p.goto(B + '/tasks');
     await p.waitForLoadState('networkidle').catch(() => {});

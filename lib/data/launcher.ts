@@ -333,9 +333,10 @@ function deviceView(deviceId: string, d: { activity?: unknown; claudeSessions?: 
 function deviceViewChanged(deviceId: string, before: { activity?: unknown; claudeSessions?: unknown; worker?: unknown; reopen?: unknown }, set: Record<string, unknown>, nowMs: number): boolean {
   const after = { activity: set.activity ?? before.activity, claudeSessions: set.claudeSessions ?? before.claudeSessions, worker: set.worker ?? before.worker, reopen: 'reopen' in set ? set.reopen : before.reopen };
   // The old list is judged at its own time and also now (a word that changes with time alone, working to idle, is a change the page should show), the new one now.
-  // A report with no list leaves the old list in place: it is judged at its own time on both sides, so it never repeats a hint for a word that changed with time.
+  // A report with no list leaves the old list in place: both sides are judged at its own time, so it never repeats a hint for a word that changed with time.
   const beforeAt = (before.claudeSessions as { at?: Date } | undefined)?.at?.getTime() ?? nowMs;
-  const afterView = deviceView(deviceId, after, set.claudeSessions === undefined ? beforeAt : nowMs);
+  if (set.claudeSessions === undefined) return deviceView(deviceId, before, beforeAt) !== deviceView(deviceId, after, beforeAt);
+  const afterView = deviceView(deviceId, after, nowMs);
   return deviceView(deviceId, before, beforeAt) !== afterView || deviceView(deviceId, before, nowMs) !== afterView;
 }
 
