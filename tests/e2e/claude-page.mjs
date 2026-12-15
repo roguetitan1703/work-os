@@ -207,10 +207,12 @@ async function suite(vp) {
     const n3id = randomUUID();
     const rep = ago => api(n3.key, 'POST', '/api/worker/status', { worker: { version: '0.5.0', os: 'win32' }, jobs: [], sessions: [], claudeSessions: [{ sessionId: n3id, folder: 'alpha', title: 'N3 session', lastActiveAt: Date.now() - ago, subagentsActive: 0, startedByWorkOs: false, running: true }] });
     const r1 = await rep(10_000);
+    const streamUp = p.waitForResponse(r => new URL(r.url()).pathname === '/api/stream' && r.status() === 200, { timeout: 10000 }).catch(() => null);
     await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
     const n3row = p.locator(`[data-session-row="${n3.id}:${n3id}"]`);
     await n3row.waitFor({ timeout: 6000 }).catch(() => {});
     const w0 = await n3row.getAttribute('data-state').catch(() => null);
+    await streamUp;
     const r2 = await rep(10 * 60_000);
     const w1 = await wait(async () => (await n3row.getAttribute('data-state')) === 'idle' && 'idle', 9000);
     check(T("N3: a report that changes only a session's word refreshes the open page"), r1.status === 200 && r2.status === 200 && w0 === 'working' && w1 === 'idle', JSON.stringify([r1.status, r2.status, w0, w1]));
@@ -254,6 +256,13 @@ async function suite(vp) {
   await p.evaluate(() => document.documentElement.classList.remove('dark'));
   const ss = await stopSheet('', 'stale-sheet');
   check(T('stale list: its sheet keeps Stop and has no Remove'), ss.stop === 1 && ss.remove === 0, JSON.stringify(ss));
+  // S8 fix 5 (item 1): a stopped launcher record on a 10-minute-old list, no hook row, the list not running it: Stop stays (dev showed Resume and Remove; a row with no control is wrong).
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'stopped', updatedAt: new Date(Date.now() - 30 * 60_000) } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+  const ss2 = await stopSheet();
+  check(T('stale list, stopped record, no hook row: its sheet has Stop (no row without a control)'), ss2.stop === 1 && ss2.remove === 0 && ss2.resume === 0, JSON.stringify(ss2));
+  await db.collection('workerSessions').updateOne({ _id: sRun }, { $set: { state: 'running', updatedAt: new Date() } });
+  await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
   check(T('stale list, no hook row, last word running:false: Off with its last active time, under Finished today (dev\'s rule), still Stop only'), (await curRow.getAttribute('data-state')) === 'off' && (await p.locator(`[data-section="finished"] [data-session-row="${D1}:${sRun}"]`).count()) === 1 && (await curRow.locator('[data-session-last-active]:visible').count()) >= 1 && (await curRow.locator('[data-session-action="resume"]').count()) === 0, (await curRow.getAttribute('data-state')) ?? 'no row');
   // The same row with the last word running:true on a stale list: No news (it may run), not under Finished today.
   await db.collection('devices').updateOne({ _id: D1 }, { $set: { claudeSessions: { at: new Date(Date.now() - 10 * 60_000), items: staleItem.map(i => ({ ...i, running: true })) } } });

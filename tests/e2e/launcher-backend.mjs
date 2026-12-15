@@ -235,6 +235,30 @@ const fs2 = await db.collection('workerSessions').findOne({ _id: sid2 }); check(
   check('failed vscode job is recorded but the running session stays running', (await db.collection('workerJobs').findOne({ _id: 'j_vs1' })).error === 'folder not linked to a project' && (await db.collection('workerSessions').findOne({ _id: sid3 })).state === 'running');
 }
 
+// S8 fix 5 (item 2): a report that changes a session's word by time alone (working to idle, the same lastActiveAt) refreshes the page: the old list is judged at its own time.
+{
+  const E = await fetch(B + '/api/auth/sign-in/email', { method: 'POST', headers: { origin: B, 'content-type': 'application/json' }, body: JSON.stringify({ email: 'e2e-owner@example.test', password: 'testpass-e2e-123' }), redirect: 'manual' });
+  const cookie = E.headers.getSetCookie().map(c => c.split(';')[0]).filter(c => !/=$/.test(c)).join('; ');
+  const H = await mkDevice('dev-hint-time');
+  let text = '';
+  const ac = new AbortController();
+  fetch(B + '/api/stream', { headers: { accept: 'text/event-stream', cookie }, signal: ac.signal }).then(async r => { const dec = new TextDecoder(); try { for await (const c of r.body) text += dec.decode(c, { stream: true }); } catch {} }, () => {});
+  const until = async (fn, ms = 6000) => { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
+  const helloSeen = await until(() => text.includes('event: hello'));
+  const sidT = randomUUID();
+  const lastActive = Date.now() - 190_000; // 10 seconds before the first list's time (3 minutes ago), 3 minutes 10 seconds before now
+  const rep = () => api(H.key, 'POST', '/api/worker/status', { worker: { version: '0.5.0', os: 'win32' }, jobs: [], sessions: [], claudeSessions: [{ sessionId: sidT, folder: 'alpha', title: 'Time only', lastActiveAt: lastActive, subagentsActive: 0, startedByWorkOs: false, running: true }] });
+  await rep();
+  await db.collection('devices').updateOne({ _id: H.id }, { $set: { 'claudeSessions.at': new Date(Date.now() - 180_000) } }); // the first report arrived 3 minutes ago: working at its time
+  await new Promise(r => setTimeout(r, 800));
+  const hints = () => (text.match(/event: hint\ndata: [^\n]*"claude"/g) ?? []).length;
+  const n0 = hints();
+  const r2 = await rep();
+  const sent = await until(() => hints() > n0);
+  check('two reports 3 minutes apart, same lastActiveAt (working then idle): the page gets a refresh hint', helloSeen && r2.status === 200 && sent, JSON.stringify({ helloSeen, status: r2.status, n0, text: text.slice(-300) }));
+  ac.abort();
+}
+
 // rate limit
 const L = await mkDevice('dev-rate');
 let first429 = -1;
