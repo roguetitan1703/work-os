@@ -440,6 +440,8 @@ export type PresenceDoc = Placed & {
   label: string;
   /** Where the label came from (Identity step 4): title (the session's own name, /rename), label (start_work's), ai (Claude's title for it), fallback (project + Claude Code), forced (the dispatcher's). Absent on older rows (a non-empty label then counts as label). */
   labelSource?: 'title' | 'label' | 'ai' | 'fallback' | 'forced';
+  /** The last custom-title (a /rename, or a title the hook set) the hook reported for this session: a report equal to it is not a new /rename, so it never overwrites a newer held name. */
+  titleSeen?: string;
   /** When the label was last written. */
   labelAt?: Date;
   /** Where the session runs, as its hook says: desktop, vscode or terminal. */

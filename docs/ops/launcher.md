@@ -163,6 +163,9 @@ Work OS records which sessions, subagents, models, projects and days used a pers
 ## Hook fact headers
 Every hook call to `/api/mcp` also sends `x-work-os-host`, `x-work-os-model`, `x-work-os-account` and `x-work-os-account-id` (percent-encoded, empty ones left out; `hookFactHeaders` in `worker/hook-lib.mjs`). The hostname is read by `hostName()` in `worker/config.mjs` only. The server trusts them only with the `x-work-os-hook` header, and from Groundwork S5 it stores them (`factsOf`, `lib/session/start-args.ts`) in place of what a model typed. `POST /api/agent/start` still sends the hostname as `machine` and nothing named `host`; the server adds it to the device's `hosts`. Reaches PCs with the next signed worker update.
 
+## Session title from the hook
+SessionStart answers `sessionTitle` with the brief's `name.label` when the transcript's current `custom-title` differs, and the prompt hook does the same once for a `name` in an event answer (marker `titled`); the key path (`WORK_OS_KEY`, no worker) sends only the person's `custom-title` as start_work's `label`. A worker release that carries this is signed like any other (Self-update above); ship the server first. Details: HANDOVER "A session takes the name Work OS holds".
+
 ## Claude area and Start flow (Om's side)
 
 - `/claude` (tabs Sessions and Set up via `?tab=`; the Queue tab went with the Claude items): Sessions has a summary line, a compact Needs you list (3 shown, tap to reply) and the named Sessions list grouped by computer (`lib/data/claude-overview.ts`), with Stop behind a confirm and Remove with Undo.

@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'session-takes-name',
+    date: '2026-12-15',
+    title: 'Continuing sessions take their Work OS name',
+    line: 'A session you resume, clear or pick up from a handover now takes the name Work OS holds for it, instead of keeping Claude\'s own title.',
+    where: 'Claude › Sessions, and the session list in Claude Code',
+    href: '/claude',
+  },
+  {
     id: 'one-word-per-session',
     date: '2026-12-15',
     title: 'Claude, Sessions and Today say the same word',

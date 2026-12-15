@@ -5,6 +5,7 @@
 // it gets its token and one line, "Filed under X" (on the key path, with the ids of its unread messages: read each with message_status); still unfiled it gets a one-line reminder; marked not Work OS it is left alone.
 import { deliverOut, postEvent, readKept, readMarker, statusHash, unfiledReminder, updateMarker, workerHome, writeMarker } from './hook-lib.mjs';
 import { refile } from './hook-session-start.mjs';
+import { cleanTitle, identityKey, identityOf, transcriptMeta } from './hook-identity.mjs';
 
 const WOKE_MS = 60_000;
 /** The prompt is held up by this call: past it the answer is dropped and what was waiting comes with the next call (nothing is read until acknowledged). */
@@ -35,6 +36,19 @@ async function unfiledStep(input, m) {
 export const AUTOMATED_PROMPT = /^(<task-notification|\[SYSTEM NOTIFICATION|<cross-session-message|Another Claude session sent a message|<agent-message|\[Subagent hand-back\]|<side-sessions-event|<ci-monitor-event|<scheduled-task)/;
 export const typedByPerson = (input) => typeof input?.prompt === 'string' && input.prompt.trim() !== '' && !AUTOMATED_PROMPT.test(input.prompt.trimStart());
 
+/**
+ * The title this prompt sets, or ''. The answer carries the name Work OS holds (`name`); it is set when it differs from what this hook
+ * last set (the marker's `titled`) and from the transcript's title, and then kept, so one name is set once.
+ */
+function heldTitleFor(sid, r) {
+  const name = cleanTitle(r?.b?.name);
+  const m = readMarker(sid);
+  if (!name || !m || name === m.titled) return '';
+  const current = typeof m.transcript === 'string' ? transcriptMeta(m.transcript).title : undefined;
+  updateMarker(sid, (x) => ({ ...x, titled: name, ...(x.transcript ? { ident: identityKey({ ...identityOf(x.transcript), title: name }) } : {}) }));
+  return name === current ? '' : name;
+}
+
 export async function userPrompt(input) {
   const sid = input.session_id;
   if (!sid) return null; // a subagent's prompt never gets here (hook-gate.mjs)
@@ -55,10 +69,11 @@ export async function userPrompt(input) {
     writeMarker(sid, { ...rest, lastTool: Date.now(), ...(typed ? { promptAt: Date.now() } : rest.promptAt ? { promptAt: rest.promptAt } : {}) }); // promptAt: the person's last prompt in this main session (H8 attended rule: hook-pre-tool.mjs attended()); the tool-batch hook posts again in 20 s
   }
   const out = deliverOut('UserPromptSubmit', r, sid);
+  const title = heldTitleFor(sid, r);
   const same = typeof now?.sameFolder === 'string' ? now.sameFolder : '';
-  if (!line && !same) return out;
+  if (!line && !same) return title ? { hookSpecificOutput: { ...(out?.hookSpecificOutput ?? { hookEventName: 'UserPromptSubmit' }), sessionTitle: title } } : out;
   const text = [line, same, out?.hookSpecificOutput?.additionalContext].filter(Boolean).join('\n\n');
-  return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } };
+  return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text, ...(title ? { sessionTitle: title } : {}) } };
 }
 
 export const handle = userPrompt;

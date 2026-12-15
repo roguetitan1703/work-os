@@ -26,6 +26,7 @@ const { FILES } = await import('../hooks-install.mjs');
 const WKR = 'wkr_' + 'D'.repeat(43);
 const TOKEN = 'wst_' + 't'.repeat(43);
 const seen = [];
+const held = { name: null, eventName: null }; // what the stub says Work OS holds: the brief's name and an event answer's name
 const server = http.createServer((req, res) => {
   let b = '';
   req.on('data', (d) => (b += d));
@@ -34,10 +35,16 @@ const server = http.createServer((req, res) => {
     seen.push({ url: req.url, auth: req.headers.authorization, hook: req.headers['x-work-os-hook'], body });
     const json = (status, o) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
     if (req.url === '/api/agent/start') {
-      const brief = { project: { id: 'p1', name: 'Demo' }, session: 's-1', orders: 'none', state: { now: { text: 'x' } }, stateVersion: 2 };
+      const brief = { project: { id: 'p1', name: 'Demo' }, session: 's-1', orders: 'none', state: { now: { text: 'x' } }, stateVersion: 2, ...(held.name ? { name: held.name } : {}) };
       return json(200, { brief, token: TOKEN, expiresAt: new Date(Date.now() + 3600e3).toISOString() });
     }
-    if (req.url === '/api/agent/event') return json(200, { state: 'working' });
+    if (req.url === '/api/mcp') {
+      const args = body?.params?.arguments ?? {};
+      const brief = { project: { id: 'p1', name: 'Demo' }, session: 's-1', orders: 'none', state: { now: { text: 'x' } }, stateVersion: 2 };
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: JSON.stringify(brief) }], isError: false } }));
+    }
+    if (req.url === '/api/agent/event') return json(200, { state: 'working', ...(held.eventName ? { name: held.eventName } : {}) });
     json(404, {});
   });
 });
@@ -122,4 +129,58 @@ test('a stop sends a changed identity too; a tool-batch event never does', async
   await event('stop', { stop_hook_active: false });
   const stop = events().find((e) => e.body.event === 'stop');
   assert.equal(stop?.body.identity?.aiTitle, 'Newer made-up AI title');
+});
+
+// Continuing sessions take their Work OS name (docs/plans/session-title.md).
+const SID2 = '0b0b0b0b-1111-4222-8333-555555555555';
+const transcript2 = path.join(tmp, 't2.jsonl');
+const event2 = (name, input = {}) => dev.main(name, JSON.stringify({ session_id: SID2, cwd: repo, transcript_path: transcript2, ...input }));
+const titleOf = (out) => (out ? JSON.parse(out).hookSpecificOutput?.sessionTitle : undefined);
+
+test('a) the brief carries a held name: a start with no custom-title (resume, clear, compact) sets it as sessionTitle; an equal title sets none', async () => {
+  held.name = { label: 'Demo · builder · made-up work', source: 'label' };
+  fs.writeFileSync(transcript2, rec({ type: 'user', message: 'hello' }));
+  for (const source of ['resume', 'clear', 'compact']) {
+    assert.equal(titleOf(await event2('session-start', { source })), 'Demo · builder · made-up work', `source ${source}`);
+  }
+  fs.appendFileSync(transcript2, rec({ type: 'custom-title', customTitle: 'Demo · builder · made-up work' }));
+  assert.equal(titleOf(await event2('session-start', { source: 'resume' })), undefined, 'an equal title answers none');
+  held.name = null;
+  assert.equal(titleOf(await event2('session-start', { source: 'resume' })), undefined, 'no held name, no title');
+});
+
+test('b) a prompt answer that carries a new name sets sessionTitle once; the next prompt does not repeat it', async () => {
+  held.name = null;
+  fs.writeFileSync(transcript2, rec({ type: 'user', message: 'hello' }));
+  await event2('session-start', { source: 'startup' });
+  held.eventName = 'Demo · builder · renamed in Work OS';
+  assert.equal(titleOf(await event2('user-prompt', { prompt: 'go' })), 'Demo · builder · renamed in Work OS');
+  assert.equal(titleOf(await event2('user-prompt', { prompt: 'again' })), undefined, 'set once');
+  held.eventName = null;
+});
+
+test('key path (no worker): the start sends only the person\'s own title as the label, never Claude\'s title', async () => {
+  const SID3 = '0c0c0c0c-1111-4222-8333-666666666666';
+  const tr = path.join(tmp, 't3.jsonl');
+  const go = () => dev.main('session-start', JSON.stringify({ session_id: SID3, cwd: repo, transcript_path: tr, source: 'resume' }));
+  const mcp = () => seen.filter((x) => x.url === '/api/mcp').at(-1)?.body?.params?.arguments;
+  const was = { key: process.env.WORK_OS_KEY, url: process.env.WORK_OS_URL, dk: dev.deps.deviceKey };
+  process.env.WORK_OS_KEY = 'wos_' + 'k'.repeat(40);
+  process.env.WORK_OS_URL = URL_;
+  dev.deps.deviceKey = () => null;
+  try {
+    fs.writeFileSync(tr, rec({ type: 'user', message: 'hello' }) + rec({ type: 'ai-title', aiTitle: 'Made-up AI title only' }));
+    seen.length = 0;
+    await go();
+    assert.ok(mcp(), 'start_work was called: ' + JSON.stringify(seen.map((x) => x.url)));
+    assert.ok(!('label' in mcp()), 'an AI title is never sent as the label: ' + JSON.stringify(mcp()));
+    fs.appendFileSync(tr, rec({ type: 'custom-title', customTitle: 'Made-up own name' }));
+    seen.length = 0;
+    await go();
+    assert.equal(mcp().label, 'Made-up own name');
+  } finally {
+    if (was.key === undefined) delete process.env.WORK_OS_KEY; else process.env.WORK_OS_KEY = was.key;
+    if (was.url === undefined) delete process.env.WORK_OS_URL; else process.env.WORK_OS_URL = was.url;
+    dev.deps.deviceKey = was.dk;
+  }
 });

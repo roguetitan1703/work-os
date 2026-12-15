@@ -166,17 +166,29 @@ export function labelPatch(ex: Pick<PresenceDoc, 'label' | 'labelSource' | 'disp
   return ok ? { label: t, labelSource: source, labelAt: new Date() } : null;
 }
 
+/** The name Work OS holds for a session, for its brief and its prompt answers: the label of its row when it came from the person or the agent (title, label, forced), never Claude's own title or the fallback. */
+export function heldName(row: Pick<PresenceDoc, 'label' | 'labelSource'> | null | undefined): { label: string; source: 'title' | 'label' | 'forced' } | null {
+  const source = row?.labelSource;
+  if (!row?.label || (source !== 'title' && source !== 'label' && source !== 'forced')) return null;
+  return { label: row.label, source };
+}
+
 /** `fresh`: this call made the row (a new session), not a re-call of one that was there (after compaction, or a later start_work). */
-export async function registerPresence(s: Scope, i: Ident, project: ProjectDoc | null, o: { /** Work OS could not tell which hook session this OAuth Claude Code call is (lib/session/resolve.ts): its own row, never Working. */ unlinked?: boolean; machine?: string; label?: string; /** Where `label` comes from (default: start_work's own label). */ labelSource?: LabelSource; /** Claude Code's own session UUID (the hook's start only). */ ccSession?: string; /** The state this start puts the session in (the hook's start only: on, or working after a compaction). */ activity?: 'on' | 'working'; /** A fresh start (startup, clear, compact, a pick-up), not a resume: the session counts as active from now (presence-state.ts lastActive). */ active?: boolean; /** H15: the task the dispatcher started it for. */ dispatched?: { taskId: string; ref: number } } & RosterReport): Promise<PresenceDoc & { fresh: boolean }> {
+export async function registerPresence(s: Scope, i: Ident, project: ProjectDoc | null, o: { /** Work OS could not tell which hook session this OAuth Claude Code call is (lib/session/resolve.ts): its own row, never Working. */ unlinked?: boolean; machine?: string; label?: string; /** Where `label` comes from (default: start_work's own label). */ labelSource?: LabelSource; /** The hook's report of the transcript's custom-title: a title equal to the one seen before is not applied as the label (the next of `altLabel` is), and it is stored as titleSeen. */ titleReport?: string; /** What a start writes when its title report is stale (labelFor: start_work's label, Claude's title, the fallback). */ altLabel?: { label: string; labelSource: LabelSource }; /** Claude Code's own session UUID (the hook's start only). */ ccSession?: string; /** The state this start puts the session in (the hook's start only: on, or working after a compaction). */ activity?: 'on' | 'working'; /** A fresh start (startup, clear, compact, a pick-up), not a resume: the session counts as active from now (presence-state.ts lastActive). */ active?: boolean; /** H15: the task the dispatcher started it for. */ dispatched?: { taskId: string; ref: number } } & RosterReport): Promise<PresenceDoc & { fresh: boolean }> {
   const c = await scoped(s);
   const now = new Date();
   const _id = rowId(i, project?._id ?? null);
   // One machine name per PC (Identity step 3): a row the hook made carries the device itself (machine = device id, machineName = its name).
   // A later start_work from the agent that names the PC any other way (its hostname in another case, a nickname) must not replace that:
   // the plain name is ignored while the row has a device. A call that resolves to a device (same or another) still wins.
-  const ex = await c.presence.findOne({ _id }, { projection: { machineName: 1, label: 1, labelSource: 1, dispatched: 1, ccSession: 1, hook: 1 } });
+  const ex = await c.presence.findOne({ _id }, { projection: { machineName: 1, label: 1, labelSource: 1, dispatched: 1, ccSession: 1, hook: 1, titleSeen: 1 } });
   const keepDevice = !!(o.machine && !o.machineName) && !!ex?.machineName;
-  const lp = o.label ? labelPatch(ex ? { ...ex, dispatched: ex.dispatched ?? o.dispatched } : o.dispatched ? { label: '', dispatched: o.dispatched } : null, o.label, o.labelSource ?? (o.dispatched ? 'forced' : 'label')) : null;
+  // A title the hook reported before (titleSeen) is not a new /rename: it never replaces what the row holds now.
+  const reported = cleanLabel(o.titleReport);
+  // A report equal to the row's own label is the title the hook set from it (an echo): it is no /rename and does not make the name the person's (source title).
+  const stale = !!reported && o.labelSource === 'title' && (ex?.titleSeen === reported || ex?.label === reported);
+  const text = stale ? o.altLabel?.label : o.label;
+  const lp = text ? labelPatch(ex ? { ...ex, dispatched: ex.dispatched ?? o.dispatched } : o.dispatched ? { label: '', dispatched: o.dispatched } : null, text, (stale ? o.altLabel?.labelSource : o.labelSource) ?? (o.dispatched ? 'forced' : 'label')) : null;
   // A hook session's row (it has a Claude Code session id) keeps who it is when a later start_work from the same session reaches the server
   // as another client (Claude Code over OAuth, after the hook made the row): ai, agent and keyId stay the hook's.
   const keepWho = !!ex?.ccSession && !o.ccSession;
@@ -193,6 +205,7 @@ export async function registerPresence(s: Scope, i: Ident, project: ProjectDoc |
         ...(i.keyId && !noKeyId ? { keyId: i.keyId } : {}),
         // A later start_work without a label keeps the earlier one (label addressing depends on it); which write wins is labelPatch's.
         ...(lp ?? {}),
+        ...(reported && ex?.titleSeen !== reported ? { titleSeen: reported } : {}),
         ...(tool ? { tool } : {}),
         ...(keepDevice ? {} : { machine: (o.machine ?? '').slice(0, 40) }),
         ...(keepWho ? {} : { ai: (i.keyName || i.agent).slice(0, 80), agent: i.agent }),
@@ -236,10 +249,14 @@ export async function registerPresence(s: Scope, i: Ident, project: ProjectDoc |
 export async function setIdentity(s: Scope, r: { sid: string; projectId: string | null }, id: { title?: string; aiTitle?: string; model?: string; account?: string }): Promise<boolean> {
   const c = await scoped(s);
   const _id = hookRowId(s.userId, r.sid, r.projectId);
-  const ex = await c.presence.findOne({ _id, userId: s.userId }, { projection: { label: 1, labelSource: 1, dispatched: 1, model: 1, account: 1 } });
+  const ex = await c.presence.findOne({ _id, userId: s.userId }, { projection: { label: 1, labelSource: 1, dispatched: 1, model: 1, account: 1, titleSeen: 1 } });
   if (!ex) return false;
   const set: Record<string, unknown> = {};
-  const lp = (id.title ? labelPatch(ex, id.title, 'title') : null) ?? (id.aiTitle ? labelPatch(ex, id.aiTitle, 'ai') : null);
+  // A title equal to the one reported before is not a new /rename (the transcript may hold a stale one): it is not applied as the label.
+  const title = cleanLabel(id.title);
+  const newTitle = !!title && title !== ex.titleSeen && title !== ex.label; // a title equal to the row's label is the hook's own echo
+  if (title && title !== ex.titleSeen) set.titleSeen = title;
+  const lp = (newTitle ? labelPatch(ex, title, 'title') : null) ?? (id.aiTitle ? labelPatch(ex, id.aiTitle, 'ai') : null);
   if (lp && (lp.label !== ex.label || lp.labelSource !== ex.labelSource)) Object.assign(set, lp);
   const model = clip(id.model, 60);
   if (model && /^[A-Za-z0-9._:/-]+$/.test(model) && model !== ex.model) set.model = model;
