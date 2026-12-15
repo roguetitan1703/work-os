@@ -234,6 +234,18 @@ test('the brief shows each other session with its state and age', async () => {
   assert.match(b, /old client, me \(20 min ago\)/);
 });
 
+test('the brief lists Discord reports with no line yet, between Messages and Open tasks, cut to 300 characters', async () => {
+  const { formatBrief } = await import('../hook.mjs');
+  const base = { project: { id: 'p1', name: 'Demo' }, session: 's', textRule: 'x', orders: 'no Orders set', state: 'no State', openTasks: { total: 1, tasks: [{ ref: 5, title: 'T' }] } };
+  const b = formatBrief({ ...base, discordReports: { count: 7, refs: ['#1', '#2', '#3'], oldestDays: 4, say: 'x' } });
+  assert.match(b, /## Discord reports\n7 with no line on Discord yet \(oldest 4 days\): #1, #2, #3\. .*discord_reply \{task, text\}/);
+  assert.ok(b.indexOf('## Discord reports') < b.indexOf('## Open tasks'));
+  const long = formatBrief({ ...base, discordReports: { count: 5, refs: Array.from({ length: 80 }, (_, i) => '#' + (1000 + i)), oldestDays: 1 } });
+  const sec = long.slice(long.indexOf('## Discord reports'), long.indexOf('## Open tasks')).split('\n')[1];
+  assert.ok(sec.length <= 300, 'cut to 300 characters');
+  assert.doesNotMatch(formatBrief(base), /Discord reports/);
+});
+
 test('tool-start posts the event alone (never the command) and leaves the marker alone', async () => {
   reset();
   const cmd = 'npm test -- --secret-flag';

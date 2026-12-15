@@ -237,6 +237,10 @@ ${same}`);
     const idLine = ids.length ? `Unread, not shown here: ${ids.join(', ')}. ${delivers ? 'Their text comes with your next prompt or tool call.' : 'Read each with message_status {id}.'}` : '';
     sections.push(`## Messages for this session (${r.inbox.unread ?? 0} unread; read one in full with message_status {id}, answer with reply {id}, close with message_status and a status)${blocks ? '\n' + blocks : ''}${idLine ? '\n' + idLine : ''}`);
   }
+  const dr = r.discordReports;
+  if (dr && Array.isArray(dr.refs) && dr.refs.length) {
+    sections.push(`## Discord reports\n${cut(`${dr.count ?? dr.refs.length} with no line on Discord yet (oldest ${dr.oldestDays ?? 0} days): ${dr.refs.join(', ')}. Read each (get_task), then post one line with discord_reply {task, text}.`, 300)}`);
+  }
   const ot = r.openTasks;
   if (ot && Array.isArray(ot.tasks)) {
     const lines = ot.tasks.slice(0, 15).map(t => `- #${t.ref ?? '?'} ${cut(t.title, 100)}${t.titleWrittenBy ? ` (title writtenBy ${t.titleWrittenBy})` : ''}${t.status ? ` (${t.status}${t.priority ? `, ${t.priority}` : ''}${t.due ? `, due ${t.due}` : ''})` : ''}`);

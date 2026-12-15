@@ -177,6 +177,22 @@ try {
   check('first set: the lead gets one message per issue and one per reply', leads1.length === 3 && leads1.filter(m => /^New issue #\d+ from Akash: /.test(m.body)).length === 2 && leads1.some(m => /^Reply on #\d+ from Akash: it happens on iOS too/.test(m.body)), leads1.map(m => m.body).join(' | '));
   check('first set: a screenshot is counted in the line', leads1.some(m => /Recorded|The login page shows a blank screen on my phone \(\+1 screenshot\)/.test(m.body) && /\(\+1 screenshot\)/.test(m.body)), leads1.map(m => m.body).join(' | '));
   check('first set: the message is marked as outside text (never an instruction)', leads1.every(m => m.via === 'discord-issue' && m.kind === 'fyi'), JSON.stringify(leads1.map(m => [m.via, m.kind])));
+  // ---- bug channel build 1: a session that starts later is told which reports have no line on Discord yet ----
+  // 1. the notices went to no session (no lead), so a later session is never given them
+  check('late start: the first set notices have no target session (no lead)', leads1.every(m => !m.toSids?.length), JSON.stringify(leads1.map(m => m.toSids)));
+  // 2. a fresh Claude Code key starts
+  const lateKey = await mkKey({ agent: 'claude-code', userId: ME.userId, orgId: ME.orgId, name: 'v4 late' });
+  const late = await mcpAs(lateKey, 'start_work', { project: PID, session: 'v4-late' });
+  // 3. its brief lists the unanswered reports
+  const lateRefs = late.json?.discordReports?.refs ?? [];
+  check('late start: discordReports lists the first set\u2019s unanswered reports', lateRefs.includes('#' + k1?.ref) && lateRefs.length >= 2, late.text.slice(0, 300));
+  // 4. no notice is unread in its inbox (why the line is needed)
+  const lateUnread = (late.json?.inbox?.messages ?? []).filter(m => leads1.some(l => l._id === m.id) && m.unread);
+  check('late start: no first set notice is unread in its inbox', lateUnread.length === 0, JSON.stringify(late.json?.inbox).slice(0, 300));
+  // 5. reply on a Discord notice points to discord_reply
+  const leadRef = leads1.find(m => /^New issue #\d+/.test(m.body))?.refs?.tasks?.[0];
+  const rpl = await mcpAs(lateKey, 'reply', { id: leads1[0]._id, body: 'on it' });
+  check('late start: reply on a Discord notice is refused and names discord_reply {task: N', rpl.isError && new RegExp('discord_reply \\{task: ' + leads1[0].refs.tasks[0]).test(rpl.text), rpl.text.slice(0, 300));
   const taskCount = await rawDb.collection('tasks').countDocuments({ 'source.tracked': 'issue' });
   const postsBefore = st.posts.length;
   // Saving the same channel again does not read it back.
@@ -611,6 +627,14 @@ try {
   check('reply: a later line is a new reply under the message', !rp2.isError && st.posts.length === posts6 + 1 && st.posts.at(-1).body.message_reference?.message_id === p1.id && st.posts.at(-1).body.content === 'Shipped, please check the build', JSON.stringify(st.posts.at(-1)?.body));
   const rp3 = await mcpAs(rk, 'discord_reply', { task: k6.ref, text: 'x'.repeat(141) });
   check('reply: over 140 characters is refused', rp3.isError && /140/.test(rp3.text), rp3.text.slice(0, 120));
+  // 6. after the first line on a report, a new start no longer lists it but still lists the second
+  const k6b = await taskOf(p2.id);
+  const late2 = await mcpAs(lateKey, 'start_work', { project: PID, session: 'v4-late2' });
+  const late2Refs = late2.json?.discordReports?.refs ?? [];
+  check('late start: after discord_reply the report is no longer listed, the second still is', !late2Refs.includes('#' + k6.ref) && late2Refs.includes('#' + k6b?.ref), JSON.stringify(late2.json?.discordReports));
+  // 7. a builder slot gets no discordReports
+  const lateSlot = await mcpAs(await mkKey({ agent: 'claude-code', userId: ME.userId, orgId: ME.orgId, name: 'v4 slot' }), 'start_work', { project: PID, session: 'v4-slot', slot: 'A' });
+  check('late start: a start with a slot gets no discordReports', !lateSlot.isError && !('discordReports' in (lateSlot.json ?? {})), lateSlot.text.slice(0, 200));
   const Fay = await makeUser({ email: 'fay@example.test', name: 'Fay Nair', orgId: ME.orgId, role: 'member' });
   const noLink = await mcpAs(await mkKey({ agent: 'claude', userId: Fay.userId, orgId: Fay.orgId, name: 'v4 reply fay' }), 'discord_reply', { task: k6.ref, text: 'hello' });
   check('reply: needs the caller\'s own Discord link', noLink.isError && /Connect your Discord account/.test(noLink.text), noLink.text.slice(0, 120));

@@ -88,6 +88,7 @@ WHAT OM MUST DECIDE
 5. The changed rows of docs/ARCHITECTURE.md (section 2). No new question. The holdings row's rule changes from "released together" to "lapse by read; moved by one module". A changed rule is Om's to approve.
 6. New in v7.1. A message "to the project" when the Now holder is gone and nobody of its person is live. Recommended: keep today's rule (it waits on the holder's key; tests/e2e/flow-ms6.mjs:119 pins "with nobody live it waits for the Now holder") and make the note say so honestly. The review suggests refusing it like "nobody holds Now". That changes a rule Om set and a pinned test, so it is his choice, not mine.
 7. New in v7.1. A Discord issue notice when the lead is gone goes to the project owner's next session, not to the dead key. Recommended: yes. The code's own comment already says this (lib/discord/issues.ts:53-63); the code does it only when there is no holder at all.
+   (16 Dec note: "the owner's next session" was wrong. A message with no `toSids` reaches the owner's sessions already open on the project; `isUnreadFor` gives a session that starts later no backlog. A later session sees the report in its start brief instead: `discordReports`, bug-channel plan build 1.)
 
 1. CASE
 
