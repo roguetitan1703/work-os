@@ -22,6 +22,8 @@ export async function startStub() {
     calls: [], // every request: "METHOD path"
     nextId: 5_000_000_000_000_000_000n,
     failCreate: false,
+    reactions: [], // { channel, id, emoji } the bot's reactions
+    failReact: false, // true: a reaction is refused (Missing Permissions)
   };
   const newId = () => String(st.nextId++);
   const json = (s, code, body) => {
@@ -108,6 +110,11 @@ export async function startStub() {
         if (after) list = list.filter(x => BigInt(x.id) > BigInt(after));
         list.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? 1 : -1)); // newest first, as Discord does
         return json(s, 200, list.slice(0, Number(params.get('limit') ?? 50)));
+      }
+      if ((m = u.match(/^\/channels\/(\d+)\/messages\/(\d+)\/reactions\/([^/]+)\/@me$/)) && q.method === 'PUT') {
+        if (st.failReact) return json(s, 403, { message: 'Missing Permissions', code: 50013 });
+        st.reactions.push({ channel: m[1], id: m[2], emoji: decodeURIComponent(m[3]) });
+        return json(s, 204, null);
       }
       if ((m = u.match(/^\/channels\/(\d+)\/messages\/(\d+)$/))) {
         const [, ch, id] = m;
