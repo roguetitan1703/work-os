@@ -99,3 +99,10 @@ the first `discord_reply` edits, posts or (on a Done report) posts "Done #N: lin
 ### Seen on production
 After the deploy, probe Add Reactions on the live bot: post in the bug channel and look for the emoji. If it is missing,
 re-invite the bot from Settings (the invite link carries the permission); until then the Recorded reply fallback runs.
+
+## Build 3
+
+Text only. The `discordReports.say` text, the `## Discord reports` hook line, the `discord_reply` and `reply` texts in
+`lib/mcp/docs.ts`, and the two Discord notice texts in `lib/data/messages.ts` now say: the session that holds Now
+answers (get_task, then one line with discord_reply {task, text}); any other session tells its person. Orders section:
+written by the lead in Work OS.

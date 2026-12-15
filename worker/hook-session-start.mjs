@@ -239,7 +239,7 @@ ${same}`);
   }
   const dr = r.discordReports;
   if (dr && Array.isArray(dr.refs) && dr.refs.length) {
-    sections.push(`## Discord reports\n${cut(`${dr.count ?? dr.refs.length} with no line on Discord yet (oldest ${dr.oldestDays ?? 0} days): ${dr.refs.join(', ')}. Read each (get_task), then post one line with discord_reply {task, text}.`, 300)}`);
+    sections.push(`## Discord reports\n${cut(`${dr.count ?? dr.refs.length} with no line on Discord yet (oldest ${dr.oldestDays ?? 0} days): ${dr.refs.join(', ')}. The session that holds Now answers (get_task, then discord_reply {task, text}); others tell their person.`, 300)}`);
   }
   const ot = r.openTasks;
   if (ot && Array.isArray(ot.tasks)) {

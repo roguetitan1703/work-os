@@ -238,7 +238,7 @@ test('the brief lists Discord reports with no line yet, between Messages and Ope
   const { formatBrief } = await import('../hook.mjs');
   const base = { project: { id: 'p1', name: 'Demo' }, session: 's', textRule: 'x', orders: 'no Orders set', state: 'no State', openTasks: { total: 1, tasks: [{ ref: 5, title: 'T' }] } };
   const b = formatBrief({ ...base, discordReports: { count: 7, refs: ['#1', '#2', '#3'], oldestDays: 4, say: 'x' } });
-  assert.match(b, /## Discord reports\n7 with no line on Discord yet \(oldest 4 days\): #1, #2, #3\. .*discord_reply \{task, text\}/);
+  assert.match(b, /## Discord reports\n7 with no line on Discord yet \(oldest 4 days\): #1, #2, #3\. .*holds Now answers.*discord_reply \{task, text\}.*tell their person/);
   assert.ok(b.indexOf('## Discord reports') < b.indexOf('## Open tasks'));
   const long = formatBrief({ ...base, discordReports: { count: 5, refs: Array.from({ length: 80 }, (_, i) => '#' + (1000 + i)), oldestDays: 1 } });
   const sec = long.slice(long.indexOf('## Discord reports'), long.indexOf('## Open tasks')).split('\n')[1];
