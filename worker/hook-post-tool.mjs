@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { hostName } from './config.mjs';
 import { answerOf, copyState, markSaved, stateMarkdown } from './hook-copy.mjs';
-import { git, mcpCall, postAgent, readKept, readMarker, repoFacts, updateMarker } from './hook-lib.mjs';
+import { git, mcpCall, onWorkOsServer, postAgent, productionUnion, readKept, readMarker, repoFacts, updateMarker } from './hook-lib.mjs';
 
 /** The copy (WORK-STATE.md text) of `project` from the server, or null. */
 async function fetchCopy(input, cwd, project, saving) {
@@ -38,6 +38,17 @@ export async function postTool(input) {
   // every session until Lanes step 1 sets it) keeps the rule that only a State save counts. No copy is written for these.
   if (/__(log_progress|set_doing|hand_in|complete_task)$/.test(name)) {
     if (!answerOf(input.tool_response)?.error && !input.agent_id && readMarker(input.session_id)?.holdsNow === false) markSaved(input, cwd);
+    return null;
+  }
+  // mark_live: the session's own answer adds to the marker's production (never removes), so the session is guarded on the branch at once.
+  if (/__mark_live$/.test(name)) {
+    try {
+      const a = answerOf(input.tool_response);
+      const m = readMarker(input.session_id);
+      if (!input.agent_id && onWorkOsServer(input) && a && a.live === true && a.production && typeof a.production === 'object' && typeof m?.projectId === 'string' && a.projectId === m.projectId && typeof a.productionFor === 'string' && typeof m.wos === 'string' && a.productionFor === m.wos) {
+        updateMarker(input.session_id, (m2) => ({ ...m2, production: productionUnion(m2.production, a.production) }));
+      }
+    } catch {}
     return null;
   }
   const saving = /__(save_state|import_state|end_work)$/.test(name);

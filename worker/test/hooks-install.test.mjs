@@ -50,7 +50,7 @@ test('install copies the hook, merges ten events (eleven entries), the pre-tool 
   assert.equal(s.hooks.Stop.map(g => g.hooks[0]).find(h => /hook\.mjs" stop$/.test(h.command)).asyncRewake, undefined);
   assert.equal(s.hooks.SessionStart.length, 2, 'the brief and the idle wait');
   assert.equal(s.hooks.SessionStart.find(g => /hook\.mjs" wait$/.test(g.hooks[0].command)).hooks[0].asyncRewake, true);
-  assert.match(s.hooks.PostToolUse.find(h => /hook\.mjs" post-tool$/.test(h.hooks[0].command)).matcher, /\(save_state\|import_state\|get_state\|end_work\|log_progress\|set_doing\|hand_in\|complete_task\)$/, 'end_work is a save the copy follows, and a lane call counts as heard from');
+  assert.match(s.hooks.PostToolUse.find(h => /hook\.mjs" post-tool$/.test(h.hooks[0].command)).matcher, /\(save_state\|import_state\|get_state\|end_work\|log_progress\|set_doing\|hand_in\|complete_task\|mark_live\)$/, 'end_work is a save the copy follows, and a lane call counts as heard from');
   assert.match(s.hooks.PreToolUse[0].hooks[0].command, /hook\.mjs" pre-tool$/);
   assert.equal(s.hooks.PreToolUse[1].matcher, 'Bash|PowerShell');
   assert.match(s.hooks.PreToolUse[1].hooks[0].command, /hook\.mjs" tool-start$/);
@@ -96,7 +96,7 @@ test('the entries equal the strings older workers wrote, except the PostToolUse 
     SessionStart: [{ matcher: 'startup|resume|clear|compact', hooks: [c('session-start', 8)] }],
     Stop: [{ hooks: [c('stop', 8)] }],
     PreToolUse: [{ matcher: `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Read|Grep|Glob|mcp__.*__(${WORK_OS_TOOLS.join('|')})`, hooks: [c('pre-tool', 5)] }],
-    PostToolUse: [{ matcher: 'mcp__.*__(save_state|import_state|get_state|end_work|log_progress|set_doing|hand_in|complete_task)', hooks: [c('post-tool', 20)] }],
+    PostToolUse: [{ matcher: 'mcp__.*__(save_state|import_state|get_state|end_work|log_progress|set_doing|hand_in|complete_task|mark_live)', hooks: [c('post-tool', 20)] }],
   };
   // H9: the subagent row reads only the session's marker (no network), so a repo's cloud entries have it too.
   const sub = { SubagentStart: [{ hooks: [c('subagent-start', 2)] }] };

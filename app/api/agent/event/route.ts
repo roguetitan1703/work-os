@@ -1,13 +1,15 @@
 import { z } from 'zod';
 import { agentReply as reply, agentUnauthorized as unauthorized, authAgentToken, bearerOf, readCapped } from '@/lib/agent-auth';
 import { reserveAgent } from '@/lib/mcp/policy';
-import { isFreeEvent, recordEvent, setIdentity, setLastResult } from '@/lib/data/presence';
+import { heldName, isFreeEvent, recordEvent, setIdentity, setLastResult } from '@/lib/data/presence';
 import { EVENT_KINDS, EVENT_NAMES } from '@/lib/data/presence-state';
 import { hint } from '@/lib/live';
 import { applyAck, deliverFor, sessionRow, startTurn, type Delivery } from '@/lib/data/deliver';
 import { stopNudge, type StopNudge } from '@/lib/data/nudges';
 import { holdsOf } from '@/lib/session/holdings';
 import { stateOfProject } from '@/lib/data/states';
+import { productionForBrief, type ProductionConfig } from '@/lib/data/production';
+import { recordSaid } from '@/lib/agent-sessions';
 import { collections } from '@/lib/db';
 
 // The Work OS hook's session-state route (docs/flows/agent-system.md section 11; the worker's hook files report to it).
@@ -52,6 +54,10 @@ import { collections } from '@/lib/db';
 // No State, feed, activity or Needs writes. The owner's own pages are told to refresh only when the state changes.
 // Rate limited per session token, lib/mcp/policy.ts AGENT_PER_HOUR.event (300 an hour). Free: an event that repeats the stored state
 // within a minute (answered with no write) and a notification kind that changes nothing; so many tool calls never use it up.
+//   said     (tool only, 64 hex) the sha256 of words the person typed (worker/said.mjs quoteHash), which the hook saw before a mark_live call. Kept on the
+//            session's own record for 10 minutes, once (lib/agent-sessions.ts recordSaid); for a session with a project it can open only. Never free.
+//   production, productionProject, productionProjectId  (a prompt's answer, token's own project only, left out when the session has no project): what counts as production there
+//            now (the brief's `production`: null when the project is not live), the project's name (for texts) and its id (the one a hook compares).
 //   200 { state, expiresAt } (state is null when the session's row is gone; `ignored: true` for an event that changes nothing; expiresAt: when the
 //       token ends, moved forward by every call that finds under 23 hours left, lib/agent-auth.ts)
 //   400 bad body · 401 no or bad credential · 413 body too large · 429 over the hourly limit
@@ -76,6 +82,7 @@ const Body = z
     // Nudges, on a stop only: the hook's two facts (the turn's last message asked the person something; the turn changed no files and Declutter was not nudged today).
     nudge: z.object({ asks: z.boolean().optional(), quiet: z.boolean().optional(), released: z.boolean().optional() }).strict().optional(),
     copy: z.literal('refused').optional(),
+    said: z.string().regex(/^[0-9a-f]{64}$/).optional(),
     // The Stop hook asks whether this session holds the State's Now (a tool or stop event): the answer carries holdsNow, so its save reminder is the right one.
     holds: z.literal(true).optional(),
     // Protocol 3 (Identity step 4), on a prompt or a stop, only when it changed since the last one: the session's own name, Claude's title for it, the model.
@@ -83,7 +90,7 @@ const Body = z
     result: z.string().max(2000).optional(),
     // On a stop: the question the turn ended with, for its person (the desktop wrap-up's question). The session then reads Waiting on you until the next prompt. Cleaned like result, 200 characters kept.
     ask: z.string().max(400).optional(),
-    identity: z.object({ title: z.string().max(300).optional(), aiTitle: z.string().max(300).optional(), model: z.string().max(60).optional(), account: z.string().max(400).optional() }).strict().optional(),
+    identity: z.object({ title: z.string().max(300).optional(), /** The hook says `title` is the one it set itself: recorded as titleSeen, never applied as a /rename. */ ours: z.boolean().optional(), aiTitle: z.string().max(300).optional(), model: z.string().max(60).optional(), account: z.string().max(400).optional() }).strict().optional(),
   })
   .strict()
   .refine(b => (b.files === undefined && b.reminded === undefined) || b.event === 'stop', { message: 'files and reminded belong to a stop' })
@@ -91,6 +98,7 @@ const Body = z
   .refine(b => b.nudge === undefined || b.event === 'stop', { message: 'nudge belongs to a stop' })
   .refine(b => b.ask === undefined || b.event === 'stop', { message: 'ask belongs to a stop' })
   .refine(b => b.holds === undefined || b.event === 'tool' || b.event === 'stop', { message: 'holds belongs to a tool or a stop event' })
+  .refine(b => b.said === undefined || b.event === 'tool', { message: 'said belongs to a tool event' })
   .refine(b => b.copy === undefined || b.event === 'tool', { message: 'copy belongs to a tool event' })
   .refine(b => (b.result === undefined) === (b.event !== 'result'), { message: 'result goes with a result event, and only with it' })
   .refine(b => b.identity === undefined || b.event === 'prompt' || b.event === 'stop', { message: 'identity belongs to a prompt or a stop' });
@@ -121,15 +129,24 @@ export async function POST(req: Request): Promise<Response> {
     if (!(await reserveAgent('event', session.id))) return tooMany();
     const r = await recordEvent(s, { sid: session.id, projectId: session.projectId }, ev);
     const named = ev.identity ? await setIdentity(s, { sid: session.id, projectId: session.projectId }, ev.identity) : false;
+    if (ev.said && session.projectId && !session.refused) await recordSaid(s, session.id, ev.said, session.projectId);
     const resulted = ev.result !== undefined ? await setLastResult(s, { sid: session.id, projectId: session.projectId }, ev.result) : false;
     if (r.changed || named || resulted) hint(s.orgId, new Set([s.userId]), 'claude');
     return await answer({ state: r.state, ...(r.ignored ? { ignored: true } : {}) });
 
     // The answer; a prompt starts a turn (its chain restarts), and a hook that asked for it is handed what is waiting for the session.
-    async function answer(out: { state: string | null; ignored?: boolean }): Promise<Response> {
+    async function answer(out: { state: string | null; ignored?: boolean; name?: string; production?: ProductionConfig | null; productionProject?: string; productionProjectId?: string }): Promise<Response> {
       // What the hook printed from the last offer is acknowledged first: it is read, and a wake is charged and sets the chain the prompt keeps.
       if (ev.ack?.length) await applyAck(s, session.id, session.projectId, ev.ack);
       if (ev.event === 'prompt') await startTurn(s, session.id, session.projectId, ev.woke === true);
+      // A prompt's answer carries the name Work OS holds for the session (never Claude's own title): the hook sets it as the session's title once (worker/hook-user-prompt.mjs).
+      const held = ev.event === 'prompt' && out.state ? heldName(await sessionRow(s, session.id, session.projectId)) : null;
+      if (held) out = { ...out, name: held.label };
+      // A prompt's answer also carries what counts as production for the token's own project (null when it is not live), with the project's name (for texts) and id: a running session follows a change made in the app. Left out when the session has no project or it is not found.
+      if (ev.event === 'prompt' && out.state && session.projectId) {
+        const pb = await productionForBrief(s, session.projectId);
+        if (pb) out = { ...out, production: pb.production, productionProject: pb.project, productionProjectId: pb.projectId };
+      }
       // Nudges (a stop only, the token's own session and project): what the hook needs for the turn-end check and the Declutter nudge.
       let extra: { nudge?: StopNudge; holdsNow?: boolean } = {};
       if (ev.holds && out.state && session.projectId) {

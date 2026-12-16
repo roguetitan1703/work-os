@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { pruneAlertLog, recordRun, runAlerts, type AlertItem } from '@/lib/alerts';
 import { reconcileDispatched } from '@/lib/data/dispatcher';
 import { spawnDueOccurrences } from '@/lib/data/tasks';
+import { closeStaleReports } from '@/lib/discord/stale';
 import { pruneInbox } from '@/lib/notify';
 import { allMemberships } from '@/lib/people';
 import { timezoneOf } from '@/lib/profile';
@@ -12,7 +13,8 @@ import { runWithRequestContext } from '@/lib/request-context';
 //   GET/POST /api/cron/alerts   Authorization: Bearer <CRON_SECRET>   (the header only: a secret in the URL ends up in logs)
 //   ?dry=1  → report what would be sent, send nothing
 // Runs once per person (every membership), each with their own tasks, settings and devices (docs/ops/multi-user.md).
-// First, once for all organizations: the next copy of each recurring task that is due (lib/data/tasks.ts spawnDueOccurrences).
+// First, once for all organizations: the next copy of each recurring task that is due (lib/data/tasks.ts spawnDueOccurrences), and the
+// bug-channel reports to close (lib/discord/stale.ts closeStaleReports).
 // Excluded from proxy.ts; this secret is the only way in.
 
 export const runtime = 'nodejs';
@@ -46,10 +48,15 @@ async function handle(req: Request) {
   const memberships = await allMemberships();
   // Recurring tasks repeat on the calendar: before the alerts, so a copy due today is in them. Safe when runs overlap.
   let copies = 0;
+  let closed = 0;
   if (!dry) {
     const r = await spawnDueOccurrences(memberships.map(m => m.orgId), { now: at }).catch(e => ({ made: 0, errors: [`recurring: ${e instanceof Error ? e.message : String(e)}`] }));
     copies = r.made;
     errors.push(...r.errors);
+    // Bug-channel reports Blocked after a line on Discord with no news for 7 days are closed (lib/discord/stale.ts).
+    const c = await closeStaleReports(memberships.map(m => m.orgId), { now: at, baseUrl }).catch(e => ({ closed: 0, errors: [`stale reports: ${e instanceof Error ? e.message : String(e)}`] }));
+    closed = c.closed;
+    errors.push(...c.errors);
   }
   for (const s of memberships) {
     // Each person in their own timezone ("today", alert hours, quiet hours).
@@ -69,7 +76,7 @@ async function handle(req: Request) {
   if (!dry && new Date().getUTCHours() === 3 && new Date().getUTCMinutes() < 15) await Promise.all([pruneAlertLog(), pruneInbox()]);
   const error = errors.length ? errors.join('; ') : undefined;
   return NextResponse.json(
-    { quiet, dryRun: dry, alerts: items.length, sent, copies, ...(error ? { error } : {}), ...(dry ? { preview: messages } : {}) },
+    { quiet, dryRun: dry, alerts: items.length, sent, copies, closed, ...(error ? { error } : {}), ...(dry ? { preview: messages } : {}) },
     { status: error ? 502 : 200 },
   );
 }

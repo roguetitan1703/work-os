@@ -65,6 +65,7 @@ export const WORK_OS_TOOLS = [
   'withdraw_need',
   'usage',
   'recent_activity',
+  'mark_live',
 ];
 export const workOsToolOf = toolName => {
   if (typeof toolName !== 'string') return null;

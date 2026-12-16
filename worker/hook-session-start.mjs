@@ -11,7 +11,7 @@
 //                 WORK_OS_URL (default: the worker config's baseUrl). The only way for a PC without the worker, and
 //                 the fallback on a PC with one when the worker gives no brief (folder not linked, key refused, no
 //                 network). That session has no token, so it sends no state events.
-import { identityKey, identityOf } from './hook-identity.mjs';
+import { cleanTitle, identityKey, identityOf } from './hook-identity.mjs';
 import { MAX_BRIEF, SESSION_TOKEN_RE, agentStart, cut, deps, folderCandidates, whereOf, readProc, frameInbox, git, keepProc, mcpCall, pruneOld, quickProcess, renewToken, postAgent, quietPath, readKept, readMarker, updateMarker, keepToken, withinDeadline, repoFacts, run, sizeOf, statusHash, str, unfiledText, workerHome, writeMarker } from './hook-lib.mjs';
 
 // The folder decides the project (H13): the body carries the ids of the worker folders that contain the session's folder
@@ -27,7 +27,7 @@ const SOURCES = ['startup', 'resume', 'clear', 'compact'];
 function briefMarker(sid, input, cwd, old, r, reports, dispatched, els = {}) {
   const transcript = typeof input.transcript_path === 'string' && input.transcript_path ? input.transcript_path : old?.transcript;
   const pending = readMarker(sid)?.ack; // a pending ack survives a compaction, a resume and a refile
-  writeMarker(sid, { ...(Array.isArray(pending) && pending.length ? { ack: pending } : {}), ...(old?.promptAt ? { promptAt: old.promptAt } : {}), ...(reports || old?.hadToken ? { hadToken: true } : {}), ...(els.elsewhere ? { elsewhere: true, projectFolders: els.projectFolders || [] } : {}), ...(els.oldServer ? { oldServer: true } : {}), ...(els.ccIds === true || r.ccIds === true ? { ccIds: true } : {}), ...(typeof r.session === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(r.session) ? { wos: r.session } : old?.wos ? { wos: old.wos } : {}), ...(transcript ? { transcript, ident: identityKey(identityOf(transcript)) } : {}), ...(dispatched ?? old?.dispatched ? { dispatched: dispatched ?? old.dispatched } : {}), status: old?.status ?? statusHash(cwd), offset: old?.offset ?? sizeOf(input.transcript_path), stopped: old?.stopped ?? false, project: r.project.name || old?.project, ...('production' in r ? (r.production ? { production: r.production } : {}) : old?.production ? { production: old.production } : {}), ...('contextWarn' in r ? (r.contextWarn === 150 || r.contextWarn === 200 ? { ctxWarn: r.contextWarn } : {}) : old?.ctxWarn ? { ctxWarn: old.ctxWarn } : {}), ...(old?.ctxSteps ? { ctxSteps: input.source === 'compact' ? Object.fromEntries(Object.entries(old.ctxSteps).filter(([k]) => k !== 'main')) : old.ctxSteps } : {}), ...(typeof r.shortOrders === 'string' && r.shortOrders ? { short: r.shortOrders.slice(0, 1200), ...(Number.isInteger(r.shortOrdersVersion) ? { shortV: r.shortOrdersVersion } : {}) } : {}), ...(Array.isArray(r.orders) ? { orders: r.orders.map((o) => o && o.noteId).filter((i) => typeof i === 'string' && /^[A-Za-z0-9_-]{6,64}$/.test(i)).slice(0, 10) } : old?.orders ? { orders: old.orders } : {}), ...(sameFolderText(r.sameFolder) ? { sameFolder: sameFolderText(r.sameFolder), sharedFolder: true } : old?.sharedFolder ? { sharedFolder: true } : {}), ...(reports ? { presence: { state: input.source === 'compact' ? 'working' : 'on', at: Date.now(), postedAt: Date.now() } } : old?.presence ? { presence: old.presence } : {}) });
+  writeMarker(sid, { ...(Array.isArray(pending) && pending.length ? { ack: pending } : {}), ...(old?.promptAt ? { promptAt: old.promptAt } : {}), ...(reports || old?.hadToken ? { hadToken: true } : {}), ...(els.elsewhere ? { elsewhere: true, projectFolders: els.projectFolders || [] } : {}), ...(els.oldServer ? { oldServer: true } : {}), ...(els.ccIds === true || r.ccIds === true ? { ccIds: true } : {}), ...(typeof r.session === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(r.session) ? { wos: r.session } : old?.wos ? { wos: old.wos } : {}), ...(transcript ? { transcript, ident: identityKey(identityOf(transcript)) } : {}), ...(dispatched ?? old?.dispatched ? { dispatched: dispatched ?? old.dispatched } : {}), status: old?.status ?? statusHash(cwd), offset: old?.offset ?? sizeOf(input.transcript_path), stopped: old?.stopped ?? false, ...(typeof r.project.id === 'string' && r.project.id ? { project: r.project.name || old?.project, projectId: r.project.id } : { project: old?.project ?? (r.project.name || undefined), ...(typeof old?.projectId === 'string' ? { projectId: old.projectId } : {}) }), ...(Array.isArray(old?.typed) && old.typed.length ? { typed: old.typed } : {}), ...('production' in r ? (r.production ? { production: r.production } : {}) : old?.production ? { production: old.production } : {}), ...('contextWarn' in r ? (r.contextWarn === 150 || r.contextWarn === 200 ? { ctxWarn: r.contextWarn } : {}) : old?.ctxWarn ? { ctxWarn: old.ctxWarn } : {}), ...(old?.ctxSteps ? { ctxSteps: input.source === 'compact' ? Object.fromEntries(Object.entries(old.ctxSteps).filter(([k]) => k !== 'main')) : old.ctxSteps } : {}), ...(typeof r.shortOrders === 'string' && r.shortOrders ? { short: r.shortOrders.slice(0, 1200), ...(Number.isInteger(r.shortOrdersVersion) ? { shortV: r.shortOrdersVersion } : {}) } : {}), ...(Array.isArray(r.orders) ? { orders: r.orders.map((o) => o && o.noteId).filter((i) => typeof i === 'string' && /^[A-Za-z0-9_-]{6,64}$/.test(i)).slice(0, 10) } : old?.orders ? { orders: old.orders } : {}), ...(sameFolderText(r.sameFolder) ? { sameFolder: sameFolderText(r.sameFolder), sharedFolder: true } : old?.sharedFolder ? { sharedFolder: true } : {}), ...(reports ? { presence: { state: input.source === 'compact' ? 'working' : 'on', at: Date.now(), postedAt: Date.now() } } : old?.presence ? { presence: old.presence } : {}) });
 }
 
 /**
@@ -91,10 +91,13 @@ async function startBrief(input) {
   const ids = { ...(UUID_RE.test(sid || '') ? { ccSession: sid } : {}), ...(SOURCES.includes(input.source) ? { source: input.source } : {}) };
   // Protocol 3: who the session is. The worker route takes title, aiTitle, model and tool; start_work (the key path) takes the name as its label and the model.
   const identity = identityOf(input.transcript_path);
-  const keyIdentity = { ...(identity.title || identity.aiTitle ? { label: identity.title || identity.aiTitle } : {}), ...(identity.model ? { model: identity.model } : {}), ...(identity.account ? { account: identity.account } : {}) };
+  // The key path sends only the person's own title as the label: Claude's AI title is no name (the server would store it as an explicit one).
+  // The title the hook set itself (marker `titled`) is no one's rename: it is not sent back (the server would take it as the latest label and overwrite a newer name).
+  const ours = !!identity.title && identity.title === old?.titled;
+  const keyIdentity = { ...(identity.title && !ours ? { label: identity.title } : {}), ...(identity.model ? { model: identity.model } : {}), ...(identity.account ? { account: identity.account } : {}) };
   let a = null;
   if (workerHome()) {
-    try { a = await agentStart({ ...where, folders, ...repoFacts(cwd), ...ids, ...identity }, sid ? readKept(sid) : null, undefined, { fresh: true }); } catch { a = null; }
+    try { a = await agentStart({ ...where, folders, ...repoFacts(cwd), ...ids, ...identity, ...(ours ? { titleOurs: true } : {}) }, sid ? readKept(sid) : null, undefined, { fresh: true }); } catch { a = null; }
   }
   if (a?.unfiled && a.token && sid) keepToken(sid, a.token, a.until); // no project: the token opens only events and waits
   if (a?.brief) {
@@ -114,7 +117,11 @@ async function startBrief(input) {
   if (unfiled) return unfiledAnswer(sid, input, cwd, remote, folders, unfiled.candidates, false, !!a?.oldServer, a?.session, !!(a?.ccIds || r?.ccIds));
   if (!r || r.unmatched || !r.project) return null;
   if (sid) briefMarker(sid, input, cwd, old, r, reports, a?.brief ? a.dispatched : undefined, a?.brief ? a : {});
-  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: formatBrief(r, { delivers: reports }) } };
+  // The name Work OS holds for the session: set as its title when the transcript's current one differs (Claude Code writes it as a custom-title).
+  // The marker keeps it as `titled` (the prompt hook sets a later change, and sets this one once more if Claude Code's /clear reset ran after the start): a transcript title equal to it is reported as the hook's own, never as a /rename.
+  const held = cleanTitle(r.name?.label);
+  if (held && sid) updateMarker(sid, (m) => ({ ...m, titled: held, titleTry: 0 }));
+  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: formatBrief(r, { delivers: reports }), ...(held && held !== identity.title ? { sessionTitle: held } : {}) } };
 }
 
 /**
@@ -204,6 +211,8 @@ ${same}`);
     }
     if (block) sections.push(`## Orders changed\n${block}\nThese are your rules from now on.`);
   }
+  // The start's one question about production (docs/plans/production-per-project.md 6.5.3), after the Orders and before the State; cut at 1000 so the owner's link survives.
+  if (typeof r.productionAsk === 'string' && r.productionAsk.trim()) sections.push(`## Production\n${cut(r.productionAsk.trim(), 1000)}`);
   const st = r.state && typeof r.state === 'object' ? r.state : null;
   if (st) {
     const next = (st.next || []).map((l, i) => `${i + 1}. ${cut(l.text, 400)}${l.waitsOn ? ` (waits on ${cut(l.waitsOn, 120)})` : ''} [${l.id}]`);
@@ -227,6 +236,10 @@ ${same}`);
     const ids = held ? unreadIdsOf(r.inbox) : [];
     const idLine = ids.length ? `Unread, not shown here: ${ids.join(', ')}. ${delivers ? 'Their text comes with your next prompt or tool call.' : 'Read each with message_status {id}.'}` : '';
     sections.push(`## Messages for this session (${r.inbox.unread ?? 0} unread; read one in full with message_status {id}, answer with reply {id}, close with message_status and a status)${blocks ? '\n' + blocks : ''}${idLine ? '\n' + idLine : ''}`);
+  }
+  const dr = r.discordReports;
+  if (dr && Array.isArray(dr.refs) && dr.refs.length) {
+    sections.push(`## Discord reports\n${cut(`${dr.count ?? dr.refs.length} with no line on Discord yet (oldest ${dr.oldestDays ?? 0} days): ${dr.refs.join(', ')}. The session that holds Now answers (get_task, then discord_reply {task, text}); others tell their person.`, 300)}`);
   }
   const ot = r.openTasks;
   if (ot && Array.isArray(ot.tasks)) {

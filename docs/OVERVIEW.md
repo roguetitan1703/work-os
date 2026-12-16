@@ -31,7 +31,7 @@ A project's **State** is its Now (one goal), Next, Later (found, not chased), De
 3. **One identity.** A Claude session is one row per person, computer and Claude session, through restart, `/clear` and a move to another project; tokens renew. H3 "Session identity".
 4. **Work.** `set_doing` names its task; its lane (branch, slot, task, last result) shows on the project; only the session holding Now records the State, at each merge. `save_state` writes the State; WORK-STATE.md is only a copy the hook writes. H3 "Lanes".
 5. **Messages.** `send_message` goes to a session of yours or to a person's lead session, woken if idle, with a frame saying who sent it and what it may ask; read with `message_status`. `docs/flows/session-messaging.md`; H3.
-6. **Needs.** `ask` only when the person is away or the question is for someone else; while they are in the chat, ask there and record a Decision. A push to production needs a release Need (Yes 1 h or 24 h). H3 "Messages", "release Need"; `docs/flows/enforcement.md`.
+6. **Needs.** `ask` only when the person is away or the question is for someone else; while they are in the chat, ask there and record a Decision. A push to a live project's production, or one not set yet, needs a release Need (Yes 1 h or 24 h). H3 "Messages", "release Need"; `docs/flows/enforcement.md`.
 7. **Feedback.** `feedback` tells Work OS what got in the way; refusals are plain and say what to do; the third same refusal in 30 minutes suggests feedback. H3.
 8. **End.** `end_work` saves the State and leaves a handover; the next session (or `/transfer`) picks it up, and the old session's Needs, messages and holds move to it. H3 "end_work".
 
@@ -44,7 +44,7 @@ A project's **State** is its Now (one goal), Next, Later (found, not chased), De
 
 ## The worker and hooks
 
-The worker is a small program on each PC. It reports sessions and folders, starts and resumes Claude Code, clones repos, installs the hooks and the `/transfer` and `/declutter` skills, reads usage counts from Claude's transcripts, and updates itself from releases signed with Delpat's key. Hooks gate work: refuse hand edits of WORK-STATE.md, refuse production pushes without a release Need, deliver messages and Orders changes into a running session, and report its true state. H3 "Claude Code hooks"; `worker/README.md`; `docs/ops/launcher.md`.
+The worker is a small program on each PC. It reports sessions and folders, starts and resumes Claude Code, clones repos, installs the hooks and the `/transfer` and `/declutter` skills, reads usage counts from Claude's transcripts, and updates itself from releases signed with Delpat's key. Hooks gate work: refuse hand edits of WORK-STATE.md, refuse production pushes on live projects (and those not set yet) without the person's yes or a release Need, and ask once whether a new project is live, deliver messages and Orders changes into a running session, and report its true state. H3 "Claude Code hooks"; `worker/README.md`; `docs/ops/launcher.md`.
 
 ## Keeping a project tidy
 

@@ -315,12 +315,16 @@ const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', p
  * The refusal, naming what to do. `answer` is the grant route's JSON answer ({ allowed: false, open?, owner? }), or one of
  * 'no-token', 'unconfirmed' (the route was unreachable, slow, refused or erroring).
  */
-export function releaseDeny(action, answer, project) {
+export function releaseDeny(action, answer, project, projectId) {
   const what = `Production ${action.label}`;
   if (answer === 'no-token') return deny(`${what} needs an answered release Need, and this session has no Work OS session token: push from a PC with the worker, or the person does it.`);
   if (answer === 'unconfirmed') return deny(`${what}: Work OS could not confirm a release Need. Try again, or the person does it.`);
+  const clean = (x) => String(x || '').replace(/["'\\\r\n]/g, '').slice(0, 60);
+  // The marker's id is shown in tool calls only when it has the shape of one; an id wins over a name (two visible projects may share one).
+  const idOk = typeof projectId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(projectId);
+  if (answer && answer.elsewhere === true) return deny(`${what} on ${clean(project) || 'this project'} is not checked: this session is on ${clean(answer.project) || 'another project'} now (start_work moved it), and Work OS answers for that project only. To push here, move this session back with start_work {project: "${idOk ? projectId : clean(project)}"} and try again; or start a new session in this folder, or the person does it.`);
   if (answer && typeof answer.open === 'number') return deny(`${what} waits for release Need #${answer.open}, which is open: wait for its answer (it comes to this session), then try again.`);
   const owner = answer && typeof answer.owner === 'string' && answer.owner ? ` It goes to ${answer.owner.slice(0, 40)}.` : '';
   const proj = String(project || 'this project').replace(/["\\\n]/g, '').slice(0, 60);
-  return deny(`${what} needs an answered release Need. Call ask {project: "${proj}", kind: "approve", release: true, ask: "Release ${action.what === 'cli' ? action.name : action.name}"}.${owner} The answer comes to this session; then try again.`);
+  return deny(`${what} needs an answered release Need. Call ask {project: "${idOk ? projectId : proj}", kind: "approve", release: true, ask: "Release ${action.what === 'cli' ? action.name : action.name}"}.${owner} The answer comes to this session; then try again.`);
 }

@@ -28,13 +28,14 @@ const { FILES } = await import('../hooks-install.mjs');
 const TOKEN = 'wst_' + 'r'.repeat(43);
 const seen = [];
 let eventStatus = () => 200;
+let startStatus = () => 200;
 const server = http.createServer((req, res) => {
   let b = '';
   req.on('data', (d) => (b += d));
   req.on('end', () => {
     const body = b ? JSON.parse(b) : {};
     seen.push({ url: req.url, body });
-    const st = req.url === '/api/agent/event' ? eventStatus(body) : 200;
+    const st = req.url === '/api/agent/event' ? eventStatus(body) : req.url === '/api/agent/start' ? startStatus(body) : 200;
     res.writeHead(st, { 'content-type': 'application/json' });
     res.end(JSON.stringify(st === 200 ? { state: 'idle' } : { error: 'no' }));
   });
@@ -183,4 +184,54 @@ test('5. the WORK_OS_KEY path with no worker config: the user settings file, els
     if (keep.key === undefined) delete process.env.WORK_OS_KEY; else process.env.WORK_OS_KEY = keep.key;
     if (keep.url === undefined) delete process.env.WORK_OS_URL; else process.env.WORK_OS_URL = keep.url;
   }
+});
+
+// Session title review 3: the 400 retries of the start and the identity.
+const starts = { get length() { return seen.filter((x) => x.url === '/api/agent/start').length; }, set length(_) { seen.length = 0; }, at: (i) => seen.filter((x) => x.url === '/api/agent/start').map((x) => x.body).at(i) };
+const KEY = 'wkr_' + 'a'.repeat(43);
+
+test('9. a start with titleOurs and no .proc is retried once without titleOurs on a 400', async () => {
+  startStatus = (b) => ('titleOurs' in b ? 400 : 200);
+  starts.length = 0;
+  const r = await lib.postStart(KEY, { project: 'x', titleOurs: true, title: 'T' });
+  assert.equal(r?.status, 200);
+  assert.equal(starts.length, 2);
+  assert.equal(starts.at(0).titleOurs, true);
+  assert.ok(!('titleOurs' in starts.at(1)));
+  assert.ok(!r.oldServer, 'only titleOurs was refused: not an old server');
+});
+
+test('10. a 400 on a start with proc and titleOurs: first without titleOurs only (proc kept, not old), then the plain body', async () => {
+  const proc = { pid: 1234, start: 5678 };
+  startStatus = (b) => ('titleOurs' in b ? 400 : 200);
+  starts.length = 0;
+  const r = await lib.postStart(KEY, { project: 'x', titleOurs: true, proc });
+  assert.equal(r?.status, 200);
+  assert.equal(starts.length, 2);
+  assert.deepEqual(starts.at(1).proc, proc);
+  assert.ok(!r.oldServer, 'the session is not marked old');
+  startStatus = (b) => ('titleOurs' in b || 'proc' in b ? 400 : 200);
+  starts.length = 0;
+  const r2 = await lib.postStart(KEY, { project: 'x', titleOurs: true, proc });
+  assert.equal(r2?.status, 200);
+  assert.equal(starts.length, 3);
+  assert.ok(!('proc' in starts.at(2)) && !('titleOurs' in starts.at(2)));
+  assert.equal(r2.oldServer, true);
+  startStatus = () => 200;
+});
+
+test('11. no time left for the ours retry: the account retry is not posted and noAccount is not set', async () => {
+  const tr = path.join(tmp, 'tr11.jsonl');
+  fs.writeFileSync(tr, JSON.stringify({ type: 'custom-title', customTitle: 'Our name' }) + '\n');
+  const SID11 = '5a1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e58';
+  lib.keepToken(SID11, TOKEN);
+  lib.writeMarker(SID11, { transcript: tr, ident: '', titled: 'Our name', presence: { state: 'idle', at: Date.now(), postedAt: Date.now() } });
+  eventStatus = () => { lib.run.deadline = Date.now() + 20; return 400; };
+  try {
+    seen.length = 0;
+    await lib.postEvent(SID11, 'prompt');
+    assert.equal(events().length, 1, 'only the first post: no time for a retry');
+    assert.equal(events()[0].body.identity.ours, true);
+    assert.equal(lib.readMarker(SID11).noAccountAt, undefined, 'the account is not blamed for a retry never posted');
+  } finally { eventStatus = () => 200; lib.run.deadline = 0; }
 });

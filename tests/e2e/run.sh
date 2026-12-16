@@ -65,6 +65,7 @@ flow-h6|flow-h6.mjs|none|plain
 flow-h7|flow-h7.mjs|none|plain
 flow-h9|flow-h9.mjs|none|plain
 flow-h8|flow-h8.mjs|none|plain
+flow-live|flow-live.mjs|none|plain
 flow-h10|flow-h10.mjs|none|plain
 flow-h13|flow-h13.mjs|none|plain
 flow-h13-ui|flow-h13-ui.mjs|none|plain

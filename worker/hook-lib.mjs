@@ -6,7 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { WORK_OS_TOOLS } from './hook-work-os-tools.mjs';
+import { WORK_OS_TOOLS, isWorkOsServer, readUserServer, serverNameOf } from './hook-work-os-tools.mjs';
 import { fileURLToPath } from 'node:url';
 import { checkBaseUrl, hostName, loadConfig } from './config.mjs';
 import { getToken } from './secret.mjs';
@@ -41,7 +41,7 @@ export const EVENTS = [
   // Refuse hand edits of WORK-STATE.md (it is a copy of the Work OS State), and put this session's id into every Work OS call (worker/hook-pre-tool.mjs sessionInput).
   { event: 'pre-tool', claudeEvent: 'PreToolUse', matcher: `Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Read|Grep|Glob|mcp__.*__(${WORK_OS_TOOLS.join('|')})`, timeoutS: 5 },
   // After a State save or read: write WORK-STATE.md from the answer and commit that file alone.
-  { event: 'post-tool', claudeEvent: 'PostToolUse', matcher: 'mcp__.*__(save_state|import_state|get_state|end_work|log_progress|set_doing|hand_in|complete_task)', timeoutS: 20 },
+  { event: 'post-tool', claudeEvent: 'PostToolUse', matcher: 'mcp__.*__(save_state|import_state|get_state|end_work|log_progress|set_doing|hand_in|complete_task|mark_live)', timeoutS: 20 },
   // Session state and messages (POST /api/agent/event and /api/agent/wait, a session token only: a PC's own hooks, so a repo's cloud
   // entries leave these out). The prompt hook waits for the answer (a message waiting for the session goes into its context);
   // the notification hook runs in the background (async).
@@ -263,7 +263,7 @@ export async function postEvent(sid, event, extra = {}, timeoutMs = 1500, opts =
     const m0 = readMarker(sid);
     // Server trouble: one failed post silences this session's tool events for 5 minutes (sync hooks never stall on a down server). A
     // state change (prompt, stop, notify, end) is always tried, within the hook's deadline, so the state is never left behind.
-    if ((event === 'tool' || event === 'tool-start' || event === 'result') && serverDown(m0, at)) return null;
+    if ((event === 'tool' || event === 'tool-start' || event === 'result') && extra.said === undefined && serverDown(m0, at)) return null;
     let ms = withinDeadline(timeoutMs);
     if (ms < 150) return null; // the hook's own time is up
     // C3: the token ran out (or is missing) for a session that had one: renew it (the prompt hook may also start again on an old server).
@@ -284,7 +284,7 @@ export async function postEvent(sid, event, extra = {}, timeoutMs = 1500, opts =
       const acct = typeof m0.noAccountAt === 'number' && at - m0.noAccountAt < 86_400_000 ? null : sessionAccount()?.label;
       const meta = { ...transcriptMeta(m0.transcript), ...(acct ? { account: acct } : {}) };
       const k = identityKey(meta);
-      if (k !== (m0.ident ?? '')) ident = { key: k, send: { ...(meta.title ? { title: meta.title } : {}), ...(meta.aiTitle ? { aiTitle: meta.aiTitle } : {}), ...(meta.model ? { model: meta.model } : {}), ...(meta.account ? { account: meta.account } : {}) } };
+      if (k !== (m0.ident ?? '')) ident = { key: k, send: { ...(meta.title ? { title: meta.title } : {}), ...(meta.title && meta.title === m0.titled ? { ours: true } : {}), ...(meta.aiTitle ? { aiTitle: meta.aiTitle } : {}), ...(meta.model ? { model: meta.model } : {}), ...(meta.account ? { account: meta.account } : {}) } };
     }
     const body = (id) => ({ event, ...extra, ...(id && Object.keys(id).length ? { identity: id } : {}), ...(sent ? { ack: sent } : {}), at });
     try { r = await postAgent('/api/agent/event', token, body(ident?.send), ms); } catch {}
@@ -293,14 +293,20 @@ export async function postEvent(sid, event, extra = {}, timeoutMs = 1500, opts =
       const ms3 = withinDeadline(timeoutMs);
       if (t2 && ms3 >= 150) { token = t2; try { r = await postAgent('/api/agent/event', token, body(ident?.send), ms3); } catch { r = null; } }
     }
+    // A server rolled back below the title release refuses `ours` (its identity schema is strict): once more without it, before the account is blamed.
+    if (r?.status === 400 && ident?.send.ours) {
+      const { ours: _o, ...rest } = ident.send;
+      ident = { key: ident.key, send: rest };
+      const ms2 = withinDeadline(timeoutMs);
+      if (ms2 >= 150) { try { r = await postAgent('/api/agent/event', token, body(rest), ms2); } catch { r = null; } }
+    }
     let noAccount = false;
     if (r?.status === 400 && ident?.send.account) {
       // A new hook against an older server: once more without the account, and remember not to send it.
-      noAccount = true;
       const { account: _a, ...rest } = ident.send;
       ident = { key: identityKey(rest), send: rest };
       const ms2 = withinDeadline(timeoutMs);
-      if (ms2 >= 150) { try { r = await postAgent('/api/agent/event', token, body(rest), ms2); } catch { r = null; } }
+      if (ms2 >= 150) { noAccount = true; try { r = await postAgent('/api/agent/event', token, body(rest), ms2); } catch { r = null; } }
     }
     const ok = r?.status === 200;
     if (ok) extendToken(sid, r.b?.expiresAt);
@@ -506,6 +512,26 @@ export function hookBase() {
   return checkBaseUrl(workerHome() ? loadConfig(workerHome()).baseUrl : deps.userUrl() || (cloud && run.server) || DEFAULT_URL);
 }
 
+/** Is the server this call goes to Work OS: by name, by the host of the person's own server entry, or by a Work OS credential in it (hook-work-os-tools.mjs). */
+export function onWorkOsServer(input) {
+  const name = serverNameOf(input);
+  let host = '';
+  try { host = new URL(hookBase()).host.toLowerCase(); } catch {}
+  return isWorkOsServer(name, /^work-?os$/i.test(name) ? null : readUserServer(name), host);
+}
+
+/** The marker's production with the answer's: a `production` key with a value sets it, null removes it, no key keeps the old one (docs/plans/production-per-project.md 6.5.4). */
+export function productionPatch(answer, old) {
+  if (answer && typeof answer === 'object' && 'production' in answer) return answer.production ? { production: answer.production } : {};
+  return old ? { production: old } : {};
+}
+
+/** Each list of two production objects as the union of both, in order (the post-tool hook adds a mark_live answer to the marker's). */
+export function productionUnion(a, b) {
+  const un = (x, y) => [...new Set([...(Array.isArray(x) ? x : []), ...(Array.isArray(y) ? y : [])])];
+  return { remotes: un(a?.remotes, b?.remotes), branches: un(a?.branches, b?.branches), targets: un(a?.targets, b?.targets) };
+}
+
 /** `fail` (optional object): when the fetch itself throws (network down, timeout, a bad header value), `fail.network` gets the message; the answer is null either way. */
 export async function mcpCall(name, args, fail) {
   const key = process.env.WORK_OS_KEY || '';
@@ -536,13 +562,13 @@ export async function mcpCall(name, args, fail) {
  * token). Returns { status, b } (b is the JSON answer on 200, else null), or null when this copy is not installed. Never
  * follows a redirect, so the credential cannot be sent to another address.
  */
-export async function postAgent(apiPath, cred, body, timeoutMs = TIMEOUT_MS, signal = null) {
+export async function postAgent(apiPath, cred, body, timeoutMs = TIMEOUT_MS, signal = null, headers = {}) {
   const home = workerHome();
   if (!home) return null;
   const base = checkBaseUrl(loadConfig(home).baseUrl);
   const res = await fetch(base + apiPath, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${cred}`, ...hookHeaders() },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${cred}`, ...hookHeaders(), ...headers },
     body: JSON.stringify(body),
     signal: signal ? AbortSignal.any([AbortSignal.timeout(Math.max(1, withinDeadline(timeoutMs))), signal]) : AbortSignal.timeout(Math.max(1, withinDeadline(timeoutMs))),
     redirect: 'error',
@@ -563,8 +589,8 @@ const withProc = (body) => {
   return proc ? { ...body, proc } : body;
 };
 
-/** The body without the fields only a new server knows (`proc`, `renew`). */
-const withoutNew = ({ proc: _p, renew: _r, ...rest }) => rest;
+/** The body without the fields only a new server knows (`proc`, `renew`, `titleOurs`: a server rolled back below the title release refuses it). */
+const withoutNew = ({ proc: _p, renew: _r, titleOurs: _t, ...rest }) => rest;
 
 /**
  * POST /api/agent/start with `cred`; the body gets `proc`. An old server's start schema is strict and answers 400 to a field it does
@@ -576,9 +602,17 @@ export async function postStart(cred, body, timeoutMs = TIMEOUT_MS, skipNew = fa
   const first = skipNew ? withoutNew(body) : withProc(body);
   const r = await postAgent('/api/agent/start', cred, first, timeoutMs);
   if (skipNew) return r && { ...r, oldServer: true };
-  if (r?.status === 400 && first.proc && !first.renew) {
-    const ms = withinDeadline(timeoutMs);
+  if (r?.status === 400 && (first.proc || first.titleOurs) && !first.renew) {
+    let ms = withinDeadline(timeoutMs);
     if (ms < 150) return r;
+    // A server rolled back below the title release refuses only `titleOurs`: try without it first (keeping `proc`, so the session is not marked old and renew still works).
+    if (first.titleOurs) {
+      const { titleOurs: _t, ...noTitle } = first;
+      const r1 = await postAgent('/api/agent/start', cred, noTitle, ms);
+      if (r1?.status !== 400 || !first.proc) return r1;
+      ms = withinDeadline(timeoutMs);
+      if (ms < 150) return r1;
+    }
     const r2 = await postAgent('/api/agent/start', cred, withoutNew(first), ms);
     return r2 && { ...r2, oldServer: true };
   }

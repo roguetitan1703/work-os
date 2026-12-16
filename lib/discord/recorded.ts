@@ -7,6 +7,8 @@ import { api, DiscordError } from './client';
 // `wo:undo:<ref>`, `wo:done:<ref>` and the select `wo:for:<ref>`.
 
 export const MAX_FOR_OPTIONS = 25;
+/** The one emoji the bot puts on a post it recorded as a report. */
+export const REPORT_EMOJI = '\u{1F4DD}';
 
 /** Link text can't contain brackets; the url in <> suppresses the embed preview. */
 export function mdLink(text: string, url: string): string {
@@ -58,6 +60,17 @@ export async function postReply(channelId: string, toMessageId: string, content:
   } catch (e) {
     console.error('[discord] reply failed:', e instanceof DiscordError ? `${e.status} ${e.message}` : e instanceof Error ? e.message : e);
     return null;
+  }
+}
+
+/** One emoji on a post, from the bot ("Recorded", without a message). False when Discord refuses (no Add Reactions, or any error): the caller then posts the Recorded reply. Never throws. */
+export async function addReaction(channelId: string, messageId: string, emoji = REPORT_EMOJI): Promise<boolean> {
+  try {
+    await api(`/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}/@me`, { method: 'PUT' });
+    return true;
+  } catch (e) {
+    console.error('[discord] reaction failed:', e instanceof DiscordError ? `${e.status} ${e.message}` : e instanceof Error ? e.message : e);
+    return false;
   }
 }
 

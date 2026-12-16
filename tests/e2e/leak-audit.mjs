@@ -474,7 +474,9 @@ try {
       for (const k of ['btnUndo', 'btnDone', 'btnFor', 'btnReply']) {
         const r = await mustMcp(A.chat, 'add_task', { title: can(tg + k, allow) + ' recorded from Discord', project: o.projectName, assignee: 'me' });
         o[k] = r.created.ref;
-        await rawDb.collection('tasks').updateOne({ orgId: A.orgId, ref: o[k] }, { $set: { source: { kind: 'discord', guildId: G1, channelId: GEN1, messageId: '88800000000000' + String(1000 + ++mid), url: 'https://discord.com/channels/1/2/3', tracked: 'issue', replyId: '777000000000' + String(100000 + mid), replyChannelId: GEN1 } } });
+        const btnMid = '88800000000000' + String(1000 + ++mid);
+        if (o === P && k === 'btnReply') P.btnMsg = btnMid; // the file route probe (build 4) aims at this report's post
+        await rawDb.collection('tasks').updateOne({ orgId: A.orgId, ref: o[k] }, { $set: { source: { kind: 'discord', guildId: G1, channelId: GEN1, messageId: btnMid, url: 'https://discord.com/channels/1/2/3', tracked: 'issue', replyId: '777000000000' + String(100000 + mid), replyChannelId: GEN1 } } });
       }
     }
   }
@@ -568,6 +570,8 @@ try {
   // Discord messages: the first organization's #general (A and T), its #secret (A only), the second's (X)
   const mid = n => '8880000000000000' + String(n).padStart(2, '0');
   msgs[GEN1] = [{ id: mid(1), channel_id: GEN1, content: can('dgen1', ['A', 'T']), author: { id: DU, username: 'u' }, timestamp: now.toISOString(), mentions: [], mention_roles: [], mention_everyone: false, embeds: [], attachments: [], type: 0 }];
+  // the post of A's private bug-channel report (P.btnMsg), with one file: only A's own organization-scoped lookup finds it (route /api/discord/file)
+  msgs[GEN1].push({ id: P.btnMsg, channel_id: GEN1, content: '', author: { id: DU, username: 'u' }, timestamp: now.toISOString(), mentions: [], mention_roles: [], mention_everyone: false, embeds: [], attachments: [{ filename: 'lkq-report.png', url: `http://127.0.0.1:${process.env.E2E_DISCORD_PORT || 4401}/cdn/lkq.png`, size: 8, content_type: 'image/png' }], type: 0 });
   msgs[SEC1] = [{ id: mid(2), channel_id: SEC1, content: can('dsec1', ['A']), author: { id: DU, username: 'u' }, timestamp: now.toISOString(), mentions: [], mention_roles: [], mention_everyone: false, embeds: [], attachments: [{ filename: 'lkq-secret.png', url: `http://127.0.0.1:${process.env.E2E_DISCORD_PORT || 4401}/cdn/lkq.png`, size: 8, content_type: 'image/png' }], type: 0 }];
   msgs[GEN2] = [{ id: mid(3), channel_id: GEN2, content: can('dgen2', ['X']), author: { id: DU, username: 'u' }, timestamp: now.toISOString(), mentions: [], mention_roles: [], mention_everyone: false, embeds: [], attachments: [{ filename: 'lkq-other.png', url: `http://127.0.0.1:${process.env.E2E_DISCORD_PORT || 4401}/cdn/lkq.png`, size: 8, content_type: 'image/png' }], type: 0 }];
 
@@ -630,6 +634,11 @@ try {
   // A second target for owner calls that destroy one (each control needs its own; the attackers aim at the same one)
   Object.assign(TARGET.T, { trashRef2: P.trashRef, trashRef3: P.trashRef, trashRef4: P.trashRef, comment2: P.comment, sub2: P.subNote, invite2: A.invite, boiler: P.projNote, give: P.giveRef });
   Object.assign(TARGET.X, { trashRef2: S.trashRef, trashRef3: S.trashRef, trashRef4: S.trashRef, comment2: S.comment, sub2: P.subNote, invite2: A.invite, boiler: S.note, give: S.taskRef });
+  // A's own hook-style session on A's project (no words recorded for it): the one mark_live probes name
+  const markCc = randomUUID();
+  const markSt = await req('POST', '/api/agent/start', { bearer: A.wkr, headers: { 'x-work-os-hook': '3' }, body: { folders: ['lkqf0001'], remote: P.remote, branch: 'main', ccSession: markCc, source: 'startup' } });
+  if (markSt.status !== 200) throw new Error('mark_live setup: ' + markSt.text.slice(0, 200));
+  TARGET.T.markSess = TARGET.X.markSess = markCc;
   Object.assign(TARGET.T, { ordersNote: P.ordersNote, msg: P.msg, msgReq: P.msgReq, sid: P.sid, sidRow: (await rawDb.collection('presence').findOne({ _id: { $regex: ':s:' + P.sid } }))?._id });
   Object.assign(TARGET.X, { ordersNote: S.ordersNote, msg: S.msg, msgReq: S.msgReq, sid: S.sid, sidRow: (await rawDb.collection('presence').findOne({ _id: { $regex: ':s:' + S.sid } }))?._id });
   Object.assign(FAKE, { trashRef2: 92001, trashRef3: 92002, trashRef4: 92003, comment2: fakeUuid(), sub2: mutate(P.subNote2), invite2: oid(), boiler: mutate(P.boiler), give: 94000 });
@@ -641,11 +650,15 @@ try {
   Object.assign(TARGET.T, { btnUndo: P.btnUndo, btnDone: P.btnDone, btnFor: P.btnFor, btnReply: P.btnReply });
   Object.assign(TARGET.X, { btnUndo: S.btnUndo, btnDone: S.btnDone, btnFor: S.btnFor, btnReply: S.btnReply });
   Object.assign(FAKE, { btnUndo: 95001, btnDone: 95002, btnFor: 95003, btnReply: 95004 });
+  // The file route's post (P.btnMsg, in #general): T and X aim at it (X is in another organization), a made-up post id is the twin.
+  Object.assign(TARGET.T, { btnMsg: P.btnMsg });
+  Object.assign(TARGET.X, { btnMsg: P.btnMsg });
+  FAKE.btnMsg = '888000000000099999';
   // A's own (the control calls)
   FAKE_REF.v = FAKE;
-  const OWN = { task: P.task, ref: P.taskRef, looseRef: P.looseRef, trashRef: P.trashRef, archRef: P.archRef, project: P.project, projectName: P.projectName, note: P.projNote, noteTitle: P.projNoteTitle, taskNote: P.noteId, sub: P.subNote, comment: P.comment, item: P.itemRef, itemProject: P.project, device: A.dev, folder: A.folder, session: A.session, job: A.job, review: A.review, push: A.push, passkey: String(A.passkey), invite: A.invite, member: R.userId, remote: P.remote, trashRef2: P.trashRef2, trashRef3: P.trashRef3, trashRef4: P.trashRef4, comment2: P.comment2, sub2: P.subNote2, invite2: A.invite2, boiler: P.boiler, give: P.giveRef };
+  const OWN = { task: P.task, ref: P.taskRef, looseRef: P.looseRef, trashRef: P.trashRef, archRef: P.archRef, project: P.project, projectName: P.projectName, note: P.projNote, noteTitle: P.projNoteTitle, taskNote: P.noteId, sub: P.subNote, comment: P.comment, item: P.itemRef, itemProject: P.project, device: A.dev, folder: A.folder, session: A.session, markSess: markCc, job: A.job, review: A.review, push: A.push, passkey: String(A.passkey), invite: A.invite, member: R.userId, remote: P.remote, trashRef2: P.trashRef2, trashRef3: P.trashRef3, trashRef4: P.trashRef4, comment2: P.comment2, sub2: P.subNote2, invite2: A.invite2, boiler: P.boiler, give: P.giveRef };
 
-  Object.assign(OWN, { btnUndo: P.btnUndo, btnDone: P.btnDone, btnFor: P.btnFor, btnReply: P.btnReply });
+  Object.assign(OWN, { btnUndo: P.btnUndo, btnDone: P.btnDone, btnFor: P.btnFor, btnReply: P.btnReply, btnMsg: P.btnMsg });
   OWN.ordersNote = P.ordersNote;
   FAKE.ordersNote = mutate(P.ordersNote);
   OWN.msg = P.msg;
@@ -1341,7 +1354,7 @@ function AUDIT() {
   const M = (tool, args, o = {}) => ({ kind: 'mcp', ok: mcpOk, call: ({ cred, o: t, ctx }) => mcpCall(cred, tool, typeof args === 'function' ? args(t, ctx) : args), ...o });
   const Mc = (tool, args, o = {}) => ({ ...M(tool, args, o), kind: 'mcp-code' });
   const aim = (keys, o = {}) => ({ aim: true, aimKeys: keys, ...o });
-  const act = (name, args, o = {}) => ({ kind: 'action', ok: actOk, call: ({ p, o: t, ctx }) => action(name, typeof args === 'function' ? args(t, ctx, p) : args, { cookie: p.cookie }), ...o });
+  const act = (name, args, o = {}) => ({ kind: 'action', ok: actOk, call: async ({ p, o: t, ctx }) => action(name, typeof args === 'function' ? await args(t, ctx, p) : args, { cookie: p.cookie }), ...o });
   const page = (url, o = {}) => ({ kind: 'page', ok: pageOk, call: async ({ p, o: t, ctx }) => req('GET', typeof url === 'function' ? url(t, ctx) : url, { cookie: p.cookie }), ...o });
   const route = (method, url, o = {}) => ({ kind: 'route', ok: r => two(r.status), call: async ({ p, o: t, ctx }) => req(method, typeof url === 'function' ? url(t, ctx) : url, { cookie: p.cookie, ...(o.useKey ? { bearer: p.chat } : {}), body: typeof o.body === 'function' ? o.body(t, ctx) : o.body }), ...o });
   const worker = (method, url, body, o = {}) => ({ kind: 'worker', ok: r => two(r.status), call: async ({ p, o: t, ctx }) => req(method, url, { bearer: p.wkr, body: typeof body === 'function' ? body(t, ctx) : body }), ...o });
@@ -1450,6 +1463,9 @@ function AUDIT() {
   );
   add('mcp usage', M('usage', {}), M('usage', { range: 'today' }, { label: 'today' }), Mc('usage', {}, { label: 'code key' }));
   add('mcp list_sessions', M('list_sessions', { include_gone: true }), M('list_sessions', t => ({ project: t.project, include_gone: true }), aim(['project'], { label: 'by project', control: false, ok: r => r.ok && r.json?.sessions?.length > 0 })));
+  // mark_live takes no project (the server knows the placement) and no field can say "not live". A probe has no session record, so it is refused with words that name no project.
+  // Every probe names A's session (the seeded one, t.sid): only A's own call finds its record, and is refused for the missing words; T and X naming it find no record of theirs.
+  add('mcp mark_live', { ...Mc('mark_live', {}, aim(['markSess'], { label: "A's session, no record of the words", controlOk: r => /did not see these words/.test(r.text) })), call: ({ cred, o: t }) => mcpCall(cred, 'mark_live', { branch: 'lkqmain', quote: 'lkq says it is live on lkqmain' }, { ...OLD_HOOK, 'X-Work-OS-Session': t.markSess }) });
   add('mcp slot', M('slot', { action: 'acquire', machine: 'lkq-slot-box' }, { label: 'acquire' }), M('slot', { action: 'release', machine: 'lkq-slot-box' }, { label: 'release' }));
   const dOk = r => r.ok;
   add('mcp discord_list_channels', M('discord_list_channels', {}, { ok: dOk }));
@@ -1507,7 +1523,9 @@ function AUDIT() {
   add(`action ${A_}editCommentAction`, act(A_ + 'editCommentAction', t => [t.comment, 'lkq edited'], aim(['comment'])));
   add(`action ${A_}deleteCommentAction`, act(A_ + 'deleteCommentAction', t => [t.comment], aim(['comment'], { stage: 2 })));
   add(`action ${A_}createProjectAction`, act(A_ + 'createProjectAction', [{ name: `lkq own project ${hex(3)}`, visibility: 'private' }]));
-  add(`action ${A_}setProductionAction`, act(A_ + 'setProductionAction', t => [t.project, null], aim(['project'])), act(A_ + 'setProductionAction', ['constructor', null], { label: 'prototype key', aim: true, aimKeys: [], control: false }));
+  // Not live, with what the sheet saw (the stale check reads the project's current productionAt and code remotes just before the call).
+  const prodNo = async id => { const d = await rawDb.collection('projects').findOne({ _id: String(id) }); return { live: 'no', seenAt: d?.productionAt ? new Date(d.productionAt).toISOString() : null, seenCode: (d?.code ?? []).map(l => String(l.remote ?? '').replace(/^https?:\/\/[^/]+\//, '').replace(/\.git$/, '').toLowerCase()).filter(Boolean) }; };
+  add(`action ${A_}setProductionAction`, act(A_ + 'setProductionAction', async t => [t.project, await prodNo(t.project)], aim(['project'])), act(A_ + 'setProductionAction', ['constructor', { live: 'no', seenAt: null, seenCode: [] }], { label: 'prototype key', aim: true, aimKeys: [], control: false }));
   add(`action ${A_}setNudgesAction`, act(A_ + 'setNudgesAction', t => [t.project, true], aim(['project'])), act(A_ + 'setNudgesAction', ['constructor', true], { label: 'prototype key', aim: true, aimKeys: [], control: false }));
   add(`action ${A_}setDiscordChannelAction`, act(A_ + 'setDiscordChannelAction', t => [t.project, null, true], aim(['project'])), act(A_ + 'setDiscordChannelAction', ['constructor', null, true], { label: 'prototype key', aim: true, aimKeys: [], control: false }));
   add(`action ${A_}setContextWarnAction`, act(A_ + 'setContextWarnAction', t => [t.project, 150], aim(['project'])), act(A_ + 'setContextWarnAction', ['constructor', 150], { label: 'prototype key', aim: true, aimKeys: [], control: false }));
@@ -1699,6 +1717,11 @@ function AUDIT() {
   add('route POST /api/cron/reel', { kind: 'route', ok: r => two(r.status), call: ({ p }) => req('POST', '/api/cron/reel', { cookie: p.cookie, bearer: p.chat, body: { post: 'lkq', container: '10000001', slot: 1900000000 } }), control: false /* the CRON_SECRET holder is the server timer; the reel suite runs it */ });
   add('route GET /api/discord/connect', route('GET', '/api/discord/connect', { ok: r => r.status === 303 && /oauth2\/authorize/.test(r.location ?? ''), controlOk: r => r.status === 303 && /oauth2\/authorize/.test(r.location ?? '') }));
   add('route GET /api/discord/connect/callback', route('GET', '/api/discord/connect/callback?code=lkqcode&state=lkqstatelkqstatelkqstate1', { ok: r => r.status === 303 && /discord=linked/.test(r.location ?? ''), controlOk: r => r.status === 303 && /discord=failed/.test(r.location ?? '') }));
+  // A bug-channel report's file link: a fresh Discord link for whoever may see the task (scope), 404 for everyone else.
+  const fileRoute = o => `/api/discord/file/${o.btnMsg}/1`;
+  add('route GET /api/discord/file/[message]/[n]',
+    { kind: 'route', label: 'signed in', aim: true, aimKeys: ['btnMsg'], ok: r => r.status === 302, controlOk: r => r.status === 302, call: ({ p, o }) => req('GET', fileRoute(o), { cookie: p.cookie }) },
+    { kind: 'route', label: 'chat key alone', aim: true, aimKeys: ['btnMsg'], ok: r => r.status === 302, controlOk: r => r.status === 302, call: ({ p, o }) => req('GET', fileRoute(o), { bearer: p.chat }) });
   add('route POST /api/discord/gateway', { kind: 'route', ok: r => two(r.status), call: ({ p }) => req('POST', '/api/discord/gateway', { cookie: p.cookie, bearer: p.chat, body: { event: 'READY', data: {} } }), control: false /* only the listener holds the CRON_SECRET; the discord-v4 suite runs it */ });
   add('route POST /api/discord/interactions', { kind: 'route', ok: r => two(r.status), call: () => req('POST', '/api/discord/interactions', { body: '{"type":1}', headers: { 'x-signature-ed25519': '00'.repeat(64), 'x-signature-timestamp': String(Math.floor(Date.now() / 1000)) } }), label: 'unsigned', control: false });
   // Mailloom's intake (lib/intake.ts): only the intake token opens it, never a session or a Work OS key (in this suite's
