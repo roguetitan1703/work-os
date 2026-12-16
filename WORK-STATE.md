@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 491. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 493. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -24,6 +24,7 @@ Copy of the Work OS state, version 491. WORK-STATE.md is a copy of the State, wr
 16. Production per project (Om 14-15 Dec, build yes): plan docs/plans/production-per-project.md written (live yes/no field, migration keeps every guard, mark_live from the person's typed words via hook hash, only a person sets Not live). Parts 1+2 on dev (6ab3d24); Om yes to 4 choices; owned-question row merged and pushed (dev fafff7a). 4 choices asked of Om (owner-only Not live, migration all live, one branch, ARCHITECTURE row); built with the recommended answers unless he says otherwise. — waits on plan review
 17. Session-title fix (Om 15 Dec, continuing sessions don't rename themselves) merged to dev 4bee5ee and pushed (dev a2d5700, pre-push check passed, check:owners ok) after 4 review rounds (npm run check ok; flow-pickup 70, hook-identity 22, flow-hooks 28, sessions-state 37, leak-audit 283; worker 586). Ships in release 3: server first, then the signed worker. After it is live: check one desktop session's title; /clear retry assumption not verified. — waits on release 3 (Om's yes)
 18. Incident (note ed21926006): the workos box was broken into via the CVM Vite dev server (3-14 Dec); treat every Work OS secret on it as stolen (/etc/work-os/env, reel.env, Atlas URI, Discord bot, Mailloom pair). Om, Akash and the ops session handle the move and rotation (Om 16 Dec: "we are handling everything else"); the lead does not. No release 3 until they say where it goes. Worker signing key was never on the box (DPAPI on Om's PC + Bitwarden). — waits on Om's go and Akash's new server
+19. Release 3 on master 8f3152d (17 Dec, Om's yes; check passed). Next: sign the worker, PC build, upload to manual-builds; the new box (13.232.149.17) deploys at 03:00 IST. Then on the box (Akash, office SSH): backup first, migrate-production-live --before <deploy time>, and release 2's backfill-device-names. — waits on PC build + upload, then 03:00 IST deploy
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -161,4 +162,4 @@ Copy of the Work OS state, version 491. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:87f91658806925756e3894711a9642dbcfbd6ef7 -->
+<!-- work-os-copy sha1:fe2d36ad6111d802fcc65c3c52a8e1cd1e7e490d -->
