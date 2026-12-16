@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 494. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 495. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -24,7 +24,7 @@ Copy of the Work OS state, version 494. WORK-STATE.md is a copy of the State, wr
 16. Production per project (Om 14-15 Dec, build yes): plan docs/plans/production-per-project.md written (live yes/no field, migration keeps every guard, mark_live from the person's typed words via hook hash, only a person sets Not live). Parts 1+2 on dev (6ab3d24); Om yes to 4 choices; owned-question row merged and pushed (dev fafff7a). 4 choices asked of Om (owner-only Not live, migration all live, one branch, ARCHITECTURE row); built with the recommended answers unless he says otherwise. — waits on plan review
 17. Session-title fix (Om 15 Dec, continuing sessions don't rename themselves) merged to dev 4bee5ee and pushed (dev a2d5700, pre-push check passed, check:owners ok) after 4 review rounds (npm run check ok; flow-pickup 70, hook-identity 22, flow-hooks 28, sessions-state 37, leak-audit 283; worker 586). Ships in release 3: server first, then the signed worker. After it is live: check one desktop session's title; /clear retry assumption not verified. — waits on release 3 (Om's yes)
 18. Incident (note ed21926006): the workos box was broken into via the CVM Vite dev server (3-14 Dec); treat every Work OS secret on it as stolen (/etc/work-os/env, reel.env, Atlas URI, Discord bot, Mailloom pair). Om, Akash and the ops session handle the move and rotation (Om 16 Dec: "we are handling everything else"); the lead does not. No release 3 until they say where it goes. Worker signing key was never on the box (DPAPI on Om's PC + Bitwarden). — waits on Om's go and Akash's new server
-19. Release 3 on master 8f3152d (17 Dec, Om's yes; check passed). Signed (worker 20261216.184719) PC build uploaded to manual-builds (sha256 490b5371); the new box (13.232.149.17) deploys it at 03:00 IST 17 Dec. Then on the box (Akash, office SSH): backup first, migrate-production-live --before <deploy time>, and release 2's backfill-device-names. — waits on PC build + upload, then 03:00 IST deploy
+19. Release 3 LIVE on the new box since 03:01 IST 17 Dec (8f3152d, replaced c0e693c). 04:20 IST: backup fixed + taken; migrate-production-live applied (47 live, 0 off; rerun 0 to record); backfill-device-names applied (36 where keys, 1 quiet folder, 5 code locations; rerun 0 moved). Left: Seen on production for the bug channel + phone file link; a project page shows 'Live, kept from before'. — waits on PC build + upload, then 03:00 IST deploy
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -159,7 +159,10 @@ Copy of the Work OS state, version 494. WORK-STATE.md is a copy of the State, wr
 - Bug channel, from build 1 review: the hook start route passes no slot/parent, so a builder whose SessionStart fires before its MCP start_work {slot} may see discordReports and productionAsk; fix both in one place if it shows up.
 - Bug channel build 2 review L5 not done (not in the fix brief); the reply claim race (two discord_reply at once) has no test.
 - A subagent's discord_attachment call is refused in auto mode: a hook blanks its session argument after the review (16 Dec probe). Check the Work OS hook's session rewrite for subagent MCP calls.
+- New box setup gaps (17 Dec): /var/backups/work-os was missing and mongodump not installed, so both nightly backups (15, 16 Dec) failed and no alert fired. I fixed both (install -d per hosting.md:846; mongodb-database-tools 100.20.1 arm64, sha256 checked). Alerts should catch a failed backup unit. — waits on Om/Akash
+- The backup's database user in /etc/work-os/backup-env is NOT read-only: an update matching nothing was not refused (17 Dec). hosting.md says it is read-only. Make it a read-only Atlas user when the secrets are rotated. — waits on Om/Akash (Atlas)
+- backfill-device-names: second dry run counts whereUnmappedLeft 14 (first run 10). Left rows are untouched; find why 4 more count as unmapped after the merge.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:bc66e840608565333356b01332a7023c82f640b7 -->
+<!-- work-os-copy sha1:c843e004a9ea303c56423c3aab4eae303f29a39b -->
