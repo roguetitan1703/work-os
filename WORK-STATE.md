@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 495. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 496. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -25,6 +25,7 @@ Copy of the Work OS state, version 495. WORK-STATE.md is a copy of the State, wr
 17. Session-title fix (Om 15 Dec, continuing sessions don't rename themselves) merged to dev 4bee5ee and pushed (dev a2d5700, pre-push check passed, check:owners ok) after 4 review rounds (npm run check ok; flow-pickup 70, hook-identity 22, flow-hooks 28, sessions-state 37, leak-audit 283; worker 586). Ships in release 3: server first, then the signed worker. After it is live: check one desktop session's title; /clear retry assumption not verified. — waits on release 3 (Om's yes)
 18. Incident (note ed21926006): the workos box was broken into via the CVM Vite dev server (3-14 Dec); treat every Work OS secret on it as stolen (/etc/work-os/env, reel.env, Atlas URI, Discord bot, Mailloom pair). Om, Akash and the ops session handle the move and rotation (Om 16 Dec: "we are handling everything else"); the lead does not. No release 3 until they say where it goes. Worker signing key was never on the box (DPAPI on Om's PC + Bitwarden). — waits on Om's go and Akash's new server
 19. Release 3 LIVE on the new box since 03:01 IST 17 Dec (8f3152d, replaced c0e693c). 04:20 IST: backup fixed + taken; migrate-production-live applied (47 live, 0 off; rerun 0 to record); backfill-device-names applied (36 where keys, 1 quiet folder, 5 code locations; rerun 0 moved). Left: Seen on production for the bug channel + phone file link; a project page shows 'Live, kept from before'. — waits on PC build + upload, then 03:00 IST deploy
+20. Multi-session transfer (Om idea, 20 Dec): a skill lists this PC's other sessions as a tick-box question, messages each chosen one to hand over (cross-session SendMessage wakes idle ones), collects their handovers + its own as one batch; Work OS shows the batch with per-session open buttons (claude-cli://open?cwd=&q= / vscode:// deep link, prompt prefilled; desktop app: copy) for after an account switch. Design first, then Om. — waits on design (thinker), then Om
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -165,4 +166,4 @@ Copy of the Work OS state, version 495. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:c843e004a9ea303c56423c3aab4eae303f29a39b -->
+<!-- work-os-copy sha1:821cc968ead8e62177e3871dea64dea6bc54892d -->
