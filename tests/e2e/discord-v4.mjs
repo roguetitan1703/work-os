@@ -720,7 +720,7 @@ try {
   const mBlk = put(raw({ channel: BLK, content: 'in a blocked channel', attachments: [{ filename: 'x.png', url: cdn('v4.png'), size: 8, content_type: 'image/png' }] }));
   const att7 = await mcpAs(await mkKey({ agent: 'claude', userId: ME.userId, orgId: ME.orgId, name: 'v4 att7' }), 'discord_attachment', { message_link: `https://discord.com/channels/${G1}/${BLK}/${mBlk.id}`, index: 1 });
   check('attachment: a blocked channel is refused', att7.isError, att7.text.slice(0, 160));
-  // discord_reply: the first line on a reported (emoji only) post posts the Recorded reply with the buttons, later ones post under the message
+  // discord_reply: the first line on a reported (emoji only) post posts the Recorded reply with the buttons; a task has one line
   const k6 = await taskOf(p1.id);
   const rk = await mkKey({ agent: 'claude', userId: ME.userId, orgId: ME.orgId, name: 'v4 reply' });
   const edits6 = st.edits.length;
@@ -736,8 +736,13 @@ try {
   const kU2 = await rawDb.collection('tasks').findOne({ _id: keep.u._id });
   const ruEdit = st.edits.find(e => e.id === keep.u.source.replyId);
   check('reply: the first line on a report with a Recorded reply edits it, no new post', !rpU.isError && /^Recorded \[#\d+\]\(<[^>]*>\): Checking the link$/.test(ruEdit?.body.content ?? '') && st.posts.length === postsU && kU2?.source?.noted === true, JSON.stringify({ t: rpU.text.slice(0, 120), e: ruEdit?.body.content }));
-  const rp2 = await mcpAs(rk, 'discord_reply', { task: k6.ref, text: 'Shipped, please check [the build](https://evil.example.com/x) https://evil.example.com/y' });
-  check('reply: a later line is a new reply under the message', !rp2.isError && st.posts.length === posts6 + 2 && st.posts.at(-1).body.message_reference?.message_id === p1.id && st.posts.at(-1).body.content === 'Shipped, please check the build', JSON.stringify(st.posts.at(-1)?.body));
+  const later = 'Shipped, please check [the build](https://evil.example.com/x) https://evil.example.com/y';
+  const rp2 = await mcpAs(rk, 'discord_reply', { task: k6.ref, text: later });
+  check('reply: a second call is refused, quotes the line and names replace: true, and posts nothing', rp2.isError && /Fixed in the next build/.test(rp2.text) && /replace: true/.test(rp2.text) && st.posts.length === posts6 + 1, JSON.stringify({ t: rp2.text.slice(0, 240), n: st.posts.length - posts6 }));
+  const posts2b = st.posts.length;
+  const rp2b = await mcpAs(rk, 'discord_reply', { task: k6.ref, text: later, replace: true });
+  const e2b = st.edits.at(-1);
+  check('reply: replace: true edits that same message and posts nothing', !rp2b.isError && st.posts.length === posts2b && e2b?.id === k6r?.source?.replyId && /^Recorded \[#\d+\]\(<[^>]*>\): Shipped, please check the build$/.test(e2b?.body.content ?? ''), JSON.stringify({ t: rp2b.text.slice(0, 160), e: e2b }));
   // a report with only the emoji: the first discord_reply posts the Recorded reply, and Done from the button works
   const kDw = keep.dw;
   const postsDw = st.posts.length;
@@ -754,6 +759,45 @@ try {
   const rpS = await mcpAs(rk, 'discord_reply', { task: keep.sc.ref, text: 'Fixed already' });
   const sPost = st.posts.slice(postsS).find(p => p.body.message_reference?.message_id === keep.sc.source.messageId);
   check('reply: the first line on a Done report is "Done #N: <line>" with no buttons', !rpS.isError && /^Done \[#\d+\].*: Fixed already$/.test(sPost?.body.content ?? '') && (sPost?.body.components ?? []).length === 0, JSON.stringify({ t: rpS.text.slice(0, 120), p: sPost?.body }));
+  // a task made with the track emoji: its line is a reply under the message, kept so it can be replaced
+  const postsE = st.posts.length;
+  const rpE = await mcpAs(rk, 'discord_reply', { task: ke1.ref, text: 'Rotating them today' });
+  const ePost = st.posts.slice(postsE).find(p => p.body.message_reference?.message_id === e1.id);
+  const ke1b = await taskOf(e1.id);
+  check('reply: on an emoji-tracked task the first call posts a reply under the message and keeps its id', !rpE.isError && ePost?.body.content === 'Rotating them today' && ke1b?.source?.lineId === ePost.id && ke1b.source.noted === true, JSON.stringify({ t: rpE.text.slice(0, 160), s: ke1b?.source }));
+  const rpE2 = await mcpAs(rk, 'discord_reply', { task: ke1.ref, text: 'Rotated' });
+  check('reply: on it a second call is refused with the line', rpE2.isError && /Rotating them today/.test(rpE2.text) && st.posts.length === postsE + 1, rpE2.text.slice(0, 240));
+  const rpE3 = await mcpAs(rk, 'discord_reply', { task: ke1.ref, text: 'Rotated', replace: true });
+  const eEdit = st.edits.at(-1);
+  check('reply: on it replace: true edits the kept line and posts nothing', !rpE3.isError && st.posts.length === postsE + 1 && eEdit?.id === ePost?.id && eEdit?.body.content === 'Rotated', JSON.stringify({ t: rpE3.text.slice(0, 160), e: eEdit }));
+  // a failed post gives the claim back; then two calls at once post one line
+  const postsR = st.posts.length;
+  st.failCreate = true;
+  const rpF = await mcpAs(rk, 'discord_reply', { task: ke3.ref, text: 'On the new copy' });
+  st.failCreate = false;
+  const ke3f = await taskOf(e3.id);
+  check('reply: a post Discord refuses leaves the task with no line', rpF.isError && /did not take the reply/.test(rpF.text) && !ke3f?.source?.noted && st.posts.length === postsR, JSON.stringify({ t: rpF.text.slice(0, 160), s: ke3f?.source }));
+  const both = await Promise.all(['On the new copy', 'Copy is in'].map(text => mcpAs(rk, 'discord_reply', { task: ke3.ref, text })));
+  check('reply: two calls at once post one line, the other is refused', both.filter(r => !r.isError).length === 1 && both.some(r => r.isError && /already has its line/.test(r.text)) && st.posts.length === postsR + 1, JSON.stringify({ t: both.map(r => r.text.slice(0, 200)), n: st.posts.length - postsR }));
+  // the same two at once on a report with a Recorded reply, and on one that only got the emoji
+  const report = async recordedReply => {
+    const post = put(raw({ content: 'The export button does nothing at all' }));
+    const reply = recordedReply ? put(raw({ author: { id: BOT, username: 'workos-bot', bot: true }, content: 'Recorded #0', ref: post.id })) : null;
+    const ref = (await call('add_task', { title: 'Report: the export button', project: 'Delpat OS' })).created.ref;
+    await rawDb.collection('tasks').updateOne({ ref }, { $set: { source: { kind: 'discord', tracked: 'issue', messageId: post.id, channelId: BUG, url: link(post.id), ...(reply ? { replyId: reply.id, replyChannelId: BUG } : {}) } } });
+    return { ref, post, reply };
+  };
+  const twice = ref => Promise.all(['Fixing it', 'Export fixed'].map(text => mcpAs(rk, 'discord_reply', { task: ref, text })));
+  const oneWon = rs => rs.filter(r => !r.isError).length === 1 && rs.some(r => r.isError && /already has its line|being posted/.test(r.text));
+  const withReply = await report(true);
+  const postsW = st.posts.length;
+  const editsW = st.edits.length;
+  const bothW = await twice(withReply.ref);
+  check('reply: two calls at once on a report with a Recorded reply edit it once and post nothing', oneWon(bothW) && st.posts.length === postsW && st.edits.slice(editsW).filter(e => e.id === withReply.reply.id).length === 1, JSON.stringify({ t: bothW.map(r => r.text.slice(0, 200)), e: st.edits.slice(editsW) }));
+  const emojiOnly = await report(false);
+  const postsO = st.posts.length;
+  const bothO = await twice(emojiOnly.ref);
+  check('reply: two calls at once on a report with only the emoji post one Recorded reply', oneWon(bothO) && st.posts.length === postsO + 1, JSON.stringify({ t: bothO.map(r => r.text.slice(0, 200)), n: st.posts.length - postsO }));
   const rp3 = await mcpAs(rk, 'discord_reply', { task: k6.ref, text: 'x'.repeat(141) });
   check('reply: over 140 characters is refused', rp3.isError && /140/.test(rp3.text), rp3.text.slice(0, 120));
   // 6. after the first line on a report, a new start no longer lists it but still lists the second
@@ -774,6 +818,7 @@ try {
   check('reply: a task that is not there is not found', rp5.isError && /not found/.test(rp5.text), rp5.text.slice(0, 120));
   const dn = await mcpAs(rk, 'complete_task', { task: k6.ref, note: 'done in v4 test' });
   check('complete_task: a Discord task reminds the agent it can say so (discord_reply)', /discord_reply/.test(JSON.stringify(dn.json?.discordReminder ?? dn.text)), dn.text.slice(0, 200));
+  check('complete_task: a task with its line already there is told replace: true', /replace: true/.test(dn.json?.discordReminder ?? ''), dn.text.slice(0, 200));
   await sleep(500);
   check('complete_task: the Recorded reply the first discord_reply posted is edited to Done', st.edits.some(e => e.id === k6r?.source?.replyId && /^Done \[#\d+\]/.test(e.body.content ?? '')), JSON.stringify(st.edits.slice(-2)));
   check('tools: the removed discord_message_to_task is gone', (await mcpAs(rk, 'discord_message_to_task', { message_link: link(mAtt.id) })).isError);
@@ -815,11 +860,12 @@ try {
   // 3. discord_reply counts as news
   await backdate([keepU._id]);
   const lineBefore = postKeep().length;
-  const rpL = await mcpAs(rk, 'discord_reply', { task: keepU.ref, text: 'Any news from you?' });
-  const lineId = postKeep().at(-1)?.id;
+  const editsL = st.edits.length;
+  const rpL = await mcpAs(rk, 'discord_reply', { task: keepU.ref, text: 'Any news from you?', replace: true });
+  const lineId = keepU.source.replyId;
   await cron();
-  check('stale close: a discord_reply line counts as news (still Blocked)', !rpL.isError && postKeep().length === lineBefore + 1 && (await statusOf(keepU._id)) === 'Blocked', rpL.text.slice(0, 160));
-  // 3b. a Discord reply to that later line is a comment, too
+  check('stale close: a discord_reply line counts as news (still Blocked)', !rpL.isError && postKeep().length === lineBefore && st.edits.slice(editsL).some(e => e.id === lineId) && (await statusOf(keepU._id)) === 'Blocked', rpL.text.slice(0, 160));
+  // 3b. a Discord reply to that line is a comment, too
   await backdate([keepU._id]);
   const cm1 = await nComments(keepU._id);
   await live(raw({ author: { id: DX, username: 'akash', global_name: 'Akash' }, ref: lineId, content: 'it works on my other phone' }));

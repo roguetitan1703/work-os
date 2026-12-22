@@ -165,8 +165,10 @@ export type TaskSource =
       /** The bot's reply "Recorded #N" (its message id, in `replyChannelId`): buttons, edits, and replies to it. */
       replyId?: string;
       replyChannelId?: string;
-      /** The first discord_reply edited the reply into "Recorded #N: <text>"; later ones post new replies. */
+      /** A line was posted on Discord by discord_reply (lib/discord/reply.ts); a task has one line. */
       noted?: boolean;
+      /** The message id of that line when it is not the Recorded reply (a reply under the original message, in channelId). */
+      lineId?: string;
       /** Discord message ids already recorded as comments on this task (a reply seen live and again by the catch-up is one comment). */
       seenIds?: string[];
     }

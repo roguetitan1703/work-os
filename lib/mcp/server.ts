@@ -1018,7 +1018,13 @@ export function createMcpServer(ctx: Ctx): McpServer {
       const open = t.subtaskCount ? await tasks.listSubtasks(s, t.id, { open: true }) : [];
       return {
         completed: await brief(t, ctx),
-        ...(t.source?.kind === 'discord' ? { discordReminder: `#${t.ref} came from Discord: say so there with discord_reply { task: ${t.ref}, text: "<one short line>" }.` } : {}),
+        ...(t.source?.kind === 'discord'
+          ? {
+              discordReminder: t.source.noted
+                ? `#${t.ref} came from Discord and its line is already there: to change it, use discord_reply { task: ${t.ref}, text: "<one short line>", replace: true }.`
+                : `#${t.ref} came from Discord: say so there with discord_reply { task: ${t.ref}, text: "<one short line>" }.`,
+            }
+          : {}),
         ...(next ? { nextOccurrence: await brief(next, ctx) } : {}),
         ...(open.length ? { openSubtasks: await Promise.all(open.map(k => brief(k, ctx))), note: `${open.length} subtask${open.length === 1 ? ' is' : 's are'} still open: they were left as they are. Complete or drop them if they are finished.` } : {}),
       };
@@ -2252,10 +2258,11 @@ export function createMcpServer(ctx: Ctx): McpServer {
       inputSchema: {
         task: z.number().int().min(1).describe('The task number (#N) of a task that came from Discord'),
         text: z.string().min(1).max(400).describe('One short line (140 characters at most), plain words'),
+        replace: z.boolean().optional().describe('true: replace this task’s line already on Discord (edits that message; nothing new is posted)'),
       },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    handler(async a => replyOnDiscord(s, await discordGate(), a.task, a.text)),
+    handler(async a => replyOnDiscord(s, await discordGate(), a.task, a.text, a.replace === true)),
   );
 
   // ── Mail (the person's own mailbox in Mailloom, through their own key) ──────
