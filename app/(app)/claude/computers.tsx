@@ -9,7 +9,10 @@ import { BottomSheet } from '@/components/mobile/sheet';
 import { usePhone } from '@/components/mobile/use-phone';
 import { ConfirmSheet } from '@/components/responsive-sheet';
 import { needsReauth, useReauth } from '@/components/reauth';
-import { createDeviceAction, listDevicesAction, replaceDeviceKeyAction, revokeDeviceAction, workerInstallInfoAction } from './setup-actions';
+import { createDeviceAction, listDevicesAction, replaceDeviceKeyAction, revokeDeviceAction, setSlotLimitAction, workerInstallInfoAction } from './setup-actions';
+import { Stepper } from '@/components/ui/stepper';
+import { DEFAULT_SLOTS, MAX_SLOTS, MIN_SLOTS } from '@/lib/slot-limit';
+import { write } from './auto-refresh';
 import { InstallCommands } from './worker-install';
 import { ComputerFolders } from './computer-folders';
 import { QuietFolders } from './quiet-folders';
@@ -24,7 +27,7 @@ const iconBtn = 'w-11 h-11 rounded-full flex items-center justify-center text-mu
 const online = (d: DeviceInfo) => !!d.lastSeenAt && Date.now() - Date.parse(d.lastSeenAt) < 2 * 60_000;
 
 /** Claude › Set up › step 2: machines running the session-launcher worker (docs/ops/launcher.md). `initial` is the server's list; it follows each refresh. */
-export function Computers({ initial }: { initial?: DeviceInfo[] }) {
+export function Computers({ initial, slots }: { initial?: DeviceInfo[]; slots?: Record<string, { held: number; cap: number }> }) {
   const phone = usePhone();
   const [devices, setDevices] = useState<DeviceInfo[] | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +40,14 @@ export function Computers({ initial }: { initial?: DeviceInfo[] }) {
   const [foldersOf, setFoldersOf] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const reauth = useReauth();
+  // A limit just chosen shows at once; the next server list replaces it.
+  const [chosen, setChosen] = useState<Record<string, number>>({});
+  const [savingLimit, setSavingLimit] = useState<string | null>(null);
+  const [seenSlots, setSeenSlots] = useState(slots);
+  if (slots !== seenSlots) {
+    setSeenSlots(slots);
+    setChosen({});
+  }
 
   // The page refreshes by itself while it waits for a computer; follow the list it brings.
   const [seenInitial, setSeenInitial] = useState(initial);
@@ -90,6 +101,23 @@ export function Computers({ initial }: { initial?: DeviceInfo[] }) {
       setFresh({ key: r.data.key, name: r.data.name });
     });
 
+  const saveLimit = async (d: DeviceInfo, n: number) => {
+    setSavingLimit(d.id);
+    setChosen(v => ({ ...v, [d.id]: n }));
+    const undo = (why: string) => {
+      setChosen(v => Object.fromEntries(Object.entries(v).filter(([id]) => id !== d.id)));
+      toast.error(why);
+    };
+    try {
+      const r = await write(() => setSlotLimitAction(d.id, n));
+      if (!r.ok) undo(r.error);
+    } catch {
+      undo('Something went wrong');
+    } finally {
+      setSavingLimit(null);
+    }
+  };
+
   const ask = (d: DeviceInfo) => setConfirm(d);
 
   return (
@@ -131,6 +159,7 @@ export function Computers({ initial }: { initial?: DeviceInfo[] }) {
                   <Trash2 className="w-4 h-4 text-red-600 dark:text-red-400" />
                 </button>
               </div>
+              <SlotLimit d={d} value={chosen[d.id] ?? slots?.[d.id]?.cap ?? DEFAULT_SLOTS} held={slots?.[d.id]?.held ?? 0} saving={savingLimit === d.id} onChange={n => void saveLimit(d, n)} />
               {foldersOf === d.id && <ComputerFolders deviceId={d.id} />}
               </div>
             ))
@@ -202,6 +231,19 @@ export function Computers({ initial }: { initial?: DeviceInfo[] }) {
           onClose={() => setConfirm(null)}
         />
       )}
+    </div>
+  );
+}
+
+/** How many heavy slots this computer allows at once (lib/data/slots.ts): a line of its own under the row, indented to the name. */
+function SlotLimit({ d, value, held, saving, onChange }: { d: DeviceInfo; value: number; held: number; saving: boolean; onChange: (n: number) => void }) {
+  return (
+    <div className="flex items-center gap-3 pl-10 pr-2 pb-2" data-slot-limit={d.id}>
+      <div className="flex-1 min-w-0">
+        <div className="text-body md:text-sm text-foreground">Heavy slots</div>
+        <div className="text-meta md:text-xs text-muted-foreground">{held > value ? `${held} running now; new ones wait until fewer than ${value} run` : 'Builds, test runs and browsers at the same time'}</div>
+      </div>
+      <Stepper value={value} min={MIN_SLOTS} max={MAX_SLOTS} disabled={saving} onChange={onChange} fewer={`One fewer heavy slot on ${d.name}`} more={`One more heavy slot on ${d.name}`} />
     </div>
   );
 }

@@ -1626,12 +1626,12 @@ export function createMcpServer(ctx: Ctx): McpServer {
         return await releaseSlot(s, key, holderOf(ident, a.lease));
       }
       const until = Date.now() + (a.wait_seconds ?? 0) * 1000;
-      const cap = await prepareSlot(s, key); // the document and the expired-lease pull: once, not on every poll
+      await prepareSlot(s, key); // the document and the expired-lease pull: once, not on every poll
       // A lease is renewed only when a live hold with that key exists; any other is replaced by one the server makes, so no typed lease is ever stored.
       const lease = noSession ? (a.lease && (await holdExists(s, key, holderOf(ident, a.lease).h)) ? a.lease : newLease()) : undefined;
       const holder = holderOf(ident, lease);
       for (;;) {
-        const r = await tryAcquire(s, key, holder, cap);
+        const r = await tryAcquire(s, key, holder);
         if (r.acquired || Date.now() >= until) {
           const note = r.acquired ? 'Release it when your build or test run ends; the lease ends by itself in 30 minutes unless you ask again.' : 'Full: wait and ask again, or until a holder releases.';
           return { ...r, leaseMinutes: 30, ...(r.acquired && lease ? { lease } : {}), note: r.acquired && lease ? `${note} ${KEEP_LEASE}` : note };

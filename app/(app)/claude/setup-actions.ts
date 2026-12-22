@@ -1,8 +1,10 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { SafeError } from '@/lib/auth';
 import { requireCaller, withCaller, type Agent, type Caller } from '@/lib/caller';
 import { createApiKey, listApiKeys, revokeApiKey, rotateApiKey, type ApiKeyInfo } from '@/lib/api-keys';
+import { setSlotLimit } from '@/lib/data/slots';
 import { createDevice, listDevices, replaceDeviceKey, revokeDevice, type DeviceInfo } from '@/lib/devices';
 import { requireFresh } from '@/lib/fresh';
 import { appBaseUrl } from '@/lib/auth';
@@ -91,4 +93,11 @@ export async function revokeDeviceAction(id: string): Promise<R<DeviceInfo[]>> {
     await revokeDevice(c, String(id));
     return listDevices(c);
   });
+}
+
+/** A computer's heavy slot limit, set by its person (lib/data/slots.ts). */
+export async function setSlotLimitAction(id: string, n: number): Promise<R<number>> {
+  const r = await run(c => setSlotLimit(c, String(id), n));
+  if (r.ok) revalidatePath('/claude');
+  return r;
 }

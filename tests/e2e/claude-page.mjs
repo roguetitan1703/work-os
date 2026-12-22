@@ -425,6 +425,59 @@ async function suite(vp) {
     await db.collection('devices').updateOne({ _id: D1 }, before ? { $set: { worker: before } } : { $unset: { worker: '' } });
     await p.reload(); await p.waitForSelector('[data-device="Om-PC"]');
   }
+  // Heavy slots per computer (lib/data/slots.ts): a line under the computer's row.
+  {
+    const line = p.locator(`[data-slot-limit="${D1}"]`);
+    const value = async () => (await line.locator('[data-cap-value]').innerText()).trim();
+    const fewer = line.locator('button[aria-label="One fewer heavy slot on Om-PC"]');
+    const more = line.locator('button[aria-label="One more heavy slot on Om-PC"]');
+    const stored = async () => (await db.collection('devices').findOne({ _id: D1 }))?.heavySlots;
+    const reload = async () => { await p.reload(); await p.waitForSelector(`[data-slot-limit="${D1}"]`); };
+    check(T('heavy slots: a computer never set shows the default 2'), (await value()) === '2' && (await stored()) === undefined);
+    await h44(fewer, 'fewer heavy slots');
+    await h44(more, 'more heavy slots');
+    await click(more);
+    check(T('heavy slots: one tap on + saves 3'), !!(await wait(async () => (await stored()) === 3)) && (await value()) === '3');
+    await click(p.locator('[data-tab="sessions"]').first());
+    await p.waitForSelector('[data-section="sessions"]');
+    await click(p.locator('[data-tab="setup"]').first());
+    await p.waitForSelector(`[data-slot-limit="${D1}"]`);
+    check(T('heavy slots: after Sessions and back at once it is still 3'), (await value()) === '3');
+    await reload();
+    check(T('heavy slots: a reload shows 3'), (await value()) === '3');
+    check(T('heavy slots: no horizontal scroll'), await noScroll());
+    await db.collection('devices').updateOne({ _id: D1 }, { $set: { heavySlots: 1 } });
+    await reload();
+    check(T('heavy slots: - is disabled at 1'), (await fewer.isDisabled()) && !(await more.isDisabled()));
+    await db.collection('devices').updateOne({ _id: D1 }, { $set: { heavySlots: 10 } });
+    await reload();
+    check(T('heavy slots: + is disabled at 10'), (await more.isDisabled()) && !(await fewer.isDisabled()));
+    // The server's refusal, not the page's: another member's computer, and numbers out of range.
+    const act = actionOf('setSlotLimitAction', /setup-actions/);
+    const call = async args => {
+      const cookie = (await ctx.cookies()).map(c => `${c.name}=${c.value}`).join('; ');
+      const r = await fetch(B + act.url, { method: 'POST', headers: { 'next-action': act.id, 'content-type': 'text/plain;charset=UTF-8', accept: 'text/x-component', origin: B, cookie }, body: JSON.stringify(args) });
+      return r.text();
+    };
+    const theirs = randomUUID();
+    await rawDb.collection('devices').insertOne({ _id: theirs, name: 'Their-PC', ownerId: 'someone-else', orgId: ME.orgId, hash: sha(theirs), prefix: 'wkr_the', createdAt: new Date(), lastSeenAt: null, revokedAt: null });
+    const r1 = await call([theirs, 4]);
+    check(T("heavy slots: another member's computer is refused, nothing written"), /does not exist or was removed/.test(r1) && (await rawDb.collection('devices').findOne({ _id: theirs })).heavySlots === undefined, r1.slice(0, 200));
+    const r0 = await call([D1, 0]);
+    const r11 = await call([D1, 11]);
+    check(T('heavy slots: 0 and 11 are refused, nothing written'), /Choose 1 to 10 heavy slots/.test(r0) && /Choose 1 to 10 heavy slots/.test(r11) && (await stored()) === 10, `${r0.slice(0, 120)} | ${r11.slice(0, 120)}`);
+    await rawDb.collection('devices').deleteOne({ _id: theirs });
+    // The Now line reads the same limit.
+    await db.collection('devices').updateOne({ _id: D1 }, { $set: { heavySlots: 3 } });
+    await mcpH(MCP, 'start_work', { project: 'Alpha', session: 'cp-slot', label: 'Slot row' }, { 'x-work-os-hook': '1' });
+    await db.collection('presence').updateOne({ _id: `${ME.userId}:s:cp-slot:${A}` }, { $set: { machine: D1, machineName: 'Om-PC', lastSeen: new Date() } });
+    await rawDb.collection('slots').insertOne({ _id: `${ME.orgId}:${D1}`, orgId: ME.orgId, machine: D1, kind: 'heavy', ownerId: ME.userId, touchedAt: new Date(), holds: [{ h: 'cp-slot', session: 'cp-slot', userId: ME.userId, until: new Date(Date.now() + 600_000) }] });
+    await p.goto(B + '/claude'); await p.waitForSelector('[data-section="sessions"]');
+    check(T('heavy slots: with one held, the Now line says "1 of 3"'), !!(await wait(async () => /Om-PC 1 of 3/.test(await p.locator('main').innerText()))));
+    await rawDb.collection('slots').deleteOne({ _id: `${ME.orgId}:${D1}` });
+    await db.collection('presence').deleteOne({ _id: `${ME.userId}:s:cp-slot:${A}` });
+    await p.goto(B + '/claude?tab=setup'); await p.waitForSelector('[data-device="Om-PC"]');
+  }
   await p.fill('input[aria-label="Name for the new computer"]', `new-${vp}`);
   await click(p.locator('button:has-text("Add this PC")'));
   const keyEl = p.locator('code.bg-muted', { hasText: /^wkr_/ });
