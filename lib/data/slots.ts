@@ -43,7 +43,7 @@ export const holderOf = (i: Ident, lease?: string): Holder => {
   const session = `k:${i.keyId ?? i.agent}`;
   return { h: `${i.userId}:${session}`, session, userId: i.userId };
 };
-export type SlotAnswer = { acquired: boolean; machine: string; cap: number; held: number; holders: { session: string; minutesLeft: number }[]; /** When full: seconds until the earliest lease ends (retry then, or after a release). */ retryAfterSeconds?: number };
+export type SlotAnswer = { acquired: boolean; machine: string; cap: number; held: number; holders: { session: string; minutesLeft: number }[]; /** When full: seconds until the lease ends that brings the holders below the limit (the earliest, unless the limit was lowered). Retry then, or after a release. */ retryAfterSeconds?: number };
 
 const docId = (s: Scope, key: string) => `${s.orgId}:${key}`;
 const isDevice = (key: string) => !key.startsWith('u:');

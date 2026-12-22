@@ -107,12 +107,12 @@ export const slotLimit = (own: number | undefined, old: number | undefined): num
 - Do not put this in `listDevices`: `lib/get-started.ts:39` calls that too, and it would add cost there.
 
 **9. `app/(app)/claude/computers.tsx`**
-- Inside `<div key={d.id}>`, after the row (:133) and before `ComputerFolders`, add an always-visible line, `data-slot-limit={d.id}`, indented to the name: "Heavy slots", the hint "Builds, test runs and browsers at the same time", then the `Stepper`.
+- Inside `<div key={d.id}>`, after the row (:133) and before `ComputerFolders`, add an always-visible line, `data-slot-limit={d.id}`, indented to the name: "Heavy slots", the hint "Builds, tests and browsers at once", then the `Stepper`.
 - It is a line of its own because the row already has three buttons at 390 px.
 - Labels: `One fewer heavy slot on ${d.name}` and `One more heavy slot on ${d.name}`.
 - Value: the saved local value, else `slots[d.id]?.cap`, else `DEFAULT_SLOTS` (a computer just added). Drop the local value when a new `slots` prop arrives, using the same pattern as `seenInitial` (:42-46).
 - Saving follows `DispatcherProvider.save`: send the absolute number, show it at once, disable while saving, and on failure restore the old number and show a toast.
-- When `held > cap`, the hint reads "`<held>` running now; new ones wait until fewer than `<cap>` run".
+- When `held > cap`, the hint reads "`<held>` running now; new ones wait".
 
 **10. `lib/data/roster.ts:72, 227-228` and `now-tab.tsx:84-88`**
 - Add `mine: boolean` to `Roster.machines`, true when the row's `userId === s.userId`.
@@ -197,4 +197,4 @@ Plan review: build, with these changes.
    - The replay: a device `W3-CAP` with `heavySlots: 5`; acquire once and release; delete the slots record; 6 sessions acquire, 5 get in, the sixth is refused, `cap === 5`. Dev ignores the field and gives 2 of 6.
    - Drop the check with a `cap: 5` slots record beside `heavySlots: 1`, and the unit cases for the old value.
 6. Delete `acquireSlot`: it has no caller.
-7. Step 8: `slotHolders(...).catch(() => new Map())`; the control then shows the default. `<Computers initial={devices} />` is at `setup-tab.tsx:69`.
+7. Step 8: when `slotHolders` fails, `slots` is undefined; the control then shows a dash and both buttons are disabled, never the default. `<Computers initial={devices} />` is at `setup-tab.tsx:69`.

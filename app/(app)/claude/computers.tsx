@@ -159,7 +159,7 @@ export function Computers({ initial, slots }: { initial?: DeviceInfo[]; slots?: 
                   <Trash2 className="w-4 h-4 text-red-600 dark:text-red-400" />
                 </button>
               </div>
-              <SlotLimit d={d} value={chosen[d.id] ?? slots?.[d.id]?.cap ?? DEFAULT_SLOTS} held={slots?.[d.id]?.held ?? 0} saving={savingLimit === d.id} onChange={n => void saveLimit(d, n)} />
+              <SlotLimit d={d} value={slots ? (chosen[d.id] ?? slots[d.id]?.cap ?? DEFAULT_SLOTS) : undefined} held={slots?.[d.id]?.held ?? 0} disabled={!slots || savingLimit !== null} onChange={n => void saveLimit(d, n)} />
               {foldersOf === d.id && <ComputerFolders deviceId={d.id} />}
               </div>
             ))
@@ -236,14 +236,14 @@ export function Computers({ initial, slots }: { initial?: DeviceInfo[]; slots?: 
 }
 
 /** How many heavy slots this computer allows at once (lib/data/slots.ts): a line of its own under the row, indented to the name. */
-function SlotLimit({ d, value, held, saving, onChange }: { d: DeviceInfo; value: number; held: number; saving: boolean; onChange: (n: number) => void }) {
+function SlotLimit({ d, value, held, disabled, onChange }: { d: DeviceInfo; value?: number; held: number; disabled: boolean; onChange: (n: number) => void }) {
   return (
     <div className="flex items-center gap-3 pl-10 pr-2 pb-2" data-slot-limit={d.id}>
       <div className="flex-1 min-w-0">
         <div className="text-body md:text-sm text-foreground">Heavy slots</div>
-        <div className="text-meta md:text-xs text-muted-foreground">{held > value ? `${held} running now; new ones wait until fewer than ${value} run` : 'Builds, test runs and browsers at the same time'}</div>
+        <div className="text-meta md:text-xs text-muted-foreground">{value !== undefined && held > value ? `${held} running now; new ones wait` : 'Builds, tests and browsers at once'}</div>
       </div>
-      <Stepper value={value} min={MIN_SLOTS} max={MAX_SLOTS} disabled={saving} onChange={onChange} fewer={`One fewer heavy slot on ${d.name}`} more={`One more heavy slot on ${d.name}`} />
+      <Stepper value={value} min={MIN_SLOTS} max={MAX_SLOTS} disabled={disabled} onChange={onChange} fewer={`One fewer heavy slot on ${d.name}`} more={`One more heavy slot on ${d.name}`} />
     </div>
   );
 }
