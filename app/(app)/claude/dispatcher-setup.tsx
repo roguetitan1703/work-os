@@ -1,10 +1,10 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState } from 'react';
-import { Minus, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import type { DispatcherSettings, NotePick } from '@/lib/data/dispatcher';
 import { Select } from '@/components/ui/select';
+import { Stepper } from '@/components/ui/stepper';
 import { Switch } from '../settings/device-settings';
 import { autoEnableDispatcherAction, dispatcherSettingsAction } from './dispatcher-actions';
 import { write } from './auto-refresh';
@@ -104,17 +104,7 @@ export function DispatcherStep({ ready }: { ready: boolean }) {
       <p className="text-[13px] text-muted-foreground">Switch off to pause. Work already running carries on.</p>
       <div className="flex flex-wrap items-center gap-3" data-dispatcher-cap data-cap={s.maxConcurrent}>
         <span className="text-[15px] text-foreground">Claude works on up to</span>
-        <div className="inline-flex items-center rounded-lg border border-border bg-card">
-          <button type="button" aria-label="One fewer task at a time" disabled={busy || s.maxConcurrent <= 1} onClick={() => void save({ maxConcurrent: s.maxConcurrent - 1 })} className="w-11 h-11 md:w-9 md:h-9 grid place-items-center text-muted-foreground hover:text-foreground disabled:opacity-40">
-            <Minus size={16} aria-hidden />
-          </button>
-          <span className="w-8 text-center text-[15px] font-medium tabular-nums" aria-live="polite" data-cap-value>
-            {s.maxConcurrent}
-          </span>
-          <button type="button" aria-label="One more task at a time" disabled={busy || s.maxConcurrent >= maxCap} onClick={() => void save({ maxConcurrent: s.maxConcurrent + 1 })} className="w-11 h-11 md:w-9 md:h-9 grid place-items-center text-muted-foreground hover:text-foreground disabled:opacity-40">
-            <Plus size={16} aria-hidden />
-          </button>
-        </div>
+        <Stepper value={s.maxConcurrent} min={1} max={maxCap} disabled={busy} onChange={v => void save({ maxConcurrent: v })} fewer="One fewer task at a time" more="One more task at a time" />
         <span className="text-[15px] text-foreground">tasks at a time</span>
       </div>
     </div>

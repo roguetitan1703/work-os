@@ -38,7 +38,7 @@ A project's **State** is its Now (one goal), Next, Later (found, not chased), De
 ## The Claude page
 
 - **Sessions:** one list of every session (live first, then Idle, Quiet, Waiting on you, finished today), with its project, task, computer, account and last line; one button per row: Answer, Message or Resume. H8 "Sessions".
-- **Set up:** computers, the worker, hooks, API keys, signed-in apps. H3, H8; `docs/ops/setup-pc.md`, `docs/ops/launcher.md`.
+- **Set up:** computers, heavy slots per computer, the worker, hooks, API keys, signed-in apps. H3, H8; `docs/ops/setup-pc.md`, `docs/ops/launcher.md`.
 - **Claude's tasks:** give a task to Claude and the cloud **dispatcher** starts a session on a PC, restarts once, and reports a result. H3; `docs/ops/dispatcher.md`.
 - **Context warning:** a per-project size at which Claude is told to write a code-map note and stop. H3.
 

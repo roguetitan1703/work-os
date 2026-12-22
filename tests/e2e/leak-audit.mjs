@@ -1557,6 +1557,7 @@ function AUDIT() {
   add(`action ${K_}workerInstallInfoAction`, act(K_ + 'workerInstallInfoAction', []));
   add(`action ${K_}createDeviceAction`, act(K_ + 'createDeviceAction', ['lkq probe pc'], { controlOk: r => actOk(r) }));
   add(`action ${K_}replaceDeviceKeyAction`, act(K_ + 'replaceDeviceKeyAction', t => [t.device], aim(['device'], { stage: 2 })));
+  add(`action ${K_}setSlotLimitAction`, act(K_ + 'setSlotLimitAction', t => [t.device, 3], aim(['device'], { stage: 2 })));
   add(`action ${K_}revokeDeviceAction`, act(K_ + 'revokeDeviceAction', t => [t.device], aim(['device'], { stage: 2 })));
   const N_ = 'app/(app)/notes/actions.ts#';
   add(`action ${N_}createNoteAction`, act(N_ + 'createNoteAction', t => [{ task: t.ref, title: 'lkq' }], aim(['ref'], { ok: r => actOk(r) && !!r.value?.id, controlOk: r => actOk(r) || /already/i.test(r.text) })), act(N_ + 'createNoteAction', t => [{ project: t.project, title: 'lkq memo' }], aim(['project'], { label: 'project note', ok: r => actOk(r) && !!r.value?.id })));

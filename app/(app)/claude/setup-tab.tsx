@@ -3,6 +3,7 @@ import { CopyBox } from '@/components/copy-box';
 import { urlTokenAllowed } from '@/lib/auth';
 import { requireCaller } from '@/lib/caller';
 import { getDispatcherSettings, listNotePicks, MAX_CAP } from '@/lib/data/dispatcher';
+import { slotHolders } from '@/lib/data/slots';
 import { listDevices } from '@/lib/devices';
 import { setupState } from '@/lib/get-started';
 import { instructions, TOOLS } from '@/lib/mcp/docs';
@@ -38,6 +39,9 @@ export async function SetupTab({ url }: { url: string }) {
     getOrgModes(me.orgId),
     orgName(me.orgId),
   ]);
+  // Not part of listDevices: only this screen shows the limits.
+  // Undefined when the read failed: the limits are then not known, which is not the same as the default.
+  const slots = await slotHolders(me, devices.map(d => d.id)).then(m => Object.fromEntries(m), () => undefined);
   const s1: StepState = state.step1.done ? 'done' : 'todo';
   const s2: StepState = !state.step1.done ? 'locked' : state.step2.done ? 'done' : 'todo';
   const s3: StepState = !state.step2.done || !state.step1.done ? 'locked' : state.step3.done ? 'done' : 'todo';
@@ -66,7 +70,7 @@ export async function SetupTab({ url }: { url: string }) {
             why="Optional: only if you want Claude to work on your own computer. Claude can open a Claude Code window on your PC and work through tasks while you are away."
             after="Do step 1 first."
           >
-            <Computers initial={devices} />
+            <Computers initial={devices} slots={slots} />
           </Step>
           <Step n={3} state={s3} optional title="Give tasks to Claude" why="Optional. Tasks you give to Claude start on their own." after={state.step1.done ? 'Do step 2 first.' : 'Do step 1 first.'}>
             <DispatcherStep ready={state.step2.done} />

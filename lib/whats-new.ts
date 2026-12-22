@@ -37,6 +37,14 @@ export const NEW_DAYS = 14;
 
 export const WHATS_NEW: readonly WhatsNewEntry[] = [
   {
+    id: 'heavy-slots-per-computer',
+    date: '2026-12-23',
+    title: 'Choose how many heavy slots a PC has',
+    line: 'Set how many builds, test runs and browsers Claude may run at the same time on each of your computers, from 1 to 10.',
+    where: 'Claude › Set up › Let Claude work on your PC',
+    href: '/claude?tab=setup',
+  },
+  {
     id: 'bug-channel-stale-close',
     date: '2026-12-16',
     title: 'Quiet bug reports close after 7 days',

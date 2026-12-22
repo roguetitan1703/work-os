@@ -24,8 +24,8 @@
     "btn": 0
   },
   "app/(app)/claude/dispatcher-setup.tsx": {
-    "px": 7,
-    "btn": 3
+    "px": 6,
+    "btn": 1
   },
   "app/(app)/claude/keys.tsx": {
     "px": 7,

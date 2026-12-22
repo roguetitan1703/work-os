@@ -1,4 +1,4 @@
-// Flow W3 (docs/archive/plan-1-3.md slice 7): heavy slots. A computer allows 2 heavy slots at once across every session on
+// Flow W3 (docs/archive/plan-1-3.md slice 7): heavy slots. A computer allows a set number of heavy slots (2 by default) at once across every session on
 // it; a third request waits until one is released or its 30-minute lease ends; concurrent requests never exceed the cap.
 // A machine name that matches one of the person's devices is that device (so two spellings are one machine).
 // Seed profile: none.
@@ -99,6 +99,57 @@ try {
   check('W3: with no machine and no present session it says no computer is known', noMachine.isError && /No computer is known/.test(noMachine.text), noMachine.text.slice(0, 200));
   const bad = await mcpH(cc, 'slot', { action: 'acquire', machine: box, session: 's7', kind: 'light' });
   check('W3: only the heavy kind exists', bad.isError, bad.text.slice(0, 150));
+  // The limit is the computer's setting (docs/plans/heavy-slot-limit.md): it outlives the slots record, which the TTL removes after a day.
+  {
+    const id = randomUUID();
+    await rawDb.collection('devices').insertOne({ _id: id, name: 'W3-CAP', ownerId: ME.userId, orgId: ME.orgId, hash: randomUUID(), prefix: 'wkr_w3c', createdAt: new Date(), lastSeenAt: new Date(), revokedAt: null, heavySlots: 5 });
+    await slot(cc, { machine: 'W3-CAP', session: 'cap-first' });
+    await mcpH(cc, 'slot', { action: 'release', machine: 'W3-CAP', session: 'cap-first' });
+    await rawDb.collection('slots').deleteOne({ machine: id }); // what the TTL does after a day
+    const rs = [];
+    for (let i = 0; i < 6; i++) rs.push(await slot(cc, { machine: 'W3-CAP', session: `cap-${i}` }));
+    const got = rs.filter(r => r.json?.acquired === true).length;
+    check('W3: the limit outlives the slots record: 5 of 6 get a slot', got === 5 && rs[5].json?.acquired === false && rs[5].json.cap === 5, `got ${got}, cap ${rs[5].json?.cap}`);
+  }
+
+  // A computer's own limit (devices.heavySlots): set, lowered below what is held, and raised while someone waits.
+  {
+    const mkCap = async (name, heavySlots) => {
+      const id = randomUUID();
+      await rawDb.collection('devices').insertOne({ _id: id, name, ownerId: ME.userId, orgId: ME.orgId, hash: randomUUID(), prefix: 'wkr_w3x', createdAt: new Date(), lastSeenAt: new Date(), revokedAt: null, heavySlots });
+      return id;
+    };
+    const setLimit = (id, heavySlots) => rawDb.collection('devices').updateOne({ _id: id }, { $set: { heavySlots } });
+    const ask = (machine, session, extra = {}) => slot(cc, { machine, session, ...extra });
+    const give = (machine, session) => mcpH(cc, 'slot', { action: 'release', machine, session });
+
+    const id3 = await mkCap('W3-THREE', 3);
+    const rs = await Promise.all(Array.from({ length: 10 }, (_, i) => ask('W3-THREE', `three-${i}`)));
+    const got = rs.filter(r => r.json?.acquired === true).length;
+    check('W3: a limit of 3: 10 concurrent requests, exactly 3 get a slot', got === 3 && (await holds(id3)).length === 3 && rs.every(r => !r.isError), `got ${got}, held ${(await holds(id3)).length}`);
+
+    const holders = (await holds(id3)).map(h => h.session);
+    await setLimit(id3, 1);
+    const fresh = await ask('W3-THREE', 'three-new');
+    check('W3: lowered below what is held: a new session is refused, with when to retry', fresh.json?.acquired === false && fresh.json.cap === 1 && fresh.json.held === 3 && fresh.json.retryAfterSeconds > 0, fresh.text.slice(0, 250));
+    const renew = await ask('W3-THREE', holders[0]);
+    check('W3: lowered below what is held: a holder still renews', renew.json?.acquired === true && renew.json.held === 3, renew.text.slice(0, 200));
+    await give('W3-THREE', holders[0]);
+    await give('W3-THREE', holders[1]);
+    const still = await ask('W3-THREE', 'three-new');
+    check('W3: after two releases one still runs, so a new one is still refused', still.json?.acquired === false && still.json.held === 1, still.text.slice(0, 200));
+    await give('W3-THREE', holders[2]);
+    const now = await ask('W3-THREE', 'three-new');
+    check('W3: after the third release it gets in', now.json?.acquired === true && now.json.held === 1, now.text.slice(0, 200));
+
+    const idUp = await mkCap('W3-RAISE', 1);
+    await ask('W3-RAISE', 'raise-a');
+    const waiting = ask('W3-RAISE', 'raise-b', { wait_seconds: 8 });
+    await sleep(1500);
+    await setLimit(idUp, 2);
+    const w = await waiting;
+    check('W3: a waiting request gets in when the limit is raised meanwhile', w.json?.acquired === true && w.json.cap === 2 && w.json.held === 2, w.text.slice(0, 200));
+  }
 } catch (e) {
   check('flow-w3 (error)', false, e?.stack || String(e));
 }
