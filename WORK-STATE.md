@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 500. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 501. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -165,7 +165,8 @@ Copy of the Work OS state, version 500. WORK-STATE.md is a copy of the State, wr
 - New box setup gaps (17 Dec): /var/backups/work-os was missing and mongodump not installed, so both nightly backups (15, 16 Dec) failed and no alert fired. I fixed both (install -d per hosting.md:846; mongodb-database-tools 100.20.1 arm64, sha256 checked). Alerts should catch a failed backup unit. — waits on Om/Akash
 - The backup's database user in /etc/work-os/backup-env is NOT read-only: an update matching nothing was not refused (17 Dec). hosting.md says it is read-only. Make it a read-only Atlas user when the secrets are rotated. — waits on Om/Akash (Atlas)
 - backfill-device-names: second dry run counts whereUnmappedLeft 14 (first run 10). Left rows are untouched; find why 4 more count as unmapped after the merge.
+- The heavy slot cap has no setting in the app, and it is stored on the slots record, which a TTL removes after a day with no slot call: the cap then falls back to 2. Fix: keep the cap on the computer's own record, with a - / + control on the Claude page beside 'Heavy slots'; the slot tool text also says 2.
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:9165c97073510e84254309abdf081720ae7cdc36 -->
+<!-- work-os-copy sha1:ce8e608906f4e14ccec338c58ec96bfc1427ae05 -->
