@@ -14,6 +14,39 @@ export type ReportTask = {
   source?: { kind?: string; tracked?: string; noted?: boolean } | null;
 };
 
+// A task has one line on Discord (discord_reply, reply.ts): these say where it is and what a call does with it.
+export type LineSource = { kind?: string; tracked?: string; noted?: boolean; channelId?: string; replyId?: string; replyChannelId?: string; lineId?: string };
+type At = { channelId: string; messageId: string };
+
+/** The message that holds the task's line: the reply under the original message, else a bug-channel report's Recorded reply; null when neither was kept. */
+export function lineMessage(src: LineSource): At | null {
+  if (src.lineId && src.channelId) return { channelId: src.channelId, messageId: src.lineId };
+  if (src.tracked === 'issue' && src.replyId && src.replyChannelId) return { channelId: src.replyChannelId, messageId: src.replyId };
+  return null;
+}
+
+export type ReplyStep =
+  | { step: 'post-recorded' }
+  | ({ step: 'edit-recorded' } & At)
+  | { step: 'post-line' }
+  | { step: 'has-line'; at: At | null }
+  | ({ step: 'replace' } & At)
+  | { step: 'no-message' };
+
+/** What one discord_reply call does, from the task alone. `replace` on a task with no line yet is ignored. */
+export function replyStep(src: LineSource, replace: boolean): ReplyStep {
+  if (src.noted) {
+    const at = lineMessage(src);
+    if (!replace) return { step: 'has-line', at };
+    return at ? { step: 'replace', ...at } : { step: 'no-message' };
+  }
+  if (src.tracked === 'issue') {
+    if (!src.replyId) return { step: 'post-recorded' };
+    if (src.replyChannelId) return { step: 'edit-recorded', channelId: src.replyChannelId, messageId: src.replyId };
+  }
+  return { step: 'post-line' };
+}
+
 /** Open bug-channel reports with no line posted on Discord yet: the count, the first 5 refs and the age in days of the oldest; null when none. */
 export function unansweredReports(open: ReportTask[], now: Date = new Date()): { count: number; refs: string[]; oldestDays: number } | null {
   const l = open.filter(t => t.status !== 'Done' && t.status !== 'Dropped' && t.source?.kind === 'discord' && t.source.tracked === 'issue' && !t.source.noted);

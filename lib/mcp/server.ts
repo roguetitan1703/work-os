@@ -2252,10 +2252,11 @@ export function createMcpServer(ctx: Ctx): McpServer {
       inputSchema: {
         task: z.number().int().min(1).describe('The task number (#N) of a task that came from Discord'),
         text: z.string().min(1).max(400).describe('One short line (140 characters at most), plain words'),
+        replace: z.boolean().optional().describe('true: replace this task’s line already on Discord (edits that message; nothing new is posted)'),
       },
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    handler(async a => replyOnDiscord(s, await discordGate(), a.task, a.text)),
+    handler(async a => replyOnDiscord(s, await discordGate(), a.task, a.text, a.replace === true)),
   );
 
   // ── Mail (the person's own mailbox in Mailloom, through their own key) ──────
