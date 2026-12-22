@@ -1,4 +1,4 @@
-Copy of the Work OS state, version 498. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
+Copy of the Work OS state, version 499. WORK-STATE.md is a copy of the State, written by the Work OS hook; never edit it. Change the State in Work OS (https://work.delpat.in/projects/work-os).
 
 # Work state: Work OS
 
@@ -26,6 +26,8 @@ Copy of the Work OS state, version 498. WORK-STATE.md is a copy of the State, wr
 18. Incident (note ed21926006): the workos box was broken into via the CVM Vite dev server (3-14 Dec); treat every Work OS secret on it as stolen (/etc/work-os/env, reel.env, Atlas URI, Discord bot, Mailloom pair). Om, Akash and the ops session handle the move and rotation (Om 16 Dec: "we are handling everything else"); the lead does not. No release 3 until they say where it goes. Worker signing key was never on the box (DPAPI on Om's PC + Bitwarden). — waits on Om's go and Akash's new server
 19. Release 3 LIVE on the new box since 03:01 IST 17 Dec (8f3152d, replaced c0e693c). 04:20 IST: backup fixed + taken; migrate-production-live applied (47 live, 0 off; rerun 0 to record); backfill-device-names applied (36 where keys, 1 quiet folder, 5 code locations; rerun 0 moved). Left: Seen on production for the bug channel + phone file link; a project page shows 'Live, kept from before'. — waits on PC build + upload, then 03:00 IST deploy
 20. Multi-session transfer v1 after review (21 Dec): smaller version and 3 questions on https://claude.ai/artifact/JaJJPkN166YHWNwkLpYPWf (design note 94851183e4). Then: probe the account switch, Opus plan, Sonnet build, review. — waits on Om's 3 answers on the page
+21. Release the discord_reply one-line guard (dev 01bc60c) to master; Seen on production: discord_reply {task: 420} without replace is refused quoting the 20 Dec line, no new bot message. Om deletes the two 22 Dec 15:28 duplicates under #420/#425 by hand.
+22. Multi-session transfer pick-up route: docs say the Desktop link (claude://code/new) can't auto-send or skip the folder confirm. Options to Om: phone send via Remote Control 'Continue and start new sessions' (recommended) or worker presses keys. Then rewrite the design page https://claude.ai/artifact/JaJJPkN166YHWNwkLpYPWf. — waits on Om's choice of route
 
 ## Later
 - Off-box backups to R2 (bucket, token, age key) — waits on Om.
@@ -166,4 +168,4 @@ Copy of the Work OS state, version 498. WORK-STATE.md is a copy of the State, wr
 
 ## Parked
 - 2 lines in Work OS: list_parked, or the project page.
-<!-- work-os-copy sha1:514dc2923a23c38bd2b0dcc9dd0a22573a9b5bb8 -->
+<!-- work-os-copy sha1:9cde020dc3faa90925be1451fa283e4fcd06e19c -->
