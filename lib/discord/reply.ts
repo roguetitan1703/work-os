@@ -5,7 +5,7 @@ import { assertNotBlocked, BlockedChannelError, fetchMessage, guildContext, NotV
 import type { DiscordLink } from './client';
 import { doneText } from './buttons';
 import { clipText, editReply, mdLink, postReply, recordedComponents } from './recorded';
-import { replyStep } from './unanswered';
+import { lineMessage, replyStep, type LineSource } from './unanswered';
 
 // discord_reply (plan v4 section 6): the one line an agent says back on Discord about a task that came from there. A task has one
 // line. On a bug-channel report the first call turns the bot's "Recorded #N" reply into "Recorded #N: <text>" (its buttons stay), or,
@@ -45,17 +45,20 @@ export async function replyOnDiscord(s: Scope, link: DiscordLink, ref: number, t
   /** The line as it stands in the Recorded reply. */
   const recorded = () => `${finished ? doneText(ref, baseUrl) : `Recorded ${baseUrl ? mdLink(`#${ref}`, `${baseUrl}/tasks/${ref}`) : `#${ref}`}`}: ${line}`;
   const next = replyStep(src, replace);
-  if (next.step === 'has-line') {
+  const hasLine = async (at: ReturnType<typeof lineMessage>): Promise<never> => {
     let quoted = '';
-    if (next.at) {
+    if (at) {
       try {
-        quoted = clipText(plainLine((await fetchMessage(next.at.channelId, next.at.messageId)).content), 160);
+        quoted = clipText(plainLine((await fetchMessage(at.channelId, at.messageId)).content), 160);
       } catch {
         // The refusal stands without the quote.
       }
     }
     throw new InputError(`#${ref} already has its line on Discord${quoted ? `: "${quoted}"` : ''}. A task gets one line. To change it, call discord_reply again with replace: true; that edits the same message and posts nothing new.`);
-  }
+  };
+  /** Another call claimed the line between our read and our claim: refuse with what it has saved by now. */
+  const lost = async () => hasLine(lineMessage((await (await scoped(s)).tasks.findOne({ ref }))?.source as LineSource));
+  if (next.step === 'has-line') return hasLine(next.at);
   if (next.step === 'no-message') throw new InputError(`#${ref} already has its line on Discord, but its message was not kept, so it cannot be replaced. Nothing was posted.`);
   if (next.step === 'replace') {
     if (!(await editReply(next.channelId, next.messageId, next.messageId === src.replyId ? recorded() : line))) throw new InputError('Discord did not take the edit (the message may be gone). Nothing was posted.');
@@ -67,16 +70,15 @@ export async function replyOnDiscord(s: Scope, link: DiscordLink, ref: number, t
     // Claim first, so two calls at once post one reply.
     const col = (await orgWide(s.orgId)).tasks;
     const claim = await col.updateOne({ _id: t._id, 'source.replyId': { $exists: false }, 'source.noted': { $ne: true } }, { $set: { 'source.noted': true } });
-    if (claim.modifiedCount) {
-      // A report already Done or Dropped gets no buttons: Undo would trash a finished task.
-      const rid = await postReply(src.channelId, src.messageId, recorded(), finished ? [] : await recordedComponents(s.orgId, ref));
-      if (!rid) {
-        await col.updateOne({ _id: t._id }, { $unset: { 'source.noted': '' } });
-        throw new InputError('Discord did not take the reply (the message may be gone, or the bot may not be allowed to post there).');
-      }
-      await col.updateOne({ _id: t._id }, { $set: { 'source.replyId': rid, 'source.replyChannelId': src.channelId, updatedAt: new Date() } });
-      return { task: ref, did: 'posted the Recorded reply' };
+    if (!claim.modifiedCount) return lost();
+    // A report already Done or Dropped gets no buttons: Undo would trash a finished task.
+    const rid = await postReply(src.channelId, src.messageId, recorded(), finished ? [] : await recordedComponents(s.orgId, ref));
+    if (!rid) {
+      await col.updateOne({ _id: t._id }, { $unset: { 'source.noted': '' } });
+      throw new InputError('Discord did not take the reply (the message may be gone, or the bot may not be allowed to post there).');
     }
+    await col.updateOne({ _id: t._id }, { $set: { 'source.replyId': rid, 'source.replyChannelId': src.channelId, updatedAt: new Date() } });
+    return { task: ref, did: 'posted the Recorded reply' };
   }
   if (next.step === 'edit-recorded') {
     if (await editReply(next.channelId, next.messageId, recorded())) {
@@ -84,9 +86,15 @@ export async function replyOnDiscord(s: Scope, link: DiscordLink, ref: number, t
       return { task: ref, did: 'edited the Recorded reply' };
     }
   }
+  // Claim first here too, so two calls at once post one line.
+  const col = (await orgWide(s.orgId)).tasks;
+  if (!(await col.updateOne({ _id: t._id, 'source.noted': { $ne: true } }, { $set: { 'source.noted': true } })).modifiedCount) return lost();
   const id = await postReply(src.channelId, src.messageId, line);
-  if (!id) throw new InputError('Discord did not take the reply (the message may be gone, or the bot may not be allowed to post there).');
+  if (!id) {
+    await col.updateOne({ _id: t._id }, { $unset: { 'source.noted': '' } });
+    throw new InputError('Discord did not take the reply (the message may be gone, or the bot may not be allowed to post there).');
+  }
   // The line's id is kept as a seen id, so a Discord reply to it is a comment on the report; the line also counts as news (updatedAt).
-  await (await orgWide(s.orgId)).tasks.updateOne({ _id: t._id }, { $set: { 'source.noted': true, 'source.lineId': id, updatedAt: new Date() }, $push: { 'source.seenIds': { $each: [id], $slice: -300 } } } as never);
+  await col.updateOne({ _id: t._id }, { $set: { 'source.lineId': id, updatedAt: new Date() }, $push: { 'source.seenIds': { $each: [id], $slice: -300 } } } as never);
   return { task: ref, did: 'posted a new reply' };
 }

@@ -770,6 +770,15 @@ try {
   const rpE3 = await mcpAs(rk, 'discord_reply', { task: ke1.ref, text: 'Rotated', replace: true });
   const eEdit = st.edits.at(-1);
   check('reply: on it replace: true edits the kept line and posts nothing', !rpE3.isError && st.posts.length === postsE + 1 && eEdit?.id === ePost?.id && eEdit?.body.content === 'Rotated', JSON.stringify({ t: rpE3.text.slice(0, 160), e: eEdit }));
+  // a failed post gives the claim back; then two calls at once post one line
+  const postsR = st.posts.length;
+  st.failCreate = true;
+  const rpF = await mcpAs(rk, 'discord_reply', { task: ke3.ref, text: 'On the new copy' });
+  st.failCreate = false;
+  const ke3f = await taskOf(e3.id);
+  check('reply: a post Discord refuses leaves the task with no line', rpF.isError && /did not take the reply/.test(rpF.text) && !ke3f?.source?.noted && st.posts.length === postsR, JSON.stringify({ t: rpF.text.slice(0, 160), s: ke3f?.source }));
+  const both = await Promise.all(['On the new copy', 'Copy is in'].map(text => mcpAs(rk, 'discord_reply', { task: ke3.ref, text })));
+  check('reply: two calls at once post one line, the other is refused', both.filter(r => !r.isError).length === 1 && both.some(r => r.isError && /already has its line/.test(r.text)) && st.posts.length === postsR + 1, JSON.stringify({ t: both.map(r => r.text.slice(0, 200)), n: st.posts.length - postsR }));
   const rp3 = await mcpAs(rk, 'discord_reply', { task: k6.ref, text: 'x'.repeat(141) });
   check('reply: over 140 characters is refused', rp3.isError && /140/.test(rp3.text), rp3.text.slice(0, 120));
   // 6. after the first line on a report, a new start no longer lists it but still lists the second
