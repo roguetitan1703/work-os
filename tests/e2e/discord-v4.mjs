@@ -779,6 +779,25 @@ try {
   check('reply: a post Discord refuses leaves the task with no line', rpF.isError && /did not take the reply/.test(rpF.text) && !ke3f?.source?.noted && st.posts.length === postsR, JSON.stringify({ t: rpF.text.slice(0, 160), s: ke3f?.source }));
   const both = await Promise.all(['On the new copy', 'Copy is in'].map(text => mcpAs(rk, 'discord_reply', { task: ke3.ref, text })));
   check('reply: two calls at once post one line, the other is refused', both.filter(r => !r.isError).length === 1 && both.some(r => r.isError && /already has its line/.test(r.text)) && st.posts.length === postsR + 1, JSON.stringify({ t: both.map(r => r.text.slice(0, 200)), n: st.posts.length - postsR }));
+  // the same two at once on a report with a Recorded reply, and on one that only got the emoji
+  const report = async recordedReply => {
+    const post = put(raw({ content: 'The export button does nothing at all' }));
+    const reply = recordedReply ? put(raw({ author: { id: BOT, username: 'workos-bot', bot: true }, content: 'Recorded #0', ref: post.id })) : null;
+    const ref = (await call('add_task', { title: 'Report: the export button', project: 'Delpat OS' })).created.ref;
+    await rawDb.collection('tasks').updateOne({ ref }, { $set: { source: { kind: 'discord', tracked: 'issue', messageId: post.id, channelId: BUG, url: link(post.id), ...(reply ? { replyId: reply.id, replyChannelId: BUG } : {}) } } });
+    return { ref, post, reply };
+  };
+  const twice = ref => Promise.all(['Fixing it', 'Export fixed'].map(text => mcpAs(rk, 'discord_reply', { task: ref, text })));
+  const oneWon = rs => rs.filter(r => !r.isError).length === 1 && rs.some(r => r.isError && /already has its line|being posted/.test(r.text));
+  const withReply = await report(true);
+  const postsW = st.posts.length;
+  const editsW = st.edits.length;
+  const bothW = await twice(withReply.ref);
+  check('reply: two calls at once on a report with a Recorded reply edit it once and post nothing', oneWon(bothW) && st.posts.length === postsW && st.edits.slice(editsW).filter(e => e.id === withReply.reply.id).length === 1, JSON.stringify({ t: bothW.map(r => r.text.slice(0, 200)), e: st.edits.slice(editsW) }));
+  const emojiOnly = await report(false);
+  const postsO = st.posts.length;
+  const bothO = await twice(emojiOnly.ref);
+  check('reply: two calls at once on a report with only the emoji post one Recorded reply', oneWon(bothO) && st.posts.length === postsO + 1, JSON.stringify({ t: bothO.map(r => r.text.slice(0, 200)), n: st.posts.length - postsO }));
   const rp3 = await mcpAs(rk, 'discord_reply', { task: k6.ref, text: 'x'.repeat(141) });
   check('reply: over 140 characters is refused', rp3.isError && /140/.test(rp3.text), rp3.text.slice(0, 120));
   // 6. after the first line on a report, a new start no longer lists it but still lists the second
@@ -799,6 +818,7 @@ try {
   check('reply: a task that is not there is not found', rp5.isError && /not found/.test(rp5.text), rp5.text.slice(0, 120));
   const dn = await mcpAs(rk, 'complete_task', { task: k6.ref, note: 'done in v4 test' });
   check('complete_task: a Discord task reminds the agent it can say so (discord_reply)', /discord_reply/.test(JSON.stringify(dn.json?.discordReminder ?? dn.text)), dn.text.slice(0, 200));
+  check('complete_task: a task with its line already there is told replace: true', /replace: true/.test(dn.json?.discordReminder ?? ''), dn.text.slice(0, 200));
   await sleep(500);
   check('complete_task: the Recorded reply the first discord_reply posted is edited to Done', st.edits.some(e => e.id === k6r?.source?.replyId && /^Done \[#\d+\]/.test(e.body.content ?? '')), JSON.stringify(st.edits.slice(-2)));
   check('tools: the removed discord_message_to_task is gone', (await mcpAs(rk, 'discord_message_to_task', { message_link: link(mAtt.id) })).isError);

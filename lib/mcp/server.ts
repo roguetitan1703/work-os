@@ -1018,7 +1018,13 @@ export function createMcpServer(ctx: Ctx): McpServer {
       const open = t.subtaskCount ? await tasks.listSubtasks(s, t.id, { open: true }) : [];
       return {
         completed: await brief(t, ctx),
-        ...(t.source?.kind === 'discord' ? { discordReminder: `#${t.ref} came from Discord: say so there with discord_reply { task: ${t.ref}, text: "<one short line>" }.` } : {}),
+        ...(t.source?.kind === 'discord'
+          ? {
+              discordReminder: t.source.noted
+                ? `#${t.ref} came from Discord and its line is already there: to change it, use discord_reply { task: ${t.ref}, text: "<one short line>", replace: true }.`
+                : `#${t.ref} came from Discord: say so there with discord_reply { task: ${t.ref}, text: "<one short line>" }.`,
+            }
+          : {}),
         ...(next ? { nextOccurrence: await brief(next, ctx) } : {}),
         ...(open.length ? { openSubtasks: await Promise.all(open.map(k => brief(k, ctx))), note: `${open.length} subtask${open.length === 1 ? ' is' : 's are'} still open: they were left as they are. Complete or drop them if they are finished.` } : {}),
       };
