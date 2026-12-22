@@ -99,6 +99,18 @@ try {
   check('W3: with no machine and no present session it says no computer is known', noMachine.isError && /No computer is known/.test(noMachine.text), noMachine.text.slice(0, 200));
   const bad = await mcpH(cc, 'slot', { action: 'acquire', machine: box, session: 's7', kind: 'light' });
   check('W3: only the heavy kind exists', bad.isError, bad.text.slice(0, 150));
+  // The limit is the computer's setting (docs/plans/heavy-slot-limit.md): it outlives the slots record, which the TTL removes after a day.
+  {
+    const id = randomUUID();
+    await rawDb.collection('devices').insertOne({ _id: id, name: 'W3-CAP', ownerId: ME.userId, orgId: ME.orgId, hash: randomUUID(), prefix: 'wkr_w3c', createdAt: new Date(), lastSeenAt: new Date(), revokedAt: null, heavySlots: 5 });
+    await slot(cc, { machine: 'W3-CAP', session: 'cap-first' });
+    await mcpH(cc, 'slot', { action: 'release', machine: 'W3-CAP', session: 'cap-first' });
+    await rawDb.collection('slots').deleteOne({ machine: id }); // what the TTL does after a day
+    const rs = [];
+    for (let i = 0; i < 6; i++) rs.push(await slot(cc, { machine: 'W3-CAP', session: `cap-${i}` }));
+    const got = rs.filter(r => r.json?.acquired === true).length;
+    check('W3: the limit outlives the slots record: 5 of 6 get a slot', got === 5 && rs[5].json?.acquired === false && rs[5].json.cap === 5, `got ${got}, cap ${rs[5].json?.cap}`);
+  }
 } catch (e) {
   check('flow-w3 (error)', false, e?.stack || String(e));
 }
